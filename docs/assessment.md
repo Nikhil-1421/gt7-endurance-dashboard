@@ -155,7 +155,7 @@ the answers.
 
 ## 8. Automated tests
 
-316 tests so far.
+317 tests so far.
 
 | Area | What is tested |
 | --- | --- |

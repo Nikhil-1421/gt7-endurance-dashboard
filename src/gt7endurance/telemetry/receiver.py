@@ -126,12 +126,16 @@ class TelemetryReceiver:
             self.ignored_sources += 1
             return
         now_ns = self.clock_ns()
-        try:
-            if self.on_datagram is not None:
+        # a failing listener must not stop reception or each other, but it must be visible
+        if self.on_datagram is not None:
+            try:
                 self.on_datagram(data, now_ns)
+            except Exception as exc:
+                self.handler_errors += 1
+                self.last_error = repr(exc)
+        try:
             self.pipeline.feed(data, now_ns)
         except Exception as exc:
-            # a failing listener must not stop reception, but it must be visible
             self.handler_errors += 1
             self.last_error = repr(exc)
 

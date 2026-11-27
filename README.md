@@ -56,6 +56,10 @@ race starts. From there it runs by itself:
 If you launch it after the race has started, add `now` to start the clock at once:
 `python -m gt7endurance.tools.track 192.168.1.42 480 now`.
 
+Every packet received is also saved to `data/captures/`, about 66 MB an hour. Those
+files are what lets a race be examined afterwards, so there is no need to run `record`
+separately.
+
 Ctrl-C leaves the session running. `python -m gt7endurance.tools.track 192.168.1.42`
 resumes it with its clock and laps intact, and records any lap that finished in
 between. `python -m gt7endurance.tools.track end` ends it. Sessions are stored in
@@ -98,7 +102,7 @@ src/gt7endurance/tools/
     watch.py        live status in the terminal
     record.py       capture to a file
     track.py        track a session in the terminal
-tests/              316 tests, fixtures (including a PS5 capture), and a fake console
+tests/              317 tests, fixtures (including a PS5 capture), and a fake console
 docs/
     assessment.md           architecture, feature mapping, gaps, plan
     calculations.md         pace and remaining-lap method, worked examples

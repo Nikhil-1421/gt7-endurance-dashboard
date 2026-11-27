@@ -229,6 +229,21 @@ def test_failing_listener_is_counted_and_reception_continues():
     run(scenario)
 
 
+def test_failing_raw_tap_does_not_stop_packets_reaching_the_pipeline():
+    async def scenario():
+        def tap(data, now_ns):
+            raise OSError("disk full")
+
+        async with Harness(on_datagram=tap) as h:
+            for packet_id in (100, 101):
+                await h.send(packet_id=packet_id)
+            assert [s.packet.packet_id for s in h.samples] == [100, 101]
+            assert h.receiver.handler_errors == 2
+            assert "disk full" in h.receiver.last_error
+
+    run(scenario)
+
+
 def test_lost_socket_is_reopened_and_reception_resumes():
     async def scenario():
         async with Harness() as h:

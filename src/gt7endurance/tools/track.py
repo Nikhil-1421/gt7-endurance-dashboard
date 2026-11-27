@@ -14,21 +14,28 @@ at once instead (joining a race in progress), add the word now:
 ctrl-c leaves the session running; the same command with only the ip picks
 it up again. sessions are stored in data/sessions.db. the ip can also come
 from the GT7_IP environment variable.
+
+every packet received is also saved, still encrypted, to a .gt7cap file under
+data/captures, about 66 mb an hour. those files are what the tracker's
+behaviour is checked against afterwards.
 """
 
 import asyncio
 import os
 import sys
+import time
 from pathlib import Path
 
 from gt7endurance.calc import pace as pace_calc
 from gt7endurance.storage.store import SessionConfig, Store
 from gt7endurance.telemetry import LinkStatus, TelemetryPipeline, TelemetryReceiver
+from gt7endurance.telemetry.capture import CaptureWriter
 from gt7endurance.tools.watch import format_lap
 from gt7endurance.tracking.clock import NOT_STARTED
 from gt7endurance.tracking.session import Outlook, SessionTracker
 
 DATABASE = Path("data") / "sessions.db"
+CAPTURES = Path("data") / "captures"
 
 
 def format_clock(ms: int | None) -> str:
@@ -92,15 +99,24 @@ def status_lines(session: SessionTracker, receiver: TelemetryReceiver) -> list[s
 async def run(ip: str, session: SessionTracker) -> None:
     session.on_lap = print_lap
     session.on_change = lambda message: print(message, flush=True)
-    receiver = TelemetryReceiver(ip, TelemetryPipeline(on_sample=session.on_sample))
-    task = asyncio.create_task(receiver.run())
-    try:
-        while not task.done():
-            await asyncio.sleep(5)
-            print("\n".join(status_lines(session, receiver)), flush=True)
-    finally:
-        receiver.stop()
-        await task
+    CAPTURES.mkdir(parents=True, exist_ok=True)
+    name = time.strftime(f"session-{session.session_id}-%Y%m%d-%H%M%S.gt7cap")
+    with CaptureWriter(CAPTURES / name) as capture:
+        print(f"saving packets to {capture.path}", flush=True)
+        receiver = TelemetryReceiver(ip, TelemetryPipeline(on_sample=session.on_sample),
+                                     on_datagram=capture.write)
+        task = asyncio.create_task(receiver.run())
+        try:
+            while not task.done():
+                await asyncio.sleep(5)
+                capture.flush()
+                print("\n".join(status_lines(session, receiver)), flush=True)
+                if receiver.handler_errors:
+                    print(f"             warning: {receiver.handler_errors} handler errors, "
+                          f"last: {receiver.last_error}", flush=True)
+        finally:
+            receiver.stop()
+            await task
 
 
 def main() -> None:
