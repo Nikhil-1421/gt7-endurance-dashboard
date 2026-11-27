@@ -1,0 +1,105 @@
+"""session timekeeping.
+
+elapsed time is measured on a monotonic clock while the process is alive.
+a monotonic clock does not survive a restart, so the wall-clock time of the
+start is persisted and used once, on recovery, to re-anchor the monotonic
+clock. drift_ms() exposes any disagreement between the two clocks (a
+sleeping laptop, an adjusted system clock) instead of hiding it.
+"""
+
+import time
+from dataclasses import dataclass, replace
+from typing import Callable
+
+NOT_STARTED = "not_started"
+RUNNING = "running"
+ENDED = "ended"
+
+
+def wall_clock_ms() -> int:
+    return time.time_ns() // 1_000_000
+
+
+@dataclass(frozen=True)
+class ClockState:
+    duration_ms: int
+    started_wall_ms: int | None = None
+    adjust_ms: int = 0
+    ended_elapsed_ms: int | None = None
+
+
+class SessionClock:
+    def __init__(
+        self,
+        state: ClockState,
+        mono_ns: Callable[[], int] = time.monotonic_ns,
+        wall_ms: Callable[[], int] = wall_clock_ms,
+    ):
+        if state.duration_ms <= 0:
+            raise ValueError("duration must be positive")
+        self._state = state
+        self._mono_ns = mono_ns
+        self._wall_ms = wall_ms
+        self._anchor_ns: int | None = None
+        self.recovered = False
+
+        if self.status == RUNNING:
+            since_start_ms = max(0, wall_ms() - state.started_wall_ms)
+            self._anchor_ns = mono_ns() - since_start_ms * 1_000_000
+            self.recovered = True
+
+    @property
+    def state(self) -> ClockState:
+        return self._state
+
+    @property
+    def status(self) -> str:
+        if self._state.started_wall_ms is None:
+            return NOT_STARTED
+        if self._state.ended_elapsed_ms is not None:
+            return ENDED
+        return RUNNING
+
+    def start(self) -> None:
+        if self.status != NOT_STARTED:
+            raise RuntimeError(f"cannot start a clock that is {self.status}")
+        self._anchor_ns = self._mono_ns()
+        self._state = replace(self._state, started_wall_ms=self._wall_ms())
+
+    def adjust(self, delta_ms: int) -> None:
+        """shift elapsed time, to line the clock up with the in-game clock."""
+        if self.status != RUNNING:
+            raise RuntimeError(f"cannot adjust a clock that is {self.status}")
+        self._state = replace(self._state, adjust_ms=self._state.adjust_ms + delta_ms)
+
+    def end(self) -> None:
+        if self.status != RUNNING:
+            raise RuntimeError(f"cannot end a clock that is {self.status}")
+        self._state = replace(self._state, ended_elapsed_ms=self.elapsed_ms())
+
+    def elapsed_ms(self, at_ns: int | None = None) -> int | None:
+        """elapsed session time now, or at a given monotonic timestamp."""
+        if self.status == NOT_STARTED:
+            return None
+        if self.status == ENDED:
+            return self._state.ended_elapsed_ms
+        now_ns = self._mono_ns() if at_ns is None else at_ns
+        return max(0, (now_ns - self._anchor_ns) // 1_000_000 + self._state.adjust_ms)
+
+    def remaining_ms(self, at_ns: int | None = None) -> int | None:
+        elapsed = self.elapsed_ms(at_ns)
+        if elapsed is None:
+            return None
+        return max(0, self._state.duration_ms - elapsed)
+
+    def expired(self, at_ns: int | None = None) -> bool:
+        elapsed = self.elapsed_ms(at_ns)
+        return elapsed is not None and elapsed >= self._state.duration_ms
+
+    def drift_ms(self) -> int | None:
+        """wall-clock elapsed minus monotonic elapsed, while running."""
+        if self.status != RUNNING:
+            return None
+        wall = self._wall_ms() - self._state.started_wall_ms
+        mono = (self._mono_ns() - self._anchor_ns) // 1_000_000
+        return wall - mono

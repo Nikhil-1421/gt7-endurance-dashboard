@@ -3,10 +3,11 @@
 Tracks a Gran Turismo 7 endurance race from the game's live telemetry: laps, pace, pit
 stops, and how many more laps fit in the time remaining.
 
-**Status: milestone 1 of 5.** The telemetry receiver and decoder work and are tested.
-Lap tracking, predictions and the dashboard are not built yet. The decoder has been
-checked against one PS5 capture; pit stops and race starts have not been captured yet.
-See [docs/telemetry-protocol.md](docs/telemetry-protocol.md).
+**Status: milestone 2 of 5, except pit detection.** Telemetry reception, decoding, the
+session clock, lap recording and storage work and are tested, including against a PS5
+capture. Automatic pit detection, predictions and the dashboard are not built yet. Pit
+stops and race starts have not been captured from the game; see
+[docs/telemetry-protocol.md](docs/telemetry-protocol.md).
 
 ## Setup
 
@@ -33,6 +34,22 @@ python -m gt7endurance.tools.record 192.168.1.42     # save raw packets to a .gt
 values from the latest packet. Values are marked "last known" with their age whenever
 the link is not live.
 
+## Track a session
+
+```bash
+python -m gt7endurance.tools.track 192.168.1.42 480 "Daytona Road Course" "911 RSR"
+```
+
+The arguments are the PS5's IP, the session length in minutes, the track and the car.
+Press Enter when the race starts to start the session clock. Each completed lap is
+printed and stored, with a status line every five seconds. Lap 1 is marked as a start
+lap. The current lap time shown is an estimate from packet counts.
+
+Ctrl-C leaves the session running. `python -m gt7endurance.tools.track 192.168.1.42`
+resumes it with its clock and laps intact, and records any lap that finished in
+between. `python -m gt7endurance.tools.track end` ends it. Sessions are stored in
+`data/sessions.db` under the folder you run the command from.
+
 Without a PS5, a fake console streams made-up packets on localhost:
 
 ```bash
@@ -53,10 +70,17 @@ src/gt7endurance/telemetry/
     monitor.py      link status from packet arrival times
     receiver.py     UDP socket and heartbeat
     capture.py      record and replay raw datagrams
+src/gt7endurance/tracking/
+    clock.py        session clock, with recovery after a restart
+    laps.py         lap detection
+    session.py      clock + laps + storage for one session
+src/gt7endurance/storage/
+    store.py        SQLite: sessions, laps, pit stops, audit log
 src/gt7endurance/tools/
     watch.py        live status in the terminal
     record.py       capture to a file
-tests/              174 tests, fixtures (including a PS5 capture), and a fake console
+    track.py        track a session in the terminal
+tests/              254 tests, fixtures (including a PS5 capture), and a fake console
 docs/
     assessment.md           architecture, feature mapping, gaps, plan
     telemetry-protocol.md   packet format, sources, open questions
@@ -66,6 +90,7 @@ docs/
 
 1. Record a capture with a pit stop and a race start, to close the remaining open
    questions in [docs/telemetry-protocol.md](docs/telemetry-protocol.md).
-2. Milestone 2: session clock, lap detection, pit detection, storage.
+2. Pit detection, once there is a capture to build it from.
+3. Milestone 3: pace calculations and remaining-lap predictions.
 
 The full plan is in [docs/assessment.md](docs/assessment.md).

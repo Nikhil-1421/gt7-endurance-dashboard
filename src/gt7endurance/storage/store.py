@@ -1,0 +1,399 @@
+"""sqlite storage for sessions, laps, pit stops and the audit log.
+
+every change is one transaction. lap records are never deleted: a correction
+keeps the original value, and every correction, exclusion and recovery is
+written to the append-only events table.
+"""
+
+import json
+import sqlite3
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from gt7endurance.tracking.clock import ClockState, wall_clock_ms
+from gt7endurance.tracking.laps import LapEvent, TrackerState
+
+SCHEMA_VERSION = 1
+MAX_DURATION_MS = 24 * 60 * 60 * 1000
+
+_SCHEMA = """
+create table sessions (
+    id integer primary key,
+    created_wall_ms integer not null,
+    track text not null,
+    car text not null,
+    duration_ms integer not null,
+    expected_lap_ms integer,
+    rolling_window integer not null,
+    started_wall_ms integer,
+    adjust_ms integer not null default 0,
+    ended_elapsed_ms integer,
+    tracker_state text not null,
+    last_alive_wall_ms integer
+);
+create table laps (
+    id integer primary key,
+    session_id integer not null references sessions(id),
+    run integer not null,
+    lap_number integer not null,
+    duration_ms integer,
+    original_duration_ms integer,
+    source text not null,
+    kind text not null,
+    corrected integer not null default 0,
+    excluded integer not null default 0,
+    boundary_observed integer not null,
+    boundary_gap_packets integer not null,
+    completed_elapsed_ms integer,
+    recorded_wall_ms integer not null,
+    packet_id integer,
+    fuel_level real,
+    unique (session_id, run, lap_number)
+);
+create table pit_stops (
+    id integer primary key,
+    session_id integer not null references sessions(id),
+    duration_ms integer not null,
+    original_duration_ms integer not null,
+    started_elapsed_ms integer,
+    lap_number integer,
+    source text not null,
+    corrected integer not null default 0,
+    recorded_wall_ms integer not null
+);
+create table events (
+    id integer primary key,
+    session_id integer not null references sessions(id),
+    wall_ms integer not null,
+    elapsed_ms integer,
+    type text not null,
+    payload text not null
+);
+"""
+
+
+@dataclass(frozen=True)
+class SessionConfig:
+    track: str
+    car: str
+    duration_ms: int
+    expected_lap_ms: int | None = None
+    rolling_window: int = 5
+
+    def __post_init__(self):
+        if not self.track.strip() or not self.car.strip():
+            raise ValueError("track and car are required")
+        if not 0 < self.duration_ms <= MAX_DURATION_MS:
+            raise ValueError("duration must be between 1 ms and 24 hours")
+        if self.expected_lap_ms is not None and self.expected_lap_ms <= 0:
+            raise ValueError("expected lap time must be positive")
+        if self.rolling_window < 1:
+            raise ValueError("rolling window must be at least 1 lap")
+
+
+@dataclass(frozen=True)
+class StoredSession:
+    id: int
+    config: SessionConfig
+    clock: ClockState
+    tracker: TrackerState
+    last_alive_wall_ms: int | None
+
+
+@dataclass(frozen=True)
+class StoredLap:
+    id: int
+    run: int
+    lap_number: int
+    duration_ms: int | None
+    original_duration_ms: int | None
+    source: str
+    kind: str
+    corrected: bool
+    excluded: bool
+    boundary_observed: bool
+    boundary_gap_packets: int
+    completed_elapsed_ms: int | None
+    recorded_wall_ms: int
+    packet_id: int | None
+    fuel_level: float | None
+
+
+@dataclass(frozen=True)
+class StoredPitStop:
+    id: int
+    duration_ms: int
+    original_duration_ms: int
+    started_elapsed_ms: int | None
+    lap_number: int | None
+    source: str
+    corrected: bool
+    recorded_wall_ms: int
+
+
+@dataclass(frozen=True)
+class StoredEvent:
+    id: int
+    wall_ms: int
+    elapsed_ms: int | None
+    type: str
+    payload: dict
+
+
+class Store:
+    def __init__(self, path: str | Path, wall_ms=wall_clock_ms):
+        self._wall_ms = wall_ms
+        self._db = sqlite3.connect(str(path))
+        self._db.row_factory = sqlite3.Row
+        self._db.execute("pragma journal_mode = wal")
+        self._db.execute("pragma synchronous = full")
+        self._db.execute("pragma foreign_keys = on")
+
+        version = self._db.execute("pragma user_version").fetchone()[0]
+        if version == 0:
+            with self._db:
+                self._db.executescript(_SCHEMA)
+                self._db.execute(f"pragma user_version = {SCHEMA_VERSION}")
+        elif version != SCHEMA_VERSION:
+            raise RuntimeError(f"unsupported database version {version}")
+
+    def close(self) -> None:
+        self._db.close()
+
+    # sessions
+
+    def create_session(self, config: SessionConfig) -> int:
+        with self._db:
+            cursor = self._db.execute(
+                "insert into sessions (created_wall_ms, track, car, duration_ms, expected_lap_ms,"
+                " rolling_window, tracker_state) values (?, ?, ?, ?, ?, ?, ?)",
+                (self._wall_ms(), config.track, config.car, config.duration_ms,
+                 config.expected_lap_ms, config.rolling_window, json.dumps(asdict(TrackerState()))),
+            )
+            self._event(cursor.lastrowid, None, "session_created", asdict(config))
+            return cursor.lastrowid
+
+    def session(self, session_id: int) -> StoredSession:
+        row = self._db.execute("select * from sessions where id = ?", (session_id,)).fetchone()
+        if row is None:
+            raise KeyError(f"no session {session_id}")
+        return self._session(row)
+
+    def running_session(self) -> StoredSession | None:
+        row = self._db.execute(
+            "select * from sessions where started_wall_ms is not null and ended_elapsed_ms is null"
+            " order by id desc limit 1"
+        ).fetchone()
+        return None if row is None else self._session(row)
+
+    def save_clock(self, session_id: int, clock: ClockState, event: str, elapsed_ms, payload=None):
+        with self._db:
+            self._db.execute(
+                "update sessions set started_wall_ms = ?, adjust_ms = ?, ended_elapsed_ms = ?"
+                " where id = ?",
+                (clock.started_wall_ms, clock.adjust_ms, clock.ended_elapsed_ms, session_id),
+            )
+            self._event(session_id, elapsed_ms, event, payload or {})
+
+    def save_tracker(self, session_id: int, tracker: TrackerState) -> None:
+        with self._db:
+            self._save_tracker(session_id, tracker)
+
+    def touch(self, session_id: int) -> None:
+        with self._db:
+            self._db.execute(
+                "update sessions set last_alive_wall_ms = ? where id = ?",
+                (self._wall_ms(), session_id),
+            )
+
+    # laps
+
+    def record_laps(self, session_id, laps: list[LapEvent], completed_elapsed_ms,
+                    tracker: TrackerState) -> list[LapEvent]:
+        """store newly detected laps and the tracker state that follows them, atomically.
+
+        a lap that is already stored is not written again; it is returned so the
+        caller can report it.
+        """
+        rejected = []
+        with self._db:
+            for lap in laps:
+                exists = self._db.execute(
+                    "select 1 from laps where session_id = ? and run = ? and lap_number = ?",
+                    (session_id, lap.run, lap.lap_number),
+                ).fetchone()
+                if exists:
+                    rejected.append(lap)
+                    self._event(session_id, completed_elapsed_ms, "duplicate_lap_rejected", {
+                        "run": lap.run, "lap_number": lap.lap_number,
+                        "duration_ms": lap.duration_ms, "packet_id": lap.packet_id,
+                    })
+                    continue
+                elapsed = completed_elapsed_ms if lap.boundary_observed else None
+                self._db.execute(
+                    "insert into laps (session_id, run, lap_number, duration_ms,"
+                    " original_duration_ms, source, kind, boundary_observed,"
+                    " boundary_gap_packets, completed_elapsed_ms, recorded_wall_ms, packet_id,"
+                    " fuel_level) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (session_id, lap.run, lap.lap_number, lap.duration_ms, lap.duration_ms,
+                     lap.source, lap.kind, lap.boundary_observed, lap.boundary_gap_packets,
+                     elapsed, self._wall_ms(), lap.packet_id, lap.fuel_level),
+                )
+                self._event(session_id, completed_elapsed_ms, "lap_recorded", {
+                    "run": lap.run, "lap_number": lap.lap_number,
+                    "duration_ms": lap.duration_ms, "source": lap.source, "kind": lap.kind,
+                    "boundary_observed": lap.boundary_observed, "packet_id": lap.packet_id,
+                })
+            self._save_tracker(session_id, tracker)
+        return rejected
+
+    def laps(self, session_id: int) -> list[StoredLap]:
+        rows = self._db.execute(
+            "select * from laps where session_id = ? order by run, lap_number", (session_id,)
+        ).fetchall()
+        return [
+            StoredLap(
+                id=r["id"], run=r["run"], lap_number=r["lap_number"], duration_ms=r["duration_ms"],
+                original_duration_ms=r["original_duration_ms"], source=r["source"], kind=r["kind"],
+                corrected=bool(r["corrected"]), excluded=bool(r["excluded"]),
+                boundary_observed=bool(r["boundary_observed"]),
+                boundary_gap_packets=r["boundary_gap_packets"],
+                completed_elapsed_ms=r["completed_elapsed_ms"],
+                recorded_wall_ms=r["recorded_wall_ms"], packet_id=r["packet_id"],
+                fuel_level=r["fuel_level"],
+            )
+            for r in rows
+        ]
+
+    def correct_lap(self, lap_id: int, duration_ms: int, reason: str) -> None:
+        if duration_ms <= 0:
+            raise ValueError("lap time must be positive")
+        row = self._lap_row(lap_id)
+        with self._db:
+            self._db.execute(
+                "update laps set duration_ms = ?, corrected = 1 where id = ?", (duration_ms, lap_id)
+            )
+            self._event(row["session_id"], None, "lap_corrected", {
+                "lap_id": lap_id, "run": row["run"], "lap_number": row["lap_number"],
+                "from_ms": row["duration_ms"], "to_ms": duration_ms, "reason": reason,
+            })
+
+    def set_lap_excluded(self, lap_id: int, excluded: bool, reason: str) -> None:
+        row = self._lap_row(lap_id)
+        with self._db:
+            self._db.execute("update laps set excluded = ? where id = ?", (excluded, lap_id))
+            self._event(row["session_id"], None, "lap_excluded" if excluded else "lap_included", {
+                "lap_id": lap_id, "run": row["run"], "lap_number": row["lap_number"],
+                "reason": reason,
+            })
+
+    def set_lap_kind(self, lap_id: int, kind: str, reason: str) -> None:
+        row = self._lap_row(lap_id)
+        with self._db:
+            self._db.execute("update laps set kind = ? where id = ?", (kind, lap_id))
+            self._event(row["session_id"], None, "lap_kind_changed", {
+                "lap_id": lap_id, "run": row["run"], "lap_number": row["lap_number"],
+                "from": row["kind"], "to": kind, "reason": reason,
+            })
+
+    # pit stops
+
+    def add_pit_stop(self, session_id, duration_ms, source, started_elapsed_ms=None,
+                     lap_number=None) -> int:
+        if duration_ms <= 0:
+            raise ValueError("pit stop duration must be positive")
+        with self._db:
+            cursor = self._db.execute(
+                "insert into pit_stops (session_id, duration_ms, original_duration_ms,"
+                " started_elapsed_ms, lap_number, source, recorded_wall_ms)"
+                " values (?, ?, ?, ?, ?, ?, ?)",
+                (session_id, duration_ms, duration_ms, started_elapsed_ms, lap_number, source,
+                 self._wall_ms()),
+            )
+            self._event(session_id, started_elapsed_ms, "pit_stop_recorded", {
+                "pit_stop_id": cursor.lastrowid, "duration_ms": duration_ms, "source": source,
+                "lap_number": lap_number,
+            })
+            return cursor.lastrowid
+
+    def correct_pit_stop(self, pit_stop_id: int, duration_ms: int, reason: str) -> None:
+        if duration_ms <= 0:
+            raise ValueError("pit stop duration must be positive")
+        row = self._db.execute("select * from pit_stops where id = ?", (pit_stop_id,)).fetchone()
+        if row is None:
+            raise KeyError(f"no pit stop {pit_stop_id}")
+        with self._db:
+            self._db.execute(
+                "update pit_stops set duration_ms = ?, corrected = 1 where id = ?",
+                (duration_ms, pit_stop_id),
+            )
+            self._event(row["session_id"], None, "pit_stop_corrected", {
+                "pit_stop_id": pit_stop_id, "from_ms": row["duration_ms"], "to_ms": duration_ms,
+                "reason": reason,
+            })
+
+    def pit_stops(self, session_id: int) -> list[StoredPitStop]:
+        rows = self._db.execute(
+            "select * from pit_stops where session_id = ? order by id", (session_id,)
+        ).fetchall()
+        return [
+            StoredPitStop(
+                id=r["id"], duration_ms=r["duration_ms"],
+                original_duration_ms=r["original_duration_ms"],
+                started_elapsed_ms=r["started_elapsed_ms"], lap_number=r["lap_number"],
+                source=r["source"], corrected=bool(r["corrected"]),
+                recorded_wall_ms=r["recorded_wall_ms"],
+            )
+            for r in rows
+        ]
+
+    # audit log
+
+    def log_event(self, session_id: int, type: str, payload: dict, elapsed_ms=None) -> None:
+        with self._db:
+            self._event(session_id, elapsed_ms, type, payload)
+
+    def events(self, session_id: int) -> list[StoredEvent]:
+        rows = self._db.execute(
+            "select * from events where session_id = ? order by id", (session_id,)
+        ).fetchall()
+        return [
+            StoredEvent(r["id"], r["wall_ms"], r["elapsed_ms"], r["type"], json.loads(r["payload"]))
+            for r in rows
+        ]
+
+    # internals
+
+    def _event(self, session_id, elapsed_ms, type, payload) -> None:
+        self._db.execute(
+            "insert into events (session_id, wall_ms, elapsed_ms, type, payload)"
+            " values (?, ?, ?, ?, ?)",
+            (session_id, self._wall_ms(), elapsed_ms, type, json.dumps(payload)),
+        )
+
+    def _save_tracker(self, session_id, tracker: TrackerState) -> None:
+        self._db.execute(
+            "update sessions set tracker_state = ? where id = ?",
+            (json.dumps(asdict(tracker)), session_id),
+        )
+
+    def _lap_row(self, lap_id: int):
+        row = self._db.execute("select * from laps where id = ?", (lap_id,)).fetchone()
+        if row is None:
+            raise KeyError(f"no lap {lap_id}")
+        return row
+
+    def _session(self, row) -> StoredSession:
+        return StoredSession(
+            id=row["id"],
+            config=SessionConfig(
+                track=row["track"], car=row["car"], duration_ms=row["duration_ms"],
+                expected_lap_ms=row["expected_lap_ms"], rolling_window=row["rolling_window"],
+            ),
+            clock=ClockState(
+                duration_ms=row["duration_ms"], started_wall_ms=row["started_wall_ms"],
+                adjust_ms=row["adjust_ms"], ended_elapsed_ms=row["ended_elapsed_ms"],
+            ),
+            tracker=TrackerState(**json.loads(row["tracker_state"])),
+            last_alive_wall_ms=row["last_alive_wall_ms"],
+        )

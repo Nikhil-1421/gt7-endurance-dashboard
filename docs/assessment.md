@@ -43,13 +43,13 @@ PS5 ──UDP──▶ receiver ──▶ pipeline ──▶ tracking ──▶ 
 | 1. Telemetry receiver | `telemetry/receiver.py` | 1, done |
 | 2. Packet decoder | `telemetry/crypto.py`, `telemetry/packet.py` | 1, done |
 | 3. Validation and state | `telemetry/validation.py`, `telemetry/state.py`, `telemetry/pipeline.py`, `telemetry/monitor.py` | 1, done |
-| 4. Lap detection and timing | `tracking/laps.py` | 2 |
-| 5. Pit-stop detection and timing | `tracking/pits.py` | 2 |
-| 6. Session timekeeping | `tracking/clock.py` | 2 |
+| 4. Lap detection and timing | `tracking/laps.py` | 2, done |
+| 5. Pit-stop detection and timing | manual records in `storage/store.py`; detector not built | 2, waiting on a pit-stop capture |
+| 6. Session timekeeping | `tracking/clock.py`, `tracking/session.py` | 2, done |
 | 7. Pace calculation | `calc/pace.py` | 3 |
 | 8. Lap prediction | `calc/prediction.py` | 3 |
 | 9. Pace calculator | `calc/scenarios.py` | 3 (engine), 4 (interface) |
-| 10. Persistence | `storage/` | 2 |
+| 10. Persistence | `storage/store.py` | 2, done |
 | 11. Dashboard | `web/` | 4 |
 | 12. Reporting and export | `reports/` | 5 |
 
@@ -99,7 +99,7 @@ Summary; the full layout and sources are in [telemetry-protocol.md](telemetry-pr
 | Completed laps | measured | `lap_count` (0x74): completed = `lap_count` − 1 once racing | corroborated; boundary behaviour unverified |
 | Lap event | measured | `lap_count` increases; `last_lap` updates in the same packet | confirmed by capture |
 | Lap time of a completed lap | measured | `last_lap` (0x7C), integer ms | confirmed by capture |
-| Fastest lap | measured and calculated | `best_lap` (0x78), cross-checked against recorded laps | corroborated |
+| Fastest lap | calculated | fastest recorded lap. `best_lap` (0x78) is shown only as the game's figure: in a lobby it can be a lap from before the session | confirmed by capture |
 | Race lap total | measured | `total_laps` (0x76), 0 in timed races | corroborated |
 | Current lap elapsed | estimated | packets counted since the lap event × 1001/60000 s, or the application clock | estimate; shown as such |
 | Elapsed and remaining session time | calculated | application monotonic clock against configured duration | no telemetry field exists |
@@ -142,7 +142,7 @@ Summary; the full layout and sources are in [telemetry-protocol.md](telemetry-pr
 | --- | --- | --- |
 | **1. Telemetry** (this commit) | Receiver, heartbeat, decryption, decoder, validation, sequencing, link status, capture and replay, `watch` and `record` tools | Tests pass; `watch` shows live values from a PS5; a capture is recorded |
 | **1b. Capture validation** (started) | Real captures as fixtures; answers to the open questions; corrections to the decoder if any. First capture added: decoder confirmed, no corrections needed. | Each open question is closed with a capture, or explicitly left open |
-| **2. Core tracking** | Session clock with persisted state; lap detector guarded against duplicates by lap number; pit detector with manual record and correct; SQLite storage with an append-only event log | Replaying a capture twice produces identical lap and pit records with no duplicates; restart mid-session loses nothing |
+| **2. Core tracking** (done except pit detection) | Session clock with persisted state; lap detector guarded against duplicates by lap number; SQLite storage with an append-only event log; manual pit-stop records; `track` tool. Automatic pit detection waits for a capture with a pit stop. | Replaying a capture twice produces identical lap records; a restart at any point in the capture loses and duplicates nothing |
 | **3. Calculation engine** | Overall and rolling pace with explicit handling of pit and flagged laps; remaining-lap prediction that accounts for the lap in progress; planned and completed pit stops; target-pace and required-pace scenarios; prediction range | Every documented worked example reproduces by hand; property tests hold |
 | **4. Interface** | Live dashboard; pace calculator; connection and data-age display; measured, entered, calculated and projected values visually distinct | All critical values on one screen; calculator answers each question in the context document |
 | **5. Reliability and reporting** | Eight-hour replay and simulator runs; restart and interruption tests; memory profile; history, comparison, CSV and JSON export | Eight simulated hours with injected interruptions and restarts give correct, duplicate-free records and flat memory |
@@ -152,7 +152,7 @@ the answers.
 
 ## 8. Automated tests
 
-174 tests so far.
+254 tests so far.
 
 | Area | What is tested |
 | --- | --- |
@@ -165,6 +165,10 @@ the answers.
 | Link status | Waiting, connected, stale, disconnected and back; exact thresholds; last known data is kept but aged |
 | Receiver (loopback, fake console) | Heartbeat sent from the telemetry socket on an interval; heartbeat byte per kind; packets reach the pipeline; interruption reported and reception resumes; duplicates delivered once; garbage ignored; other hosts ignored; raw tap; failing listener counted without stopping reception; lost socket reopened; bind failure retried; stop releases the port |
 | Capture | Round trip; empty file; refuses to overwrite; wrong file rejected; cut-off final record reported; replay equals live feed; replay is deterministic |
+| Session clock | Elapsed and remaining time on the monotonic clock; whole milliseconds; wall-clock jumps ignored while running; drift between the clocks exposed; expiry; adjustment; end; invalid transitions; recovery after a restart |
+| Lap tracker | Baseline on the first packet; 0 to 1 starts a lap without completing one; lap 1 is a start lap; no second event for a repeated lap count; missing lap time stays missing; lap-count jumps; negative lap count ignored; a counter that drops and returns is the same run; a counter that drops and climbs is a new run; restored state; current-lap estimate |
+| Storage | Session round trip; input validation; laps stored with tracker state in one transaction; duplicate lap refused and logged, and refused by the database itself; corrections keep the original and are audited; exclusions; pit stops; event order; reopen; write-ahead logging; schema version |
+| Session (PS5 capture replay) | Recorded laps equal the game's; repeated packets add nothing; two replays give identical records; a restart at eleven different points, including exactly on a lap event, loses and duplicates nothing; laps before the start are ignored; ended session ignores telemetry; clock adjustment; recovery downtime; laps finished while the tracker was down; game session restart; interruptions logged |
 | PS5 capture | Every datagram decodes; consecutive packet ids; packet rate; lap time arrives with the lap-count increment; reported lap times match elapsed time; documented constants; fuel only decreases; speed matches velocity; gear fields |
 
 Also run once by hand for this milestone, not yet automated: 1,728,000 packets (eight
@@ -179,8 +183,17 @@ eight-hour tests belong to milestone 5.
 - The link thresholds (stale after 0.5 s, disconnected after 3 s) and the heartbeat
   interval (1 s) are choices, not protocol facts.
 - A lower packet id is treated as a new stream only after 2 s of silence or when more
-  than 600 ids behind. A new stream can repeat earlier ids, so lap tracking will key
-  on lap number as well.
+  than 600 ids behind. A new stream can repeat earlier ids, so lap tracking keys on
+  lap number as well.
+- When the game's lap counter drops and then climbs again from the lower value, the
+  laps that follow are recorded as a new run of the same session, on the assumption
+  that the game session was restarted mid-race. If the counter instead returns to
+  where it was, nothing is recorded twice. How the game behaves here is unverified.
+- The session clock is started by hand. Starting it from telemetry needs a capture of
+  a race start first.
+- After a restart the clock is rebuilt from the wall-clock time of the start, the only
+  reference that survives a restart. While running it uses the monotonic clock, and
+  the difference between the two is exposed rather than corrected.
 - Compatibility with Python 3.10 to 3.12 is expected from the language features used
   but has only been run on 3.13.
 - The repository has no licence file. The test vectors were generated in

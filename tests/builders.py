@@ -79,3 +79,37 @@ def build_plain(kind: PacketKind = KIND_A, **values) -> bytes:
 
 def build_datagram(kind: PacketKind = KIND_A, iv_seed: int = 0x12345678, **values) -> bytes:
     return crypto.encrypt(build_plain(kind, **values), iv_seed)
+
+
+TICK_NS = 1_001_000_000 // 60
+
+
+def build_sample(packet_id, lap_count, last_lap=None, missed=0, restarted=False, fuel=50.0,
+                 received_ns=None):
+    from gt7endurance.telemetry.packet import decode
+    from gt7endurance.telemetry.pipeline import TelemetrySample
+
+    packet = decode(build_plain(
+        packet_id=packet_id, lap_count=lap_count, fuel_level=fuel,
+        last_lap_raw=-1 if last_lap is None else last_lap,
+    ))
+    when = packet_id * TICK_NS if received_ns is None else received_ns
+    return TelemetrySample(packet, when, missed, restarted)
+
+
+class FakeTime:
+    """hand-driven monotonic and wall clocks that advance together unless told otherwise."""
+
+    def __init__(self, mono_ns=5_000_000_000, wall_ms=1_800_000_000_000):
+        self.mono = mono_ns
+        self.wall = wall_ms
+
+    def mono_ns(self):
+        return self.mono
+
+    def wall_ms(self):
+        return self.wall
+
+    def advance_ms(self, ms):
+        self.mono += ms * 1_000_000
+        self.wall += ms

@@ -5,7 +5,7 @@ fact comes from, and what is still unverified. The decoder implements only what 
 in this document.
 
 **Validation status: checked against one PS5 capture so far** (187 seconds, 11,227
-packets, kind A, one car on track, no pit stop). What that capture confirms is listed
+packets, kind A, an online lobby with one car on track, no pit stop). What that capture confirms is listed
 under "Checked against a PS5 capture". Everything else is taken from published
 community implementations: where two independent implementations agree it is marked
 *corroborated*; where only one source says it, it is marked *single source*.
@@ -66,15 +66,19 @@ Observed but not yet understood:
   events happened, at 79 km/h. The car was already being driven before that: it
   accelerated to 144 km/h and braked to 68 during the 6.6 s of the capture that
   precede the transition. The game reported 83,900 ms for that first lap against
-  91,000 for the next one, and did not take it as the best lap. What triggers the
-  0 to 1 transition is unknown, and the session type has not been confirmed. Until it
-  is, lap tracking must treat a lap that begins with the 0 to 1 transition as a start
-  lap, not a full lap.
-- **`best_lap` became 91,169 ms part-way through the first lap**, before any lap had
-  been completed in the capture. Where that value came from is unknown.
+  91,000 for the next one, and did not take it as the best lap. The session was an
+  online lobby. What triggers the 0 to 1 transition there is unknown, so lap tracking
+  treats lap 1 as a start lap, not a full lap.
 - **0x84 and 0x86 read 1 and 1 for the whole capture**, not −1.
-- Both reported lap times are whole multiples of 100 ms. This is probably chance, but
-  worth comparing with what the game displayed.
+
+Explained by the driver:
+
+- **`best_lap` can hold a lap from before the recording.** It became 91,169 ms
+  part-way through the first lap, before any lap had been completed in the capture.
+  That was the best lap from an earlier run in the same lobby. The fastest lap of a
+  tracked session therefore has to be calculated from recorded laps; `best_lap` is
+  only the game's own figure.
+- **The reported lap times (1:23.900 and 1:31.000) matched what the game displayed.**
 
 ## Packet kinds
 
