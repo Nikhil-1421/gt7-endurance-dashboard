@@ -112,6 +112,9 @@ def test_example_a_partial_lap_then_whole_laps():
     assert result.time_to_last_lap_ms == 1_710_000
     assert result.unused_ms == 90_000
     assert result.lap_in_progress_at_expiry is True
+    # the lap running when the time is up is finished 45 s later and counts in a gt7 race
+    assert (result.race_additional_laps, result.race_total_laps) == (14, 54)
+    assert result.overrun_ms == 45_000
 
 
 def test_example_b_one_five_minute_pit_stop():
@@ -124,6 +127,7 @@ def test_example_c_two_three_minute_pit_stops_ending_exactly_on_time():
     result = predict(RaceState(30 * MIN, 40, 45_000), 135_000, [3 * MIN, 3 * MIN])
     assert (result.additional_laps, result.unused_ms) == (11, 0)
     assert result.lap_in_progress_at_expiry is False
+    assert (result.race_additional_laps, result.overrun_ms) == (11, None)
     assert result.time_to_last_lap_ms == 30 * MIN
 
 
@@ -133,6 +137,8 @@ def test_example_d_not_enough_time_to_finish_the_current_lap():
     assert result.current_lap_completes is False
     assert result.lap_in_progress_at_expiry is True
     assert result.time_to_last_lap_ms is None
+    assert (result.race_additional_laps, result.race_total_laps) == (1, 41)
+    assert result.overrun_ms == 30_000
 
 
 def test_example_e_required_pace_for_forty_more_laps():
@@ -171,10 +177,28 @@ def test_lap_ending_exactly_at_expiry_counts():
     assert predict(RaceState(134_999, 0, 0), 135_000).additional_laps == 0
 
 
-def test_expired_session_predicts_no_more_laps():
+def test_after_the_time_is_up_only_the_lap_in_progress_remains():
     result = predict(RaceState(0, 60, 20_000), 135_000)
     assert (result.additional_laps, result.projected_total_laps) == (0, 60)
-    assert result.lap_in_progress_at_expiry is False
+    assert result.lap_in_progress_at_expiry is True
+    assert (result.race_additional_laps, result.race_total_laps) == (1, 61)
+    assert result.overrun_ms == 115_000
+
+
+def test_five_minute_race_from_the_ps5():
+    """lap times and lap-completion times recorded in a real five-minute race.
+
+    the race ran four laps: the fourth was completed 14.8 s after the time ran out.
+    """
+    duration = 300_000
+    after_lap_2 = predict(RaceState(duration - 161_379, 2, 0), 85_340)
+    assert (after_lap_2.additional_laps, after_lap_2.race_total_laps) == (1, 4)
+
+    rolling = Fraction(85_340 + 78_929, 2)
+    after_lap_3 = predict(RaceState(duration - 240_392, 3, 0), rolling)
+    assert (after_lap_3.additional_laps, after_lap_3.race_total_laps) == (0, 4)
+    # projected 22.5 s over; the driver went faster and it took 14.8 s
+    assert after_lap_3.overrun_ms == rolling - 59_608
 
 
 def test_overdue_current_lap_is_assumed_to_finish_now_and_says_so():
@@ -232,6 +256,14 @@ def test_properties_hold_across_random_inputs():
 
         assert result.projected_total_laps == state.completed_laps + result.additional_laps
         assert result.unused_ms >= 0
+        assert result.race_additional_laps - result.additional_laps == (
+            1 if result.lap_in_progress_at_expiry else 0)
+        assert result.race_total_laps == state.completed_laps + result.race_additional_laps
+        if result.overrun_ms is not None:
+            assert result.lap_in_progress_at_expiry
+            assert 0 < result.overrun_ms <= pace
+        if result.current_lap_completes:
+            assert (result.overrun_ms is not None) == result.lap_in_progress_at_expiry
         if result.current_lap_completes:
             # every millisecond is accounted for: laps + pit stops + what is left over
             assert result.time_to_last_lap_ms + result.unused_ms == remaining

@@ -83,6 +83,31 @@ Explained by the driver:
   only the game's own figure.
 - **The reported lap times (1:23.900 and 1:31.000) matched what the game displayed.**
 
+## Learned from a tracked race
+
+A five-minute timed race at Willow Springs (Big Willow) was run with `tools/track.py`
+on 2026-11-27. No packets were saved, so this rests on what the tracker stored: the
+packet id, tracker time and reported lap time at each lap event. The numbers are in
+`tests/test_calc.py` and `tests/test_session.py`.
+
+| Finding | Evidence |
+| --- | --- |
+| The lap counter goes 0 to 1 at the start of a race, within a few packets of when lap 1 timing begins | The clock started on that packet; the game timed lap 1 at 75,934 ms and the tracker saw it end 75,959 ms later |
+| A timed race ends at the first finish-line crossing after the time runs out, and that lap counts | Laps were completed at 75.959, 161.379, 240.392 and 314.783 s of a 300 s race; the result was four laps |
+| The lap counter increases at the finishing crossing too | It read 5 after the fourth lap |
+| Lap 1 of a race from the grid is a full lap | 75.9 s against 74.3 to 85.3 s for the others, and a full lap of fuel used |
+| Track and car recognition work on a second track | Big Willow matched at the first crossing with an overlap of 0.99; car 3531 again |
+
+**Unresolved: the game's clock ran slower than real time in this race.** For laps 2 to
+4 the reported lap time equals packets ÷ 60 to within 8 ms (5,120 packets, 85,340 ms;
+4,736, 78,929; 4,459, 74,324), while the tracker's clock measured 67 to 84 ms more per
+lap, the 1001/1000 ratio of the packet interval. In the lobby capture the reported lap
+times matched real time instead (5,029 packets, 83,900 ms). If the race countdown
+follows the same clock as the lap times, a race of this kind lasts 0.1% longer in real
+time than its nominal length: 0.3 s over five minutes, 28.8 s over eight hours. The
+session clock currently runs on real time. What decides which behaviour applies
+(possibly online lobby against single-player race) is not known.
+
 ## Packet kinds
 
 | Kind | Heartbeat | Size | IV mask | Adds | Status |
@@ -216,12 +241,13 @@ do in the game while recording.
 1. **Lap boundary.** Answered by the first capture: `last_lap` changes in the same
    packet in which `lap_count` increases. Still open: whether that also holds for a
    lap that ends in the pit lane.
-2. **Race start.** What do `lap_count` and the flags show on the grid, at the green
-   light and at the first crossing of the line, for a rolling and for a standing
-   start? What does the game report as the time of lap 1? The first capture shows a
-   start that was not at the line (see above); a grid start has not been captured.
-3. **Timed race.** Is `total_laps` 0 in a timed endurance race, and what do
-   `lap_count` and the flags do when the time runs out and at the finish?
+2. **Race start.** Partly answered by the tracked race: the lap counter goes 0 to 1
+   within a few packets of the start of lap 1 timing. Still open: what the flags show
+   on the grid, and whether a rolling start behaves the same.
+3. **Timed race.** Answered in part by the tracked race: the lap in progress when the
+   time runs out is completed and counts. Still open: `total_laps` and the flags
+   during and after the finish, and which clock the countdown follows (see "Learned
+   from a tracked race").
 4. **Pit stop.** What do speed, fuel level, tyre temperatures, tyre radius, flags and
    `lap_count` do from pit entry to pit exit? Does the lap counter increase in the pit
    lane? One project's capture shows the loading flag set for five packets on a lap

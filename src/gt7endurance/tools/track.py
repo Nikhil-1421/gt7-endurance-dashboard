@@ -45,6 +45,8 @@ def print_lap(lap) -> None:
 
 
 def projection_text(outlook: Outlook) -> str:
+    if outlook.finished:
+        return f"race complete: {outlook.completed_laps} laps"
     choice = outlook.choice
     if choice.pace_ms is None:
         return "no projection yet: no timed lap and no expected lap time"
@@ -55,15 +57,16 @@ def projection_text(outlook: Outlook) -> str:
     pace = f"at {format_lap(round(choice.pace_ms))} ({source})"
 
     if outlook.prediction is None:
-        return (f"projected {outlook.fewest.additional_laps} to {outlook.most.additional_laps} "
-                f"more laps {pace}, lap progress unknown")
+        return (f"projected {outlook.fewest.race_additional_laps} to "
+                f"{outlook.most.race_additional_laps} more laps {pace}, lap progress unknown")
     p = outlook.prediction
-    text = f"projected {p.additional_laps} more laps, {p.projected_total_laps} total, {pace}"
-    if outlook.fewest.additional_laps != outlook.most.additional_laps:
-        text += (f"; {outlook.fewest.additional_laps} to {outlook.most.additional_laps} "
+    text = f"projected {p.race_additional_laps} more laps, {p.race_total_laps} at the flag, {pace}"
+    if outlook.fewest.race_additional_laps != outlook.most.race_additional_laps:
+        text += (f"; {outlook.fewest.race_additional_laps} to {outlook.most.race_additional_laps} "
                  "across recent lap times")
     if p.lap_in_progress_at_expiry:
-        text += "; a lap will be in progress when time runs out"
+        text += (f"; {p.additional_laps} before the time runs out, plus the lap in progress "
+                 "then")
     return text
 
 

@@ -63,6 +63,27 @@ Method:
 
 A lap that ends exactly as the time runs out counts as completed.
 
+### The lap in progress when the time runs out
+
+A GT7 timed race does not end when the clock reaches zero. The lap in progress at that
+moment is driven to the line and counts. A tracked five-minute race showed it: the
+fourth lap was completed 14.8 s after the time ran out, and the race result was four
+laps.
+
+So two totals are given:
+
+- **Laps before the time runs out**: steps 4 and 5 above.
+- **Laps at the flag**: one more, whenever step 6 leaves a lap in progress. This is
+  the race result and the headline number.
+
+The time by which that last lap overruns is *p* minus the time left over. Once a lap
+has been completed after the time ran out, the race is complete and nothing more is
+projected.
+
+For a driver who is not leading, the race ends at the first crossing of the line after
+the leader has finished, which can occasionally be one lap different. The tracker sees
+one car and cannot know the leader's position.
+
 The lap in progress is counted once, in step 4, by the time it still needs rather than
 as a whole lap from now.
 
@@ -81,7 +102,8 @@ counter.
 
 - *A* = 1,800,000 ms. *c* = 135,000 − 45,000 = 90,000.
 - After the current lap: 1,800,000 − 90,000 = 1,710,000. 1,710,000 ÷ 135,000 = 12.67, so 12 more.
-- **13 more laps, 53 total.** The last one finishes 1,710,000 ms from now (28:30), leaving 1:30 on a lap that will not finish.
+- **13 more laps before the time runs out, 53 total.** The last one finishes 1,710,000 ms from now (28:30), leaving 1:30.
+- **At the flag: 14 more, 54 total.** The lap in progress at 30:00 needs another 135,000 − 90,000 = 45,000 ms.
 
 ### Example B: one five-minute pit stop
 
@@ -102,7 +124,20 @@ As A, with two stops costing 3:00 each.
 1:00 remaining, 0:45 into the lap, pace 2:15.
 
 - *c* = 90,000, *A* = 60,000. 60,000 < 90,000.
-- **0 more laps.** The lap in progress will not be completed.
+- **0 more laps before the time runs out.** The lap in progress finishes 30 s after it, so **1 more at the flag**.
+
+### The five-minute race
+
+Recorded by the tracker on the PS5: laps completed at 75.959, 161.379, 240.392 and
+314.783 s, with lap times 75.934 (start lap), 85.340, 78.929 and 74.324 s.
+
+- After lap 2 (138,621 ms left, pace 85,340 from the one counted lap): the current lap
+  needs 85,340, leaving 53,281, which is less than a lap. 1 more before the time runs
+  out, plus the lap in progress: **4 at the flag.**
+- After lap 3 (59,608 ms left, pace (85,340 + 78,929) ÷ 2 = 82,134.5): the current lap
+  cannot finish in time. 0 more before the time runs out, plus the lap in progress:
+  **4 at the flag**, projected to overrun by 22.5 s.
+- Result: 4 laps, the last one 14.8 s after the time ran out.
 
 ### Example E: pace needed for 40 more laps
 

@@ -125,7 +125,8 @@ Summary; the full layout and sources are in [telemetry-protocol.md](telemetry-pr
 | Car name | From the bundled car list by `car_code`. An unknown code is stored as a code, with no name. |
 | One console only | Not a gap for this project: it is a single-driver tracker, pointed at that driver's console (decided 2026-11-27). |
 | First lap is not a full lap | In the captured session the first lap began away from where later laps were counted and was 7.1 s shorter than the next lap. A lap that begins with the 0 to 1 transition is recorded as a start lap and kept out of pace calculations by default. |
-| Timed-race finish | A GT7 timed race ends when the leader completes the lap in progress after time expires. The context document makes the configured duration the authoritative limit; whether to also show "laps including the final lap" is a product decision for milestone 3. |
+| Timed-race finish | A GT7 timed race ends at the first finish-line crossing after the time runs out, and that lap counts; a tracked race confirmed it. Projections give both the laps completed before the time runs out and the laps at the flag. |
+| Game clock against real time | In the tracked race the game's lap timer ran 0.1% slower than real time; in the lobby capture it did not. The session clock runs on real time. Unresolved; see telemetry-protocol.md. |
 
 ## 6. Technology stack
 
@@ -154,7 +155,7 @@ the answers.
 
 ## 8. Automated tests
 
-314 tests so far.
+316 tests so far.
 
 | Area | What is tested |
 | --- | --- |

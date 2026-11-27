@@ -3,6 +3,11 @@
 pure functions on integers and exact fractions; the same inputs always give
 the same outputs. the method and worked examples are in docs/calculations.md.
 
+two counts are given. additional_laps are the laps completed before the time
+runs out. a gt7 timed race does not stop there: the lap in progress when the
+time runs out is driven to the line and counts, so race_additional_laps adds
+that lap. a tracked five-minute race confirmed it (docs/telemetry-protocol.md).
+
 terms:
   remaining_ms            session time left; the configured duration is the limit
   current_lap_elapsed_ms  time already spent on the lap in progress
@@ -34,6 +39,9 @@ class Prediction:
     projected_total_laps: int
     current_lap_completes: bool
     lap_in_progress_at_expiry: bool
+    race_additional_laps: int
+    race_total_laps: int
+    overrun_ms: Fraction | None
     time_to_last_lap_ms: Fraction | None
     unused_ms: Fraction
     pit_loss_ms: int
@@ -68,13 +76,18 @@ def predict(state: RaceState, pace_ms, planned_pit_losses_ms=()) -> Prediction:
             "it is assumed to finish now")
 
     if available < to_finish_current:
+        # the lap in progress is the one that will be running when the time is up
         return Prediction(
             pace_ms=pace,
             completed_laps=state.completed_laps,
             additional_laps=0,
             projected_total_laps=state.completed_laps,
             current_lap_completes=False,
-            lap_in_progress_at_expiry=state.remaining_ms > 0,
+            lap_in_progress_at_expiry=True,
+            race_additional_laps=1,
+            race_total_laps=state.completed_laps + 1,
+            # with pit stops still planned, when this lap ends depends on when they are taken
+            overrun_ms=to_finish_current - available if not pit_losses else None,
             time_to_last_lap_ms=None,
             unused_ms=Fraction(max(available, 0)),
             pit_loss_ms=pit_total,
@@ -85,6 +98,7 @@ def predict(state: RaceState, pace_ms, planned_pit_losses_ms=()) -> Prediction:
     later_laps = floor(after_current / pace)
     unused = after_current - later_laps * pace
     additional = 1 + later_laps
+    final_lap = 1 if unused > 0 else 0
     return Prediction(
         pace_ms=pace,
         completed_laps=state.completed_laps,
@@ -92,6 +106,9 @@ def predict(state: RaceState, pace_ms, planned_pit_losses_ms=()) -> Prediction:
         projected_total_laps=state.completed_laps + additional,
         current_lap_completes=True,
         lap_in_progress_at_expiry=unused > 0,
+        race_additional_laps=additional + final_lap,
+        race_total_laps=state.completed_laps + additional + final_lap,
+        overrun_ms=pace - unused if final_lap else None,
         time_to_last_lap_ms=to_finish_current + later_laps * pace + pit_total,
         unused_ms=unused,
         pit_loss_ms=pit_total,

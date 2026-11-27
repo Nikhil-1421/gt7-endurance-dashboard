@@ -50,7 +50,8 @@ race starts. From there it runs by itself:
 - each completed lap is printed and stored (lap 1 is a start lap and is kept out of
   pace);
 - every five seconds it prints elapsed and remaining time, an estimated current lap
-  time, and the projected number of laps still to come.
+  time, and the projected number of laps still to come, counting the lap that will be
+  in progress when the time runs out, since a GT7 timed race lets you finish it.
 
 If you launch it after the race has started, add `now` to start the clock at once:
 `python -m gt7endurance.tools.track 192.168.1.42 480 now`.
@@ -97,7 +98,7 @@ src/gt7endurance/tools/
     watch.py        live status in the terminal
     record.py       capture to a file
     track.py        track a session in the terminal
-tests/              314 tests, fixtures (including a PS5 capture), and a fake console
+tests/              316 tests, fixtures (including a PS5 capture), and a fake console
 docs/
     assessment.md           architecture, feature mapping, gaps, plan
     calculations.md         pace and remaining-lap method, worked examples

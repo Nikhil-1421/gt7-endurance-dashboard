@@ -43,6 +43,7 @@ class Outlook:
     prediction: Prediction | None
     fewest: Prediction | None
     most: Prediction | None
+    finished: bool
 
 
 class SessionTracker:
@@ -238,8 +239,13 @@ class SessionTracker:
         if packet_id is not None and self.clock.status == RUNNING:
             current = self.laps.current_lap_elapsed_ms(packet_id)
 
+        # a timed race is over once a lap has been completed after the time ran out
+        duration = self.config.duration_ms
+        finished = any(l.completed_elapsed_ms is not None and l.completed_elapsed_ms >= duration
+                       for l in stored)
+
         prediction = fewest = most = None
-        if remaining is not None and choice.pace_ms is not None:
+        if remaining is not None and choice.pace_ms is not None and not finished:
             done = len(self.store.pit_stops(self.session_id))
             pits = self.config.planned_pit_losses_ms[done:]
             if current is not None:
@@ -266,4 +272,5 @@ class SessionTracker:
             prediction=prediction,
             fewest=fewest,
             most=most,
+            finished=finished,
         )

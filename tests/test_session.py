@@ -118,7 +118,9 @@ def test_outlook_at_the_end_of_the_capture(tmp_path, capture):
     assert outlook.prediction.additional_laps == 4
     assert outlook.prediction.projected_total_laps == 6
     assert outlook.prediction.lap_in_progress_at_expiry is True
+    assert outlook.prediction.race_total_laps == 7
     assert (outlook.fewest.additional_laps, outlook.most.additional_laps) == (4, 4)
+    assert outlook.finished is False
 
 
 def test_repeated_recent_packets_add_nothing(tmp_path, capture):
@@ -198,6 +200,36 @@ def test_restart_at_any_point_loses_and_duplicates_nothing(tmp_path, capture, sp
     assert "duplicate_lap_rejected" not in types
     started = next(e for e in store.events(session_id) if e.type == "session_started")
     assert started.payload["transition_observed"] is (split != START)
+
+
+def test_five_minute_race_is_projected_and_finished_as_it_happened(tmp_path):
+    """the lap events of a real five-minute race, as the tracker stored them."""
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, SessionConfig(duration_ms=300_000))
+    session.on_sample(build_sample(1_288_534, 0, received_ns=time.mono))
+    session.on_sample(build_sample(1_288_535, 1, received_ns=time.mono))
+    start_ns = time.mono
+    seen = []
+    race = [(1_293_088, 2, 75_934, 75_959), (1_298_208, 3, 85_340, 161_379),
+            (1_302_944, 4, 78_929, 240_392), (1_307_403, 5, 74_324, 314_783)]
+    for packet_id, lap_count, last_lap, at_ms in race:
+        if at_ms > 300_000:
+            time.mono = start_ns + 305_000 * 1_000_000
+            late = session.outlook(packet_id - 580)
+            assert (late.remaining_ms, late.finished) == (0, False)
+            assert (late.prediction.additional_laps, late.prediction.race_total_laps) == (0, 4)
+        time.mono = start_ns + at_ms * 1_000_000
+        session.on_sample(build_sample(packet_id, lap_count, last_lap, received_ns=time.mono))
+        seen.append(session.outlook(packet_id))
+
+    assert [l.completed_elapsed_ms for l in store.laps(session.session_id)] == [
+        75_959, 161_379, 240_392, 314_783]
+    after_1, after_2, after_3, after_4 = seen
+    assert after_1.prediction is None                     # only the start lap so far
+    assert (after_2.prediction.additional_laps, after_2.prediction.race_total_laps) == (1, 4)
+    assert (after_3.prediction.additional_laps, after_3.prediction.race_total_laps) == (0, 4)
+    assert (after_4.finished, after_4.completed_laps, after_4.prediction) == (True, 4, None)
+    assert [o.finished for o in seen] == [False, False, False, True]
 
 
 # starting the clock
