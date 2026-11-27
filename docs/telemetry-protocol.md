@@ -1,0 +1,194 @@
+# GT7 telemetry protocol
+
+What this project knows about the GT7 "Simulator Interface" UDP stream, where each
+fact comes from, and what is still unverified. The decoder implements only what is
+in this document.
+
+**Validation status: no part of this has been checked against a packet captured
+from a PS5 by this project.** Everything below is taken from published community
+implementations. Where two independent implementations agree it is marked
+*corroborated*; where only one source says it, it is marked *single source*.
+
+## Sources
+
+| Ref | Source | Used for |
+| --- | --- | --- |
+| S1 | [MacManley/gt7-udp](https://github.com/MacManley/gt7-udp) (MIT), `src/GT7UDPParser.h` and `.cpp` at commit `fa8ed1d` (2026-11-10) | Packed struct for packets A, B, ~ and C; flag bits; ports; packet sizes; IV masks; key; heartbeat timeout |
+| S2 | snipem's gt7dashboard decoder, as vendored in `Nikhil-1421/gt7-race-engineer` at commit `251e617` (`gt7dashboard/gt7communication.py`) | Byte offsets and types read by `GTData`; ports; key; mask for A; magic; heartbeat cadence |
+| S3 | GTPlanet thread "GT7 is compatible with motion rig ?" ([field table, page 4](https://www.gtplanet.net/forum/threads/gt7-is-compatible-with-motion-rig.410728/page-4); [lap timing, page 10](https://www.gtplanet.net/forum/threads/gt7-is-compatible-with-motion-rig.410728/page-10)) | Meaning of the lap and race fields; absence of a current-lap-time field |
+| S4 | [Community telemetry spreadsheet](https://docs.google.com/spreadsheets/d/1Ll9nTdGbhBcseDykq1IUXFBlOsX89L8oPqfhPhSU3BY) | Field notes (lap count before the first lap, race laps in endurance races, fuel on EVs) |
+| S5 | Project write-ups found by search: [gt-racing-broadcast #711](https://github.com/jegr78/gt-racing-broadcast/issues/711), [those-who-run/salsa #4](https://github.com/those-who-run/salsa/pull/4), [ApexNorth](https://github.com/ElevenNorthCo/ApexNorth), [gt-telem](https://github.com/deaneckles/gt-telem), [GT7-telemetry-poc](https://github.com/stavrostzagadouris/GT7-telemetry-poc) | Packet kinds, sizes and masks; heartbeat cadence |
+| S6 | Pit detection write-ups: [gt7tracetelem](https://pypi.org/project/gt7tracetelem/0.6.0/), [Race-Strategies #16](https://github.com/Jeremy-Luyckfasseel/Race-Strategies/pull/16), [paddock #78](https://github.com/those-who-run/paddock/issues/78), [denwilliams/gt7-race-engineer](https://github.com/denwilliams/gt7-race-engineer) | Absence of a pit flag; inference approaches |
+
+Nenkai's PDTools is the original reverse-engineering work that most of these sources
+credit. Its repository now carries a notice prohibiting use by AI tools, so it was
+not used as a basis for this document or for the decoder. A person can still compare
+this table against it by hand.
+
+## Transport
+
+| Fact | Value | Status |
+| --- | --- | --- |
+| Heartbeat destination | UDP port 33739 on the console | corroborated (S1, S2) |
+| Telemetry arrives on | UDP port 33740 on the machine that sent the heartbeat | corroborated (S1, S2) |
+| Heartbeat payload | one ASCII byte naming the packet kind: `A`, `B` or `~` | corroborated (S1, S5) |
+| Packet rate | 60 per second | corroborated (S1, S5) |
+| Stream stops without heartbeats | after about 1000 packets, roughly 16 s | corroborated (S1, S5) |
+
+Heartbeat cadence differs between implementations: every 100 received packets (S2),
+about once a second (S5), or every 10 seconds (S5). All are inside the 16 s limit.
+This project sends one every second, whether or not packets are arriving.
+
+## Packet kinds
+
+| Kind | Heartbeat | Size | IV mask | Adds | Status |
+| --- | --- | --- | --- | --- | --- |
+| A | `A` | 296 (0x128) | `0xDEADBEAF` | base packet | corroborated (S1, S2, S5) |
+| B | `B` | 316 (0x13C) | `0xDEADBEEF` | 5 floats: steering and body accelerations | corroborated (S1, S5) |
+| ~ | `~` | 344 (0x158) | `0x55FABB4F` | pedal bytes, 6 floats | corroborated (S1, S5) |
+| C | `C` | 368 (0x170) | `0xDEADBEEF` | see open questions | single source (S1), conflicting |
+
+The kind of an incoming datagram is chosen by its length. This project requests kind A
+by default, because the base packet holds every field the application needs. B and ~
+are accepted and their base 296 bytes decoded; their extra bytes are kept raw and not
+interpreted. Kind C is not supported: a 368-byte datagram is rejected and counted.
+
+## Encryption
+
+Salsa20, 20 rounds, 256-bit key, 8-byte nonce. Corroborated by S1 and S2.
+
+1. Key: the first 32 bytes of the ASCII string `Simulator Interface Packet GT7 ver 0.0`.
+2. Read the 4 bytes at offset `0x40` of the datagram as a little-endian uint32, `seed`.
+   These bytes are not encrypted.
+3. Nonce: `(seed XOR mask)` as 4 little-endian bytes, followed by `seed` as 4
+   little-endian bytes.
+4. Decrypt the whole datagram.
+5. The first 4 bytes of the result must be the little-endian int32 `0x47375330`
+   (bytes `30 53 37 47`). Anything else is rejected.
+
+## Base packet layout
+
+Little-endian, packed, 296 bytes. Offsets are derived from the S1 struct. "S2" in the
+last column means gt7dashboard reads the same type at the same offset.
+
+| Offset | Type | Field | Meaning | Agreement |
+| --- | --- | --- | --- | --- |
+| 0x00 | int32 | magic | `0x47375330` | S1, S2 |
+| 0x04 | float ×3 | position | metres | S1, S2 |
+| 0x10 | float ×3 | velocity | m/s per axis | S1, S2 |
+| 0x1C | float ×3 | rotation | pitch, yaw, roll, −1 to 1 | S1, S2 |
+| 0x28 | float | orientation_to_north | 1.0 north to 0.0 south | S1 only |
+| 0x2C | float ×3 | angular_velocity | rad/s | S1, S2 |
+| 0x38 | float | body_height | | S1, S2 |
+| 0x3C | float | engine_rpm | | S1, S2 |
+| 0x40 | 4 bytes | IV seed | unencrypted, see above | S1, S2 |
+| **0x44** | float | **fuel_level** | litres | S1, S2, S4 |
+| **0x48** | float | **fuel_capacity** | 100 for most cars, 5 for karts, 0 for EVs | S1, S2, S4 |
+| 0x4C | float | speed_mps | metres per second | S1, S2, S4 |
+| 0x50 | float | boost | subtract 1 for the gauge reading (×100 kPa) | S1, S2 |
+| 0x54 | float | oil_pressure | bar | S1, S2 |
+| 0x58 | float | water_temp | constant 85 | S1, S2 |
+| 0x5C | float | oil_temp | constant 110 | S1, S2 |
+| **0x60** | float ×4 | **tyre_temps** | surface temperature, FL FR RL RR | S1, S2, S4 |
+| **0x70** | int32 | **packet_id** | increases by one per packet | S1, S2, S4 |
+| **0x74** | int16 | **lap_count** | lap the car is on; 0 before the first lap starts | S1, S2, S3, S4 |
+| **0x76** | int16 | **total_laps** | laps in the race; 0 for time trials and endurance races | S1, S2, S3, S4 |
+| **0x78** | int32 | **best_lap** | milliseconds, −1 when not set | S1, S2, S3 |
+| **0x7C** | int32 | **last_lap** | milliseconds, −1 when not set | S1, S2, S3 |
+| 0x80 | int32 | day_progression_ms | in-game time of day; not usable for timing | S1, S2, S3 |
+| 0x84 | int16 | pre_race_position | grid position, −1 after the start | S1, S2, S3 (see conflicts) |
+| 0x86 | int16 | pre_race_car_count | cars in the race, −1 after the start | S1, S2, S3 (see conflicts) |
+| 0x88 | int16 | min_alert_rpm | | S1, S2 |
+| 0x8A | int16 | max_alert_rpm | | S1, S2 |
+| 0x8C | int16 | calculated_max_speed | | S1, S2 |
+| **0x8E** | uint16 | **flags** | bit field, below | S1, S2 (bits 0 and 1) |
+| 0x90 | uint8 | gears | low nibble current gear, high nibble suggested gear | S1, S2, S4 |
+| 0x91 | uint8 | throttle | 0 to 255 | S1, S2, S4 |
+| 0x92 | uint8 | brake | 0 to 255 | S1, S2, S4 |
+| 0x93 | uint8 | padding | | S1, S4 |
+| 0x94 | float ×3 | road_plane | | S1 only |
+| 0xA0 | float | road_plane_distance | | S1 only |
+| 0xA4 | float ×4 | wheel_rps | | S1, S2 |
+| 0xB4 | float ×4 | tyre_radius | metres | S1, S2 |
+| 0xC4 | float ×4 | suspension_height | | S1, S2 |
+| 0xD4 | 32 bytes | unknown | not decoded | S1, S2 |
+| 0xF4 | float | clutch | 0 to 1 | S1, S2 |
+| 0xF8 | float | clutch_engagement | 0 to 1 | S1, S2 |
+| 0xFC | float | rpm_after_clutch | | S1, S2 |
+| 0x100 | float | transmission_top_speed | | S1 only |
+| 0x104 | float ×8 | gear_ratios | | S1, S2 |
+| **0x124** | int32 | **car_code** | game's car id; can be overwritten on cars with very many gears | S1, S2, S4 |
+
+Fields in bold are the ones the tracking and prediction layers will use.
+
+### Flags (0x8E)
+
+| Bit | Name | Bit | Name |
+| --- | --- | --- | --- |
+| 0 | car on track | 6 | handbrake |
+| 1 | paused | 7 | lights |
+| 2 | loading or processing | 8 | high beam |
+| 3 | in gear | 9 | low beam |
+| 4 | has turbo | 10 | ASM active |
+| 5 | rev limiter alert | 11 | TCS active |
+
+All twelve bits come from S1. S2 independently reads bit 0 as "in race" and bit 1 as
+"paused".
+
+## What the stream does not contain
+
+| Missing | Evidence | Consequence |
+| --- | --- | --- |
+| Pit lane flag, pit entry or exit | Four independent projects state there is none (S6) | Pit stops must be inferred or entered by hand |
+| Current lap time | S3; other tools derive it from packet counts | Any current-lap time is an estimate |
+| Race or session elapsed time | No such field in S1 or S2; day progression is time of day (S3) | Session time comes from this application's own clock |
+| Track identity | No such field in S1 or S2 | Track is user input |
+| Tyre compound or wear | Only surface temperatures exist | Compound is user input |
+| Live race position | S1 and S3 say 0x84 is −1 once the race starts; S6 says there is none | Not available |
+| Driver identity | No such field | Driver is user input |
+
+## Conflicts between sources
+
+1. **0x84 and 0x86.** S1 and S3 describe pre-race values that become −1 at the start.
+   S2 and S4 label them current race position and car count. Not used by this project.
+2. **Signedness of lap_count.** S1 and S2 read int16. S4 lists uint16 and says the
+   value is 65535 when the car is not on track, which is −1 as int16. Decoded as
+   signed, so that case reads −1.
+3. **"~" pedal bytes at 0x13C.** S1 calls them filtered throttle and brake; one S5
+   source calls them raw input before assists. Not decoded.
+4. **Second float of the B extension.** S1 calls it steering angular velocity; one S5
+   source names the other four floats and leaves this one out. Not decoded.
+5. **Packet C.** S1 lists surface type, a current lap time in milliseconds, front
+   wheel steering angles, wheelbase and a car category string. Another project
+   ([gt7-switch-sim-ddu](https://github.com/d9053326-bot/gt7-switch-sim-ddu)) lists
+   aerodynamic downforce and transmission oil temperature at the same offsets. Not
+   supported until a capture settles it.
+
+## Open questions that need a real capture
+
+Record with `python -m gt7endurance.tools.record <ps5-ip>`. Each question says what to
+do in the game while recording.
+
+1. **Lap boundary.** Does `last_lap` change in the same packet in which `lap_count`
+   increases, or some packets later? (Drive three laps.) This decides how lap
+   detection waits for the lap time.
+2. **Race start.** What do `lap_count` and the flags show on the grid, at the green
+   light and at the first crossing of the line, for a rolling and for a standing
+   start? What does the game report as the time of lap 1?
+3. **Timed race.** Is `total_laps` 0 in a timed endurance race, and what do
+   `lap_count` and the flags do when the time runs out and at the finish?
+4. **Pit stop.** What do speed, fuel level, tyre temperatures, tyre radius, flags and
+   `lap_count` do from pit entry to pit exit? Does the lap counter increase in the pit
+   lane? One project's capture shows the loading flag set for five packets on a lap
+   around a tyre service
+   ([gt-racing-broadcast #810](https://github.com/jegr78/gt-racing-broadcast/issues/810)).
+5. **Pause.** Is the paused flag set in an online lobby? Does `packet_id` keep
+   increasing while paused?
+6. **Packet id resets.** Does `packet_id` restart when a new session loads, or only
+   when the game restarts?
+7. **Off track.** What is `lap_count` in menus and replays, and is the stream active
+   there?
+8. **Lap time of 0.** Does the game ever send 0 instead of −1 for an unset lap time?
+9. **Packet C.** Does a `C` heartbeat produce 368-byte packets on the current game
+   version, and does the field S1 calls `currentLap` track the on-screen lap timer?
+10. **EV and hybrid fuel.** What do the fuel fields show for those cars?

@@ -1,0 +1,185 @@
+# Initial assessment and plan
+
+Written 2026-11-27, before and alongside milestone 1. Protocol detail and sources are
+in [telemetry-protocol.md](telemetry-protocol.md).
+
+## 1. Existing project structure
+
+There was no existing project directory. The session started in an empty workspace
+with no git repository, and no repository for this project existed on GitHub, so
+`Nikhil-1421/gt7-endurance-dashboard` was created new and this code is its first
+content.
+
+Related work that was inspected, and what was taken from it:
+
+| Where | What it is | Used here |
+| --- | --- | --- |
+| `Nikhil-1421/gt7-race-engineer` (GitHub, last pushed 2026-06-15) | Race engineer app: FastAPI server, Flutter port, a vendored copy of the gt7dashboard decoder, and parity test vectors | The decoder was read as a reference (source S2). The parity vectors were copied in as test fixtures. No code was copied. |
+| Folders on the Mac named `race-engineer`, `gt7_laps`, `gt7dashboard-main`, `.gt7telem` | Not inspected; no folder was connected to the session | Nothing. If any holds raw packet captures, they would be valuable fixtures. |
+
+One thing to settle: the project description says the first version relies on manual
+lap entry, while the project context document and the build prompt make telemetry the
+first phase. This plan follows the context document and the prompt. Manual entry and
+correction stay in the design as the fallback wherever telemetry has a gap.
+
+## 2. Proposed architecture
+
+One Python process. Each box is a module with no knowledge of the ones to its right.
+
+```
+PS5 ──UDP──▶ receiver ──▶ pipeline ──▶ tracking ──▶ storage
+             (I/O)        decrypt      session clock   SQLite
+                          decode       lap detector    event log
+                          validate     pit detector
+                          sequence          │
+                                            ▼
+                                       calculation ──▶ web server ──▶ dashboard
+                                       pace, prediction,   (WebSocket)   (browser)
+                                       pace calculator
+```
+
+| Component (context doc §10) | Module | Milestone |
+| --- | --- | --- |
+| 1. Telemetry receiver | `telemetry/receiver.py` | 1, done |
+| 2. Packet decoder | `telemetry/crypto.py`, `telemetry/packet.py` | 1, done |
+| 3. Validation and state | `telemetry/validation.py`, `telemetry/state.py`, `telemetry/pipeline.py`, `telemetry/monitor.py` | 1, done |
+| 4. Lap detection and timing | `tracking/laps.py` | 2 |
+| 5. Pit-stop detection and timing | `tracking/pits.py` | 2 |
+| 6. Session timekeeping | `tracking/clock.py` | 2 |
+| 7. Pace calculation | `calc/pace.py` | 3 |
+| 8. Lap prediction | `calc/prediction.py` | 3 |
+| 9. Pace calculator | `calc/scenarios.py` | 3 (engine), 4 (interface) |
+| 10. Persistence | `storage/` | 2 |
+| 11. Dashboard | `web/` | 4 |
+| 12. Reporting and export | `reports/` | 5 |
+
+Rules the design holds to:
+
+- The pipeline is pure: bytes and a receive time in, an outcome out. Live reception,
+  capture replay and tests run the same code.
+- Every accepted packet reaches listeners exactly once, in order. Duplicates, late
+  packets, undecodable datagrams and invalid packets are counted and dropped.
+- Missing values stay missing. An unset lap time is `None`, never 0 or a guess.
+- Durations are integer milliseconds; receive times are integer nanoseconds from a
+  monotonic clock.
+- The calculation modules will be pure functions of recorded data and configuration,
+  with no clock, socket or database access, so identical inputs give identical outputs.
+- Every stored value is one of: measured (telemetry), entered (user), calculated, or
+  projected, and is labelled as such through to the dashboard.
+- Stints and the race are separate records from the start, so driver rotation can be
+  added without reshaping stored data.
+
+## 3. Telemetry research findings
+
+Summary; the full layout and sources are in [telemetry-protocol.md](telemetry-protocol.md).
+
+- GT7 streams one packet per simulation tick, 60 per second, over UDP to any machine
+  that keeps sending it a one-byte heartbeat. Heartbeat to port 33739, telemetry on 33740.
+- Packets are Salsa20-encrypted with a fixed key and a per-packet seed carried in the
+  datagram. A decrypted packet starts with a fixed magic number.
+- There are three well-documented packet kinds: A (296 bytes), B (316) and ~ (344).
+  Each longer kind extends the shorter one. The base packet has everything this
+  project uses, so A is requested.
+- The base layout is corroborated by two independent implementations that agree on the
+  offset of every field this project uses.
+- A fourth kind, C (368 bytes), is described by one source as carrying the current lap
+  time. Another source disagrees about the same bytes. It is not used.
+- The stream has no pit flag, no current lap time, no session time, no track id, no
+  tyre compound and no driver identity.
+- **Nothing has yet been checked against packets captured from a PS5.** The decoder is
+  tested against vectors produced by the gt7dashboard reference decoder and against an
+  independently transcribed offset table. That proves agreement between
+  implementations, not agreement with the game.
+
+## 4. Features mapped to telemetry fields
+
+| Feature | Source | Field | Confidence |
+| --- | --- | --- | --- |
+| Completed laps | measured | `lap_count` (0x74): completed = `lap_count` − 1 once racing | corroborated; boundary behaviour unverified |
+| Lap event | measured | `lap_count` increases | corroborated; needs capture (question 1) |
+| Lap time of a completed lap | measured | `last_lap` (0x7C), integer ms | corroborated |
+| Fastest lap | measured and calculated | `best_lap` (0x78), cross-checked against recorded laps | corroborated |
+| Race lap total | measured | `total_laps` (0x76), 0 in timed races | corroborated |
+| Current lap elapsed | estimated | application clock since the lap event, or packets counted since it ÷ 60 | estimate; shown as such |
+| Elapsed and remaining session time | calculated | application monotonic clock against configured duration | no telemetry field exists |
+| Fuel level and capacity | measured | 0x44, 0x48 | corroborated; unreliable for EVs |
+| Tyre temperatures | measured | 0x60–0x6C | corroborated |
+| Vehicle | measured id, entered name | `car_code` (0x124) | id corroborated; names need a lookup table |
+| On track, paused, loading | measured | flags bits 0, 1, 2 | bits 0–1 corroborated, bit 2 single source |
+| Speed, position | measured | 0x4C, 0x04 | corroborated |
+| Connection status and data age | calculated | arrival time of the last valid packet | implemented |
+| Packet loss | calculated | gaps in `packet_id` (0x70) | implemented |
+| Pit stop | inferred | fuel level rising, speed, tyre temperatures | heuristic; needs capture (question 4) |
+
+## 5. Telemetry gaps
+
+| Gap | Handling |
+| --- | --- |
+| No pit flag or pit lane entry and exit | Inference with manual correction. Candidate signals: fuel level increasing while the car is slow, sustained standstill after racing speed, all four tyre temperatures resetting together. Each needs checking against a real pit stop before it is trusted. Pit-lane time, as opposed to stationary time, cannot be observed without per-track pit-lane geometry; until then pit duration is measured between inferred events or entered by hand, and is labelled accordingly. |
+| No session clock | The application keeps time. Race start is either detected from the lap counter or started by hand, with a manual offset to sync to the in-game clock. Which lap-counter transition marks the start is unverified (question 2). |
+| No current lap time | Estimated, labelled as an estimate, and replaced by the measured time when the lap completes. |
+| Track, tyre compound, driver | User input in session configuration. |
+| Car name | User input, or a `car_code` lookup table added later. |
+| One console only | The stream describes the car on the console the receiver is pointed at. If your endurance events hand the car to a driver on a different console, the receiver has to be pointed at that console, or their stint entered by hand. **How do your team events handle driver changes?** |
+| Timed-race finish | A GT7 timed race ends when the leader completes the lap in progress after time expires. The context document makes the configured duration the authoritative limit; whether to also show "laps including the final lap" is a product decision for milestone 3. |
+
+## 6. Technology stack
+
+| Layer | Choice | Why |
+| --- | --- | --- |
+| Language | Python 3.10+ (developed and tested on 3.13) | Matches your existing GT7 tooling. Decode cost measured at about 26 µs per packet in the development sandbox, 0.16% of one core at 60 Hz. |
+| Decryption | `pycryptodome` | The only runtime dependency. A maintained Salsa20 rather than a hand-written one. |
+| Networking | `asyncio` datagram endpoint (standard library) | No dependency; one event loop for UDP, timers and later the web socket. |
+| Storage (milestone 2) | SQLite through the standard library `sqlite3`, write-ahead logging | Single file, transactional, survives a crash mid-write, no server. |
+| Web (milestone 4) | Proposed: FastAPI, uvicorn, a WebSocket, and static HTML and JavaScript with no build step | Same shape as gt7-race-engineer. To be confirmed before milestone 4. |
+| Tests | `pytest` | |
+
+## 7. Implementation plan
+
+| Milestone | Delivers | Done when |
+| --- | --- | --- |
+| **1. Telemetry** (this commit) | Receiver, heartbeat, decryption, decoder, validation, sequencing, link status, capture and replay, `watch` and `record` tools | Tests pass; `watch` shows live values from a PS5; a capture is recorded |
+| **1b. Capture validation** | Real captures as fixtures; answers to the open questions; corrections to the decoder if any | Each open question is closed with a capture, or explicitly left open |
+| **2. Core tracking** | Session clock with persisted state; lap detector guarded against duplicates by lap number; pit detector with manual record and correct; SQLite storage with an append-only event log | Replaying a capture twice produces identical lap and pit records with no duplicates; restart mid-session loses nothing |
+| **3. Calculation engine** | Overall and rolling pace with explicit handling of pit and flagged laps; remaining-lap prediction that accounts for the lap in progress; planned and completed pit stops; target-pace and required-pace scenarios; prediction range | Every documented worked example reproduces by hand; property tests hold |
+| **4. Interface** | Live dashboard; pace calculator; connection and data-age display; measured, entered, calculated and projected values visually distinct | All critical values on one screen; calculator answers each question in the context document |
+| **5. Reliability and reporting** | Eight-hour replay and simulator runs; restart and interruption tests; memory profile; history, comparison, CSV and JSON export | Eight simulated hours with injected interruptions and restarts give correct, duplicate-free records and flat memory |
+
+Milestone 1b comes before milestone 2 because lap and pit detection depend directly on
+the answers.
+
+## 8. Automated tests
+
+Milestone 1 ships 164 tests.
+
+| Area | What is tested |
+| --- | --- |
+| Cipher | Published Salsa20 known-answer vector; key; keystreams from an independent implementation; nonce construction for all three masks |
+| Decryption | Reference ciphertexts decrypt to the magic; corrupted reference ciphertext is rejected; round trip for A, B and ~; unsupported lengths; garbage of a valid length; mask chosen by length; corrupted seed; input not modified |
+| Decoder | Every documented field read from its documented offset, using an offset table kept separately from the decoder; the documented layout covers all 296 bytes with no overlap; reference packets decode to the reference decoder's values; unset lap times become `None`; signed lap count; all twelve flag bits; B and ~ tails kept raw; bad lengths and magic |
+| Validation | Each impossible value is flagged; plausible edge values are not |
+| Sequencing | First packet; consecutive; duplicate; late; gaps counted; reordered pair; stream restart after silence and when far behind; a long run of recent lower ids is never accepted; replaying a stream never accepts a packet twice |
+| Pipeline | Accepted packets reach the listener once and in order; every rejection is counted and leaves state untouched; an invalid packet does not consume its id; gap and restart reported on the sample |
+| Link status | Waiting, connected, stale, disconnected and back; exact thresholds; last known data is kept but aged |
+| Receiver (loopback, fake console) | Heartbeat sent from the telemetry socket on an interval; heartbeat byte per kind; packets reach the pipeline; interruption reported and reception resumes; duplicates delivered once; garbage ignored; other hosts ignored; raw tap; failing listener counted without stopping reception; lost socket reopened; bind failure retried; stop releases the port |
+| Capture | Round trip; empty file; refuses to overwrite; wrong file rejected; cut-off final record reported; replay equals live feed; replay is deterministic |
+
+Also run once by hand for this milestone, not yet automated: 1,728,000 packets (eight
+hours at 60 Hz) through the pipeline, all accepted, with traced memory unchanged
+between packet 100,000 and the last (498,086 and 498,342 bytes). The automated
+eight-hour tests belong to milestone 5.
+
+## Assumptions and unresolved questions
+
+- Protocol facts are as published by the sources listed; none is verified against a
+  PS5 by this project. The ten open questions are in telemetry-protocol.md.
+- The link thresholds (stale after 0.5 s, disconnected after 3 s) and the heartbeat
+  interval (1 s) are choices, not protocol facts.
+- A lower packet id is treated as a new stream only after 2 s of silence or when more
+  than 600 ids behind. A new stream can repeat earlier ids, so lap tracking will key
+  on lap number as well.
+- Compatibility with Python 3.10 to 3.12 is expected from the language features used
+  but has only been run on 3.13.
+- The repository has no licence file. The test vectors were generated in
+  gt7-race-engineer, which carries a GPL-3.0 licence file; choose a licence for this
+  repository with that in mind.

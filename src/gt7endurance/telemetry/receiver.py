@@ -1,0 +1,147 @@
+"""udp receiver for gt7 telemetry.
+
+gt7 only streams to an address that keeps sending it heartbeats, so the
+receiver sends one on a fixed interval for as long as it runs, whether or not
+packets are arriving. that is the whole recovery mechanism: when the console
+or the network comes back, the stream resumes without any reconnect step.
+"""
+
+import asyncio
+import time
+from typing import Callable
+
+from .monitor import LinkStatus, link_status
+from .pipeline import TelemetryPipeline
+from .protocol import HEARTBEAT_PORT, KIND_A, TELEMETRY_PORT, PacketKind
+
+HEARTBEAT_INTERVAL_S = 1.0
+REBIND_DELAY_S = 1.0
+
+
+class _Protocol(asyncio.DatagramProtocol):
+    def __init__(self, receiver: "TelemetryReceiver"):
+        self._receiver = receiver
+
+    def datagram_received(self, data, addr):
+        self._receiver._on_datagram(data, addr)
+
+    def error_received(self, exc):
+        self._receiver._on_socket_error(exc)
+
+    def connection_lost(self, exc):
+        self._receiver._on_connection_lost(exc)
+
+
+class TelemetryReceiver:
+    def __init__(
+        self,
+        console_ip: str,
+        pipeline: TelemetryPipeline,
+        kind: PacketKind = KIND_A,
+        bind_host: str = "0.0.0.0",
+        telemetry_port: int = TELEMETRY_PORT,
+        heartbeat_port: int = HEARTBEAT_PORT,
+        heartbeat_interval_s: float = HEARTBEAT_INTERVAL_S,
+        rebind_delay_s: float = REBIND_DELAY_S,
+        on_datagram: Callable[[bytes, int], None] | None = None,
+        clock_ns: Callable[[], int] = time.monotonic_ns,
+    ):
+        self.console_ip = console_ip
+        self.pipeline = pipeline
+        self.kind = kind
+        self.bind_host = bind_host
+        self.telemetry_port = telemetry_port
+        self.heartbeat_port = heartbeat_port
+        self.heartbeat_interval_s = heartbeat_interval_s
+        self.rebind_delay_s = rebind_delay_s
+        self.on_datagram = on_datagram
+        self.clock_ns = clock_ns
+
+        self.heartbeats_sent = 0
+        self.ignored_sources = 0
+        self.socket_errors = 0
+        self.handler_errors = 0
+        self.binds = 0
+        self.last_error: str | None = None
+        self.local_port: int | None = None
+
+        self._transport: asyncio.DatagramTransport | None = None
+        self._wake: asyncio.Event | None = None
+        self._stopping = False
+        self._lost = False
+
+    def status(self) -> LinkStatus:
+        return link_status(self.pipeline.state.latest_received_ns, self.clock_ns())
+
+    def stop(self) -> None:
+        self._stopping = True
+        if self._wake is not None:
+            self._wake.set()
+
+    async def run(self) -> None:
+        """receive until stop() is called. rebinds the socket if it is lost."""
+        loop = asyncio.get_running_loop()
+        self._wake = asyncio.Event()
+        self._stopping = False
+
+        while not self._stopping:
+            self._lost = False
+            try:
+                transport, _ = await loop.create_datagram_endpoint(
+                    lambda: _Protocol(self),
+                    local_addr=(self.bind_host, self.telemetry_port),
+                )
+            except OSError as exc:
+                self._on_socket_error(exc)
+                await self._sleep(self.rebind_delay_s)
+                continue
+
+            self._transport = transport
+            self.local_port = transport.get_extra_info("sockname")[1]
+            self.binds += 1
+            try:
+                while not self._stopping and not self._lost:
+                    self._send_heartbeat()
+                    await self._sleep(self.heartbeat_interval_s)
+            finally:
+                transport.close()
+                self._transport = None
+                self.local_port = None
+
+    async def _sleep(self, seconds: float) -> None:
+        self._wake.clear()
+        if self._stopping or self._lost:
+            return
+        try:
+            await asyncio.wait_for(self._wake.wait(), timeout=seconds)
+        except asyncio.TimeoutError:
+            pass
+
+    def _send_heartbeat(self) -> None:
+        self._transport.sendto(self.kind.heartbeat, (self.console_ip, self.heartbeat_port))
+        self.heartbeats_sent += 1
+
+    def _on_datagram(self, data: bytes, addr) -> None:
+        if addr[0] != self.console_ip:
+            self.ignored_sources += 1
+            return
+        now_ns = self.clock_ns()
+        try:
+            if self.on_datagram is not None:
+                self.on_datagram(data, now_ns)
+            self.pipeline.feed(data, now_ns)
+        except Exception as exc:
+            # a failing listener must not stop reception, but it must be visible
+            self.handler_errors += 1
+            self.last_error = repr(exc)
+
+    def _on_socket_error(self, exc: Exception) -> None:
+        self.socket_errors += 1
+        self.last_error = repr(exc)
+
+    def _on_connection_lost(self, exc: Exception | None) -> None:
+        if exc is not None:
+            self._on_socket_error(exc)
+        self._lost = True
+        if self._wake is not None:
+            self._wake.set()
