@@ -1,0 +1,123 @@
+id,name,length_m,pit_lane_delta_s
+4,Daytona Tri-Oval,4023,14.0
+10,Suzuka Circuit,5807,20.5
+11,High Speed Ring,4345,10.0
+16,Fuji International Speedway,4563,17.0
+41,WeatherTech Raceway Laguna Seca,3602,32.0
+51,Deep Forest Raceway,4253,15.0
+95,Nurburgring Nordschleife,20832,22.0
+116,Mount Panorama Motor Racing Circuit,6213,23.5
+119,Brands Hatch Grand Prix Circuit,3946,9.0
+122,Willow Springs International Raceway: Big Willow,3951,11.0
+123,Willow Springs International Raceway: Streets of Willow Springs,2675,15.0
+125,Willow Springs International Raceway: Horse Thief Mile,1624,14.0
+152,Autodromo de Interlagos,4309,30.0
+154,Goodwood Motor Circuit,3809,11.0
+346,Brands Hatch Indy Circuit,1944,11.0
+347,Nurburgring Nordschleife Tourist Layout,20832,0.0
+348,Nurburgring 24h,25378,22.0
+349,Nurburgring GP,5148,23.0
+351,Tokyo Expressway - Central Clockwise,4405,18.5
+353,Fishermans Ranch,6893,10.0
+354,Northern Isle Speedway,900,20.0
+356,Blue Moon Bay Speedway,3200,18.0
+357,BB Raceway,1665,28.5
+358,Alsace - Village,5423,10.0
+361,Tokyo Expressway - East Clockwise,7301,10.0
+362,Tokyo Expressway - South Clockwise,5201,9.5
+363,Dragon Trail - Seaside,5209,14.0
+365,Autodrome Lago Maggiore - Full Course,5809,17.0
+372,Colorado Springs - Lake,2990,13.0
+376,Kyoto Driving Park - Yamagiwa,4912,14.0
+439,Alsace - Village Reverse,5423,10.0
+440,Kyoto Driving Park - Miyabi,1953,14.0
+442,Suzuka Circuit East Course,2243,21.5
+443,Fishermans Ranch Reverse,6893,10.0
+444,BB Raceway Reverse,1665,30.0
+449,Blue Moon Bay Speedway Reverse,3200,20.0
+450,Tokyo Expressway - Central Counterclockwise,4369,16.0
+451,Tokyo Expressway - East Counterclockwise,7192,10.0
+452,Willow Springs International Raceway: Horse Thief Mile Reverse,1624,14.0
+453,Sardegna - Windmills,3310,6.0
+454,24 Heures du Mans Racing Circuit,13629,30.0
+462,Circuit de Spa-Francorchamps,7004,25.0
+469,Autodromo Nazionale Monza,5793,15.0
+470,Red Bull Ring,4318,25.0
+471,Tsukuba Circuit,2045,17.0
+598,Willow Springs International Raceway: Streets of Willow Springs Reverse,2675,15.0
+599,Sardegna - Windmills Reverse,3310,6.0
+600,Colorado Springs - Lake Reverse,2990,13.0
+601,Dragon Trail - Seaside Reverse,5209,14.0
+602,Autodrome Lago Maggiore - Full Course Reverse,5809,17.0
+613,Kyoto Driving Park - Yamagiwa Reverse,4912,14.0
+742,Autodromo Nazionale Monza No Chicane,5755,15.0
+747,Deep Forest Raceway Reverse,4253,15.0
+776,Kyoto Driving Park - Yamagiwa+Miyabi,6846,14.0
+777,Kyoto Driving Park - Yamagiwa+Miyabi Reverse,6846,14.0
+790,Autodrome Lago Maggiore - East End Reverse,2010,17.0
+791,Autodrome Lago Maggiore - Centre Reverse,1706,17.0
+792,Autodrome Lago Maggiore - West End,2444,17.0
+793,Autodrome Lago Maggiore - Centre,1706,17.0
+794,Autodrome Lago Maggiore - West End Reverse,2444,17.0
+795,Autodrome Lago Maggiore - East End,2010,17.0
+819,Blue Moon Bay Speedway - Infield B,2860,18.0
+820,Blue Moon Bay Speedway - Infield A,3350,18.0
+822,Blue Moon Bay Speedway - Infield A Reverse,3350,20.0
+823,Blue Moon Bay Speedway - Infield B Reverse,2860,20.0
+825,Circuit de Sainte-Croix - A,9477,14.0
+826,Circuit de Sainte-Croix - A Reverse,9477,14.0
+827,Circuit de Sainte-Croix - B,7062,14.0
+828,Circuit de Sainte-Croix - B Reverse,7062,14.0
+829,Circuit de Sainte-Croix - C,10825,14.0
+830,Circuit de Sainte-Croix - C Reverse,10825,14.0
+837,Fuji International Speedway (Short),4526,17.0
+838,Sardegna - Road Track - C Reverse,2661,17.0
+839,Sardegna - Road Track - B Reverse,3893,17.0
+841,Sardegna - Road Track - B,3893,17.0
+843,Sardegna - Road Track - C,2661,17.0
+846,Red Bull Ring Short Track,2336,25.0
+847,Dragon Trail - Gardens,4352,14.0
+853,Dragon Trail - Gardens Reverse,4352,14.0
+854,24 Heures du Mans Racing Circuit No Chicane,13567,30.0
+874,Circuit de Barcelona-Catalunya Grand Prix Layout,4655,28.0
+896,Autopolis International Racing Course,4674,13.0
+898,Autopolis International Racing Course - Short Course,3022,13.0
+915,Tokyo Expressway - South Counterclockwise,6560,9.5
+921,Sardegna - Road Track - A,5113,17.0
+922,Sardegna - Road Track - A Reverse,5113,17.0
+1007,Michelin Raceway Road Atlanta,4088,10.0
+1024,Trial Mountain Circuit,5434,25.0
+1034,Trial Mountain Circuit - Reverse,5434,27.0
+1069,High Speed Ring Reverse,4345,10.0
+1163,Daytona Road Course,5729,25.0
+1224,Alsace - Test Course,2118,10.0
+1225,Alsace - Test Course Reverse,2118,10.0
+1226,Autodrome Lago Maggiore - East,3643,17.0
+1231,Autodrome Lago Maggiore - East Reverse,3643,17.0
+1232,Autodrome Lago Maggiore - West,4168,17.0
+1233,Autodrome Lago Maggiore - West Reverse,4168,17.0
+1240,Watkins Glen Long Course,5423.0,10.0
+1247,Nurburgring Endurance,23864,22.0
+1248,Nurburgring Sprint,3629,23.0
+1249,Circuit de Barcelona-Catalunya GP Layout No Chicane,4730.0,28.0
+1250,Circuit de Barcelona-Catalunya National,2977.0,28.0
+1260,Special Stage Route X,30283,24.0
+1261,Special Stage Route X 400,30283,24.0
+1262,Special Stage Route X 1000,30283,24.0
+1264,Watkins Glen Short Course,3942.0,10.0
+1265,Circuit de Barcelona-Catalunya Rallycross,1133.0,28.0
+1269,Spa 24h Layout,7004,35.0
+1273,Lake Louise Tri-Oval,3068.0,9.0
+1292,Grand Valley - Highway 1,5099,10.0
+1293,Grand Valley - Highway 1 Reverse,5099,10.0
+1299,Grand Valley - South,3076,10.0
+1300,Grand Valley - South Reverse,3076,10.0
+1308,Lake Louise Short Track,2577.0,9.0
+1309,Lake Louise Long Track,3694.0,12.0
+1316,Lake Louise Tri-Oval Reverse,3068.0,9.0
+1317,Lake Louise Short Track Reverse,2577.0,9.0
+1318,Lake Louise Long Track Reverse,3694.0,12.0
+2001,Eiger Nordwand,2436,?
+2002,Eiger Nordwand Reverse,2436,?
+2003,Yas Marina Circuit,5281,?
+2004,Circuit Gilles-Villeneuve,4361,?

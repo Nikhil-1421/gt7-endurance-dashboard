@@ -8,5 +8,5 @@ build/
 dist/
 .DS_Store
 *.gt7cap
-data/
+/data/
 !tests/fixtures/captures/*.gt7cap
