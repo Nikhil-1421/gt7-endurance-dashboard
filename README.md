@@ -102,7 +102,7 @@ src/gt7endurance/tools/
     watch.py        live status in the terminal
     record.py       capture to a file
     track.py        track a session in the terminal
-tests/              317 tests, fixtures (including a PS5 capture), and a fake console
+tests/              330 tests, fixtures (including a PS5 capture), and a fake console
 docs/
     assessment.md           architecture, feature mapping, gaps, plan
     calculations.md         pace and remaining-lap method, worked examples

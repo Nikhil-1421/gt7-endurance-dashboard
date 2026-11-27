@@ -35,6 +35,7 @@ class LapEvent:
     packet_id: int
     received_ns: int
     fuel_level: float
+    ticks: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +53,7 @@ class LapTracker:
         # a restored tracker did not see what happened while it was away
         self._watching = state.lap_count is None
         self._lap_started_packet_id: int | None = None
+        self._lap_start_exact = False
 
     @classmethod
     def started_at(cls, sample: TelemetrySample) -> "LapTracker":
@@ -59,6 +61,7 @@ class LapTracker:
         tracker = cls(TrackerState(lap_count=sample.packet.lap_count))
         tracker._watching = True
         tracker._lap_started_packet_id = sample.packet.packet_id
+        tracker._lap_start_exact = sample.missed_before == 0
         return tracker
 
     @property
@@ -75,6 +78,12 @@ class LapTracker:
             return None
         ticks = packet_id - self._lap_started_packet_id
         return ticks * TICK_MS_NUMERATOR // TICK_MS_DENOMINATOR
+
+    def current_lap_ticks(self, packet_id: int) -> int | None:
+        """packets since the lap in progress began; None if its start was not seen."""
+        if self._lap_started_packet_id is None or packet_id < self._lap_started_packet_id:
+            return None
+        return packet_id - self._lap_started_packet_id
 
     def process(self, sample: TelemetrySample) -> list[LapEvent]:
         lap_count = sample.packet.lap_count
@@ -97,6 +106,7 @@ class LapTracker:
                 self._reset_from = self._lap_count
             self._lap_count = lap_count
             self._lap_started_packet_id = None
+            self._lap_start_exact = False
             return []
 
         previous = self._lap_count
@@ -109,10 +119,15 @@ class LapTracker:
             self._reset_from = None
 
         self._lap_count = lap_count
+        exact = observed and lap_count - previous == 1 and sample.missed_before == 0
+        ticks = None
+        if exact and self._lap_start_exact and self._lap_started_packet_id is not None:
+            ticks = sample.packet.packet_id - self._lap_started_packet_id
         self._lap_started_packet_id = sample.packet.packet_id if observed else None
-        return self._completed(previous, lap_count, sample, observed)
+        self._lap_start_exact = exact
+        return self._completed(previous, lap_count, sample, observed, ticks)
 
-    def _completed(self, previous, lap_count, sample, observed) -> list[LapEvent]:
+    def _completed(self, previous, lap_count, sample, observed, ticks) -> list[LapEvent]:
         numbers = list(range(max(previous, 1), lap_count))
         single_step = lap_count - previous == 1
         events = []
@@ -133,6 +148,7 @@ class LapTracker:
                     packet_id=sample.packet.packet_id,
                     received_ns=sample.received_ns,
                     fuel_level=sample.packet.fuel_level,
+                    ticks=ticks if is_latest else None,
                 )
             )
         return events

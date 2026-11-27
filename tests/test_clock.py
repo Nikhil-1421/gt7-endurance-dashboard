@@ -115,6 +115,26 @@ def test_end_freezes_elapsed_time():
     assert clock.drift_ms() is None
 
 
+def test_game_clock_rate_scales_shown_time_but_not_real_time():
+    from fractions import Fraction
+
+    time = FakeTime()
+    clock = make_clock(time, duration_ms=HOUR_MS)
+    clock.start()
+    clock.rate = Fraction(1000, 1001)
+    time.advance_ms(1_001_000)
+
+    assert clock.real_elapsed_ms() == 1_001_000
+    assert clock.elapsed_ms() == 1_000_000
+    assert clock.remaining_ms() == HOUR_MS - 1_000_000
+    assert clock.scale(2_002_000) == 2_000_000
+
+    clock.adjust(500)
+    assert clock.elapsed_ms() == 1_000_500
+    clock.end()
+    assert (clock.state.ended_elapsed_ms, clock.elapsed_ms()) == (1_001_000, 1_000_500)
+
+
 def test_invalid_transitions_are_refused():
     time = FakeTime()
     clock = make_clock(time)

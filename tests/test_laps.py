@@ -179,6 +179,33 @@ def test_stream_restart_marks_the_boundary_as_not_observed():
     assert event.boundary_observed is False
 
 
+def test_lap_events_carry_the_packet_count_of_a_cleanly_observed_lap():
+    tracker = LapTracker()
+    tracker.process(build_sample(999, 0))
+    tracker.process(build_sample(1000, 1))
+    (first,) = tracker.process(build_sample(5553, 2, last_lap=75_934))
+    (second,) = tracker.process(build_sample(10_673, 3, last_lap=85_340))
+    assert (first.ticks, second.ticks) == (4553, 5120)
+    assert tracker.current_lap_ticks(10_673 + 600) == 600
+
+
+def test_packet_count_is_withheld_when_either_end_of_the_lap_was_not_seen_exactly():
+    tracker = LapTracker()
+    tracker.process(build_sample(100, 3))
+    (unseen_start,) = tracker.process(build_sample(5000, 4, last_lap=90_000))
+    (gap_at_end,) = tracker.process(build_sample(10_400, 5, last_lap=90_000, missed=4))
+    (gap_at_start,) = tracker.process(build_sample(15_800, 6, last_lap=90_000))
+    (clean,) = tracker.process(build_sample(21_200, 7, last_lap=90_000))
+    assert [e.ticks for e in (unseen_start, gap_at_end, gap_at_start, clean)] == [
+        None, None, None, 5400]
+
+    restored = LapTracker(TrackerState(run=1, lap_count=6))
+    (late,) = restored.process(build_sample(50_000, 7, last_lap=92_000))
+    (next_lap,) = restored.process(build_sample(55_500, 8, last_lap=91_700))
+    assert (late.ticks, next_lap.ticks) == (None, None)
+    assert restored.current_lap_ticks(100) is None
+
+
 def test_current_lap_estimate_counts_ticks_of_1001_over_60_ms():
     tracker = LapTracker()
     assert tracker.current_lap_elapsed_ms(1) is None

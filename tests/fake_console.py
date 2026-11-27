@@ -3,7 +3,7 @@
     python tests/fake_console.py [lap_seconds]
 
 listens for heartbeats on 127.0.0.1:33739 and streams synthetic packets at
-60 hz to whoever sent one, stopping 16 s after the last heartbeat. the data is
+59.94 hz to whoever sent one, stopping 16 s after the last heartbeat. the data is
 made up; it exercises the receiver and says nothing about real telemetry.
 """
 
@@ -15,7 +15,7 @@ from builders import build_datagram
 from gt7endurance.telemetry.protocol import HEARTBEAT_PORT, KINDS
 
 HEARTBEAT_TIMEOUT_S = 16.0
-TICK_S = 1 / 60
+TICK_S = 1001 / 60000
 
 
 def main() -> None:

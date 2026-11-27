@@ -4,10 +4,16 @@ a new session is armed, not running. its clock starts by itself on the packet
 in which the game's lap counter goes from 0 to 1, which is the start of lap 1.
 laps are recorded only while the clock is running, and everything needed to
 carry on after a restart is written to storage as it happens.
+
+two time bases are in play. times written to storage are real milliseconds
+since the start. times shown and used for projections are on the game's
+clock, which in a single-player race runs 0.1% slower; which one applies is
+worked out from the first clean lap (tracking/clockrate.py).
 """
 
 import time
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import Callable
 
 from gt7endurance import catalog
@@ -17,8 +23,9 @@ from gt7endurance.calc.prediction import Prediction, RaceState, predict
 from gt7endurance.calc.scenarios import pace_range
 from gt7endurance.storage.store import SessionConfig, Store
 from gt7endurance.telemetry.pipeline import TelemetrySample
+from gt7endurance.tracking import clockrate
 from gt7endurance.tracking.clock import NOT_STARTED, RUNNING, SessionClock, wall_clock_ms
-from gt7endurance.tracking.laps import LapEvent, LapTracker, TrackerState
+from gt7endurance.tracking.laps import KIND_START, LapEvent, LapTracker, TrackerState
 from gt7endurance.tracking.track import TrackDetector
 
 GAP_EVENT_PACKETS = 60
@@ -44,6 +51,7 @@ class Outlook:
     fewest: Prediction | None
     most: Prediction | None
     finished: bool
+    clock_mode: str | None
 
 
 class SessionTracker:
@@ -59,6 +67,8 @@ class SessionTracker:
         self.config = session.config
         self.car_code = session.car_code
         self.track_id = session.track_id
+        self.clock_mode = session.clock_mode
+        self.clock.rate = clockrate.rate(session.clock_mode)
         self._track_detector = TrackDetector() if session.track_id is None else None
         # while armed, the last lap count seen is persisted so that a restart
         # between "on the grid" and "lap 1" still starts the clock
@@ -86,7 +96,7 @@ class SessionTracker:
             store.log_event(session.id, "session_recovered", {
                 "not_seen_alive_for_ms": down_ms, "lap_count": session.tracker.lap_count,
                 "run": session.tracker.run,
-            }, clock.elapsed_ms())
+            }, clock.real_elapsed_ms())
         return tracker
 
     @property
@@ -108,12 +118,12 @@ class SessionTracker:
     def adjust_clock(self, delta_ms: int) -> None:
         self.clock.adjust(delta_ms)
         self.store.save_clock(self.session_id, self.clock.state, "clock_adjusted",
-                              self.clock.elapsed_ms(), {"delta_ms": delta_ms})
+                              self.clock.real_elapsed_ms(), {"delta_ms": delta_ms})
 
     def end(self) -> None:
         self.clock.end()
         self.store.save_clock(self.session_id, self.clock.state, "session_ended",
-                              self.clock.elapsed_ms())
+                              self.clock.real_elapsed_ms())
 
     def _started(self, trigger: str, packet_id: int | None, observed: bool) -> None:
         self.store.save_tracker(self.session_id, self.laps.state)
@@ -131,7 +141,7 @@ class SessionTracker:
         if self.clock.status != RUNNING:
             return
 
-        elapsed_ms = self.clock.elapsed_ms(sample.received_ns)
+        elapsed_ms = self.clock.real_elapsed_ms(sample.received_ns)
         self._log_interruptions(sample, elapsed_ms)
         self._identify(sample, elapsed_ms)
 
@@ -143,6 +153,7 @@ class SessionTracker:
                 "run": after.run, "packet_id": sample.packet.packet_id}, elapsed_ms)
         if laps:
             rejected = self.store.record_laps(self.session_id, laps, elapsed_ms, after)
+            self._calibrate_clock(laps, elapsed_ms)
             if self.on_lap is not None:
                 for lap in laps:
                     if lap not in rejected:
@@ -200,6 +211,32 @@ class SessionTracker:
         self.config = self.store.session(self.session_id).config
         self._notify(f"track: {track.name if track else f'unknown (id {match.track_id})'}")
 
+    def _calibrate_clock(self, laps: list[LapEvent], elapsed_ms: int) -> None:
+        if self.clock_mode == clockrate.CONFLICT:
+            return
+        for lap in laps:
+            if lap.kind == KIND_START or lap.ticks is None or lap.duration_ms is None:
+                continue
+            mode = clockrate.classify(lap.duration_ms, lap.ticks)
+            if mode is None or mode == self.clock_mode:
+                continue
+            evidence = {"run": lap.run, "lap_number": lap.lap_number,
+                        "duration_ms": lap.duration_ms, "ticks": lap.ticks}
+            if self.clock_mode is not None:
+                # two clean laps disagree: stop trusting the calibration, fall back to real time
+                evidence["was"] = self.clock_mode
+                mode = clockrate.CONFLICT
+            self.clock_mode = mode
+            self.clock.rate = clockrate.rate(mode)
+            self.store.set_clock_mode(self.session_id, mode, evidence, elapsed_ms)
+            self._notify({
+                clockrate.GAME: "clock: this race runs on the game's clock, 0.1% slower than real "
+                                "time; the session clock now follows it",
+                clockrate.REAL: "clock: this session's timing follows real time",
+                clockrate.CONFLICT: "clock: lap times disagree about the game's clock; "
+                                    "using real time",
+            }[mode])
+
     def _notify(self, message: str) -> None:
         if self.on_change is not None:
             self.on_change(message)
@@ -237,12 +274,15 @@ class SessionTracker:
         remaining = self.clock.remaining_ms()
         current = None
         if packet_id is not None and self.clock.status == RUNNING:
-            current = self.laps.current_lap_elapsed_ms(packet_id)
+            ticks = self.laps.current_lap_ticks(packet_id)
+            if ticks is not None:
+                # the game times a lap on the same clock as the session
+                current = int(ticks * Fraction(1001, 60) * self.clock.rate)
 
         # a timed race is over once a lap has been completed after the time ran out
         duration = self.config.duration_ms
-        finished = any(l.completed_elapsed_ms is not None and l.completed_elapsed_ms >= duration
-                       for l in stored)
+        finished = any(l.completed_elapsed_ms is not None
+                       and self.clock.scale(l.completed_elapsed_ms) >= duration for l in stored)
 
         prediction = fewest = most = None
         if remaining is not None and choice.pace_ms is not None and not finished:
@@ -273,4 +313,5 @@ class SessionTracker:
             fewest=fewest,
             most=most,
             finished=finished,
+            clock_mode=self.clock_mode,
         )

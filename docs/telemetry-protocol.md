@@ -98,15 +98,32 @@ packet id, tracker time and reported lap time at each lap event. The numbers are
 | Lap 1 of a race from the grid is a full lap | 75.9 s against 74.3 to 85.3 s for the others, and a full lap of fuel used |
 | Track and car recognition work on a second track | Big Willow matched at the first crossing with an overlap of 0.99; car 3531 again |
 
-**Unresolved: the game's clock ran slower than real time in this race.** For laps 2 to
-4 the reported lap time equals packets ÷ 60 to within 8 ms (5,120 packets, 85,340 ms;
-4,736, 78,929; 4,459, 74,324), while the tracker's clock measured 67 to 84 ms more per
-lap, the 1001/1000 ratio of the packet interval. In the lobby capture the reported lap
-times matched real time instead (5,029 packets, 83,900 ms). If the race countdown
-follows the same clock as the lap times, a race of this kind lasts 0.1% longer in real
-time than its nominal length: 0.3 s over five minutes, 28.8 s over eight hours. The
-session clock currently runs on real time. What decides which behaviour applies
-(possibly online lobby against single-player race) is not known.
+**The game's clock ran slower than real time in this race.** For laps 2 to 4 the
+reported lap time equals packets ÷ 60 to within 8 ms (5,120 packets, 85,340 ms; 4,736,
+78,929; 4,459, 74,324), while the tracker's clock measured 67 to 84 ms more per lap,
+the 1001/1000 ratio of the packet interval. In the lobby capture the reported lap
+times matched real time instead (5,029 packets, 83,900 ms). The race was a
+single-player custom race; the capture was an online lobby. That is one example of
+each, so "single-player uses the game clock, online uses real time" is a working
+explanation, not an established rule.
+
+The tracker does not rely on the explanation. It compares each cleanly observed lap's
+reported time with its packet count, which separates the two cases by 1 ms per second
+of lap, and sets the session clock to match (`tracking/clockrate.py`). On the game
+clock a session lasts 0.1% longer in real time than its nominal length: 0.3 s over five
+minutes, 28.8 s over eight hours.
+
+Still assumed: that the race countdown runs on the same clock as the lap times. In this
+race the two possibilities put the end of the five minutes 0.3 s apart and no lap
+ended in between, so it could not be told. To check, compare the tracker's remaining
+time with the in-game countdown late in a long single-player race.
+
+**The pit stop.** The driver pitted at the end of lap 2 for tyres, with no fuel. Lap 2
+was 11.0 s slower than lap 4 and used 0.65 l less fuel; lap 3, leaving the pits, was
+4.6 s slower. The public track table lists Big Willow's pit-lane loss as 11.0 s. A stop
+therefore affects two laps, the one into the pits and the one out, and a stop without
+refuelling leaves no trace in the fuel level. What the packets look like in the pit
+lane is still unknown, because none were saved.
 
 ## Packet kinds
 
@@ -246,8 +263,8 @@ do in the game while recording.
    on the grid, and whether a rolling start behaves the same.
 3. **Timed race.** Answered in part by the tracked race: the lap in progress when the
    time runs out is completed and counts. Still open: `total_laps` and the flags
-   during and after the finish, and which clock the countdown follows (see "Learned
-   from a tracked race").
+   during and after the finish, and whether the countdown follows the same clock as
+   the lap times (see "Learned from a tracked race").
 4. **Pit stop.** What do speed, fuel level, tyre temperatures, tyre radius, flags and
    `lap_count` do from pit entry to pit exit? Does the lap counter increase in the pit
    lane? One project's capture shows the loading flag set for five packets on a lap

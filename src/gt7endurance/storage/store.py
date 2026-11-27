@@ -13,7 +13,7 @@ from pathlib import Path
 from gt7endurance.tracking.clock import ClockState, wall_clock_ms
 from gt7endurance.tracking.laps import LapEvent, TrackerState
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 MAX_DURATION_MS = 24 * 60 * 60 * 1000
 
 _SCHEMA = """
@@ -32,7 +32,8 @@ create table sessions (
     last_alive_wall_ms integer,
     car_code integer,
     track_id integer,
-    planned_pit_losses text not null default '[]'
+    planned_pit_losses text not null default '[]',
+    clock_mode text
 );
 create table laps (
     id integer primary key,
@@ -51,6 +52,7 @@ create table laps (
     recorded_wall_ms integer not null,
     packet_id integer,
     fuel_level real,
+    ticks integer,
     unique (session_id, run, lap_number)
 );
 create table pit_stops (
@@ -80,6 +82,10 @@ _MIGRATIONS = {
         alter table sessions add column car_code integer;
         alter table sessions add column track_id integer;
         alter table sessions add column planned_pit_losses text not null default '[]';
+    """,
+    2: """
+        alter table sessions add column clock_mode text;
+        alter table laps add column ticks integer;
     """,
 }
 
@@ -115,6 +121,7 @@ class StoredSession:
     last_alive_wall_ms: int | None
     car_code: int | None
     track_id: int | None
+    clock_mode: str | None
 
 
 @dataclass(frozen=True)
@@ -134,6 +141,7 @@ class StoredLap:
     recorded_wall_ms: int
     packet_id: int | None
     fuel_level: float | None
+    ticks: int | None
 
 
 @dataclass(frozen=True)
@@ -240,6 +248,11 @@ class Store:
             self._event(session_id, elapsed_ms, "track_identified",
                         {"track_id": track_id, "name": name, **payload})
 
+    def set_clock_mode(self, session_id: int, mode: str, payload: dict, elapsed_ms=None) -> None:
+        with self._db:
+            self._db.execute("update sessions set clock_mode = ? where id = ?", (mode, session_id))
+            self._event(session_id, elapsed_ms, "clock_calibrated", {"mode": mode, **payload})
+
     def touch(self, session_id: int) -> None:
         with self._db:
             self._db.execute(
@@ -275,10 +288,10 @@ class Store:
                     "insert into laps (session_id, run, lap_number, duration_ms,"
                     " original_duration_ms, source, kind, boundary_observed,"
                     " boundary_gap_packets, completed_elapsed_ms, recorded_wall_ms, packet_id,"
-                    " fuel_level) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " fuel_level, ticks) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (session_id, lap.run, lap.lap_number, lap.duration_ms, lap.duration_ms,
                      lap.source, lap.kind, lap.boundary_observed, lap.boundary_gap_packets,
-                     elapsed, self._wall_ms(), lap.packet_id, lap.fuel_level),
+                     elapsed, self._wall_ms(), lap.packet_id, lap.fuel_level, lap.ticks),
                 )
                 self._event(session_id, completed_elapsed_ms, "lap_recorded", {
                     "run": lap.run, "lap_number": lap.lap_number,
@@ -301,7 +314,7 @@ class Store:
                 boundary_gap_packets=r["boundary_gap_packets"],
                 completed_elapsed_ms=r["completed_elapsed_ms"],
                 recorded_wall_ms=r["recorded_wall_ms"], packet_id=r["packet_id"],
-                fuel_level=r["fuel_level"],
+                fuel_level=r["fuel_level"], ticks=r["ticks"],
             )
             for r in rows
         ]
@@ -440,4 +453,5 @@ class Store:
             last_alive_wall_ms=row["last_alive_wall_ms"],
             car_code=row["car_code"],
             track_id=row["track_id"],
+            clock_mode=row["clock_mode"],
         )

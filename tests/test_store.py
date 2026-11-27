@@ -34,7 +34,7 @@ def test_session_round_trip(store):
     assert session.clock == ClockState(duration_ms=EIGHT_HOURS_MS)
     assert session.tracker == TrackerState()
     assert session.last_alive_wall_ms is None
-    assert (session.car_code, session.track_id) == (None, None)
+    assert (session.car_code, session.track_id, session.clock_mode) == (None, None, None)
     assert [e.type for e in store.events(session_id)] == ["session_created"]
 
 
@@ -252,7 +252,7 @@ def test_database_uses_write_ahead_logging_and_a_schema_version(tmp_path):
     Store(path).close()
     raw = sqlite3.connect(path)
     assert raw.execute("pragma journal_mode").fetchone()[0] == "wal"
-    assert raw.execute("pragma user_version").fetchone()[0] == 2
+    assert raw.execute("pragma user_version").fetchone()[0] == 3
     raw.execute("pragma user_version = 99")
     raw.commit()
     raw.close()
@@ -321,9 +321,10 @@ def test_version_1_database_is_upgraded_in_place(tmp_path):
     assert (session.car_code, session.track_id) == (None, None)
     assert session.config.planned_pit_losses_ms == ()
     assert session.tracker == TrackerState(run=1, lap_count=12)
-    assert [l.duration_ms for l in upgraded.laps(1)] == [106_000]
+    assert [(l.duration_ms, l.ticks) for l in upgraded.laps(1)] == [(106_000, None)]
+    assert session.clock_mode is None
     upgraded.close()
 
     raw = sqlite3.connect(path)
-    assert raw.execute("pragma user_version").fetchone()[0] == 2
+    assert raw.execute("pragma user_version").fetchone()[0] == 3
     raw.close()

@@ -173,10 +173,38 @@ A single number hides how much it depends on pace. Two ranges are given alongsid
 
 ## Current lap time
 
-The game does not send the time of the lap in progress. It is estimated as packets
-received since the lap began × 1001/60 ms, the packet interval measured from the PS5
-capture, and shown as an estimate. When the lap completes, the game's own lap time
+The game does not send the time of the lap in progress. It is estimated from the
+packets received since the lap began, on whichever clock the session follows (next
+section), and shown as an estimate. When the lap completes, the game's own lap time
 replaces it.
+
+## Which clock
+
+Packets arrive every 1001/60000 s of real time. Lap times recorded on the PS5 show two
+behaviours:
+
+| Session | Packets in the lap | Reported lap time | Packets ÷ 60 | Real time |
+| --- | --- | --- | --- | --- |
+| Online lobby | 5,455 | 91.000 s | 90.917 s | **91.008 s** |
+| Single-player race | 5,120 | 85.340 s | **85.333 s** | 85.419 s |
+| Single-player race | 4,736 | 78.929 s | **78.933 s** | 79.012 s |
+| Single-player race | 4,459 | 74.324 s | **74.317 s** | 74.391 s |
+
+In the single-player race the game counted 1/60 s per packet, so its clock ran 0.1%
+slower than real time. Lap times and the time remaining have to be on the same clock
+for a projection to be right, so the tracker works out which one applies:
+
+- For each lap whose start and end packets were both seen with nothing missing, it
+  compares the reported time with packets × 1000/60 ms and with packets × 1001/60 ms.
+- A lap is decisive if it is within one packet (16.7 ms) of one and not of the other.
+  That needs a lap longer than about 17 s. Lap 1 is not used, because its timing
+  begins a few packets before the lap counter moves.
+- On the game clock, session time = real time × 1000/1001. Over eight hours that is
+  28.8 s.
+- If two decisive laps disagree, the tracker says so and uses real time.
+
+Times written to storage are always real milliseconds since the start. Times shown and
+used in projections are on the session's clock.
 
 ## Session clock
 

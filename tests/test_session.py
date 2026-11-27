@@ -85,13 +85,20 @@ def test_armed_session_starts_itself_names_car_and_track_and_records_laps(tmp_pa
     assert (stored.config.car, stored.car_code) == ("AMG GT3 '20", 3531)
     assert (stored.config.track, stored.track_id) == ("Red Bull Ring", 470)
     assert (session.car, session.track) == ("AMG GT3 '20", "Red Bull Ring")
-    assert messages == ["car: AMG GT3 '20", "session clock started", "track: Red Bull Ring"]
+    assert messages == [
+        "car: AMG GT3 '20", "session clock started", "track: Red Bull Ring",
+        "clock: this session's timing follows real time",
+    ]
+    assert [l.ticks for l in laps] == [5029, 5455]
+    assert stored.clock_mode == "real"
 
     events = store.events(session.session_id)
     assert [e.type for e in events] == [
         "session_created", "car_identified", "session_started", "track_identified",
-        "lap_recorded", "lap_recorded",
+        "lap_recorded", "lap_recorded", "clock_calibrated",
     ]
+    assert events[-1].payload == {
+        "mode": "real", "run": 1, "lap_number": 2, "duration_ms": 91_000, "ticks": 5455}
     assert events[2].payload == {
         "trigger": "lap_counter_0_to_1", "packet_id": 801_806, "transition_observed": True}
     assert events[3].payload["name"] == "Red Bull Ring"
@@ -216,7 +223,8 @@ def test_five_minute_race_is_projected_and_finished_as_it_happened(tmp_path):
         if at_ms > 300_000:
             time.mono = start_ns + 305_000 * 1_000_000
             late = session.outlook(packet_id - 580)
-            assert (late.remaining_ms, late.finished) == (0, False)
+            # 305.000 s of real time is 304.695 s on the game's clock: past the five minutes
+            assert (late.elapsed_ms, late.remaining_ms, late.finished) == (304_695, 0, False)
             assert (late.prediction.additional_laps, late.prediction.race_total_laps) == (0, 4)
         time.mono = start_ns + at_ms * 1_000_000
         session.on_sample(build_sample(packet_id, lap_count, last_lap, received_ns=time.mono))
@@ -230,6 +238,60 @@ def test_five_minute_race_is_projected_and_finished_as_it_happened(tmp_path):
     assert (after_3.prediction.additional_laps, after_3.prediction.race_total_laps) == (0, 4)
     assert (after_4.finished, after_4.completed_laps, after_4.prediction) == (True, 4, None)
     assert [o.finished for o in seen] == [False, False, False, True]
+
+    # lap 2 took 5,120 packets and was timed at 85.340 s: packets / 60, not real time
+    assert [o.clock_mode for o in seen] == [None, "game", "game", "game"]
+    assert [l.ticks for l in store.laps(session.session_id)] == [4553, 5120, 4736, 4459]
+    assert after_2.elapsed_ms == 161_379 * 1000 // 1001 == 161_217
+    assert after_2.remaining_ms == 300_000 - 161_217
+    calibrated = [e for e in store.events(session.session_id) if e.type == "clock_calibrated"]
+    assert [e.payload for e in calibrated] == [
+        {"mode": "game", "run": 1, "lap_number": 2, "duration_ms": 85_340, "ticks": 5120}]
+    assert store.session(session.session_id).clock_mode == "game"
+
+
+def test_game_clock_applies_to_the_current_lap_estimate_and_survives_a_restart(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, SessionConfig(duration_ms=8 * 3_600_000))
+    session.on_sample(build_sample(1000, 0, received_ns=time.mono))
+    session.on_sample(build_sample(1001, 1, received_ns=time.mono))
+    time.advance_ms(75_075)
+    session.on_sample(build_sample(1001 + 4500, 2, 75_000, received_ns=time.mono))
+    time.advance_ms(75_075)
+    session.on_sample(build_sample(1001 + 9000, 3, 75_000, received_ns=time.mono))
+    assert session.clock_mode == "game"
+
+    # 6,000 packets into lap 3: 100.1 s of real time, 100.0 s on the game's clock
+    time.advance_ms(100_100)
+    outlook = session.outlook(1001 + 9000 + 6000)
+    assert outlook.current_lap_elapsed_ms == 100_000
+    assert outlook.elapsed_ms == 250_250 * 1000 // 1001 == 250_000
+    store.close()
+
+    store = Store(tmp_path / "sessions.db", wall_ms=time.wall_ms)
+    resumed = SessionTracker.resume(store, session.session_id, time.mono_ns, time.wall_ms)
+    assert (resumed.clock_mode, resumed.clock.elapsed_ms()) == ("game", 250_000)
+    # over eight hours the game's clock is 28.8 s behind real time
+    time.advance_ms(8 * 3_600_000 - 250_250)
+    assert resumed.clock.remaining_ms() == 28_772
+
+
+def test_laps_that_disagree_about_the_clock_fall_back_to_real_time(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time)
+    messages = []
+    session.on_change = messages.append
+    session.on_sample(build_sample(1000, 0, received_ns=time.mono))
+    session.on_sample(build_sample(1001, 1, received_ns=time.mono))
+    for lap_count, packet_id, last_lap in ((2, 5501, 75_000), (3, 10_001, 75_000), (4, 14_501, 75_075)):
+        time.advance_ms(75_075)
+        session.on_sample(build_sample(packet_id, lap_count, last_lap, received_ns=time.mono))
+
+    assert session.clock_mode == "conflict"
+    assert session.clock.elapsed_ms() == 3 * 75_075
+    assert messages[-1] == "clock: lap times disagree about the game's clock; using real time"
+    modes = [e.payload["mode"] for e in store.events(session.session_id) if e.type == "clock_calibrated"]
+    assert modes == ["game", "conflict"]
 
 
 # starting the clock
@@ -292,8 +354,9 @@ def test_clock_adjustment_is_persisted_and_audited(tmp_path):
     assert session.clock.elapsed_ms() == 8_750
     assert store.session(session.session_id).clock.adjust_ms == -1_250
     event = store.events(session.session_id)[-1]
+    # stored times are real time since the start; the shift applies to the displayed clock
     assert (event.type, event.payload, event.elapsed_ms) == (
-        "clock_adjusted", {"delta_ms": -1_250}, 8_750)
+        "clock_adjusted", {"delta_ms": -1_250}, 10_000)
 
 
 # car and track

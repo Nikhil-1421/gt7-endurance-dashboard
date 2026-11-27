@@ -126,7 +126,7 @@ Summary; the full layout and sources are in [telemetry-protocol.md](telemetry-pr
 | One console only | Not a gap for this project: it is a single-driver tracker, pointed at that driver's console (decided 2026-11-27). |
 | First lap is not a full lap | In the captured session the first lap began away from where later laps were counted and was 7.1 s shorter than the next lap. A lap that begins with the 0 to 1 transition is recorded as a start lap and kept out of pace calculations by default. |
 | Timed-race finish | A GT7 timed race ends at the first finish-line crossing after the time runs out, and that lap counts; a tracked race confirmed it. Projections give both the laps completed before the time runs out and the laps at the flag. |
-| Game clock against real time | In the tracked race the game's lap timer ran 0.1% slower than real time; in the lobby capture it did not. The session clock runs on real time. Unresolved; see telemetry-protocol.md. |
+| Game clock against real time | In a single-player race the game's lap timer ran 0.1% slower than real time; in an online lobby it matched real time. The tracker tells which applies from the first clean lap, by comparing its reported time with its packet count, and runs the session clock to match. That the race countdown follows the lap timer's clock is assumed. |
 
 ## 6. Technology stack
 
@@ -155,7 +155,7 @@ the answers.
 
 ## 8. Automated tests
 
-317 tests so far.
+330 tests so far.
 
 | Area | What is tested |
 | --- | --- |
@@ -175,6 +175,7 @@ the answers.
 | Pace and prediction | Seven worked examples from calculations.md; averages exact; which laps count; pace choices and the expected-lap fallback; the current lap counted once; a lap ending exactly at expiry; expired session; overdue lap; pit stops; stated assumptions; input validation; determinism; properties over 3,000 random inputs (every millisecond accounted for, slower or more pit time never gives more laps, more time never gives fewer); required pace agrees with the prediction over 2,000 random inputs |
 | Track and car | The capture is recognised as the Red Bull Ring at the first finish-line crossing; the start of lap 1 is not a crossing; too little coverage, wrong direction, unknown line and two similar layouts give no match; layouts sharing a line are told apart; every bundled layout is consistent; car names |
 | Automatic start and outlook | The clock starts on the 0 to 1 packet; a session armed mid-race waits; off-track packets ignored; the projection at the end of the capture; expected-lap fallback; ranges; planned pit stops reduce as stops are recorded; excluding a lap changes the pace |
+| Game clock | Laps from the single-player race classify as game clock and the lobby lap as real time; the race's first lap and short laps are not decisive; the session clock, the current-lap estimate and the remaining time follow the result; it survives a restart; laps that disagree fall back to real time |
 | PS5 capture | Every datagram decodes; consecutive packet ids; packet rate; lap time arrives with the lap-count increment; reported lap times match elapsed time; documented constants; fuel only decreases; speed matches velocity; gear fields |
 
 Also run once by hand for this milestone, not yet automated: 1,728,000 packets (eight

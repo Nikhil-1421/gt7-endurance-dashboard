@@ -9,6 +9,7 @@ sleeping laptop, an adjusted system clock) instead of hiding it.
 
 import time
 from dataclasses import dataclass, replace
+from fractions import Fraction
 from typing import Callable
 
 NOT_STARTED = "not_started"
@@ -42,6 +43,8 @@ class SessionClock:
         self._wall_ms = wall_ms
         self._anchor_ns: int | None = None
         self.recovered = False
+        # game-clock milliseconds per real millisecond (see tracking/clockrate.py)
+        self.rate = Fraction(1)
 
         if self.status == RUNNING:
             since_start_ms = max(0, wall_ms() - state.started_wall_ms)
@@ -78,16 +81,25 @@ class SessionClock:
     def end(self) -> None:
         if self.status != RUNNING:
             raise RuntimeError(f"cannot end a clock that is {self.status}")
-        self._state = replace(self._state, ended_elapsed_ms=self.elapsed_ms())
+        self._state = replace(self._state, ended_elapsed_ms=self.real_elapsed_ms())
 
-    def elapsed_ms(self, at_ns: int | None = None) -> int | None:
-        """elapsed session time now, or at a given monotonic timestamp."""
+    def real_elapsed_ms(self, at_ns: int | None = None) -> int | None:
+        """real time since the start, now or at a given monotonic timestamp."""
         if self.status == NOT_STARTED:
             return None
         if self.status == ENDED:
             return self._state.ended_elapsed_ms
         now_ns = self._mono_ns() if at_ns is None else at_ns
-        return max(0, (now_ns - self._anchor_ns) // 1_000_000 + self._state.adjust_ms)
+        return max(0, (now_ns - self._anchor_ns) // 1_000_000)
+
+    def scale(self, real_ms: int) -> int:
+        """a real duration since the start, as the game's clock counts it."""
+        return max(0, int(real_ms * self.rate) + self._state.adjust_ms)
+
+    def elapsed_ms(self, at_ns: int | None = None) -> int | None:
+        """session time on the game's clock, now or at a given monotonic timestamp."""
+        real = self.real_elapsed_ms(at_ns)
+        return None if real is None else self.scale(real)
 
     def remaining_ms(self, at_ns: int | None = None) -> int | None:
         elapsed = self.elapsed_ms(at_ns)
