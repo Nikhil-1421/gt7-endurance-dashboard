@@ -4,9 +4,10 @@ What this project knows about the GT7 "Simulator Interface" UDP stream, where ea
 fact comes from, and what is still unverified. The decoder implements only what is
 in this document.
 
-**Validation status: no part of this has been checked against a packet captured
-from a PS5 by this project.** Everything below is taken from published community
-implementations. Where two independent implementations agree it is marked
+**Validation status: checked against one PS5 capture so far** (187 seconds, 11,227
+packets, kind A, one car on track, no pit stop). What that capture confirms is listed
+under "Checked against a PS5 capture". Everything else is taken from published
+community implementations: where two independent implementations agree it is marked
 *corroborated*; where only one source says it, it is marked *single source*.
 
 ## Sources
@@ -32,12 +33,48 @@ this table against it by hand.
 | Heartbeat destination | UDP port 33739 on the console | corroborated (S1, S2) |
 | Telemetry arrives on | UDP port 33740 on the machine that sent the heartbeat | corroborated (S1, S2) |
 | Heartbeat payload | one ASCII byte naming the packet kind: `A`, `B` or `~` | corroborated (S1, S5) |
-| Packet rate | 60 per second | corroborated (S1, S5) |
+| Packet rate | 60000/1001 ≈ 59.94 per second. Sources say 60. | measured |
 | Stream stops without heartbeats | after about 1000 packets, roughly 16 s | corroborated (S1, S5) |
 
 Heartbeat cadence differs between implementations: every 100 received packets (S2),
 about once a second (S5), or every 10 seconds (S5). All are inside the 16 s limit.
 This project sends one every second, whether or not packets are arriving.
+
+## Checked against a PS5 capture
+
+`tests/fixtures/captures/ps5-20261127-154926.gt7cap`, recorded 2026-11-27 with
+`tools/record.py`. `tests/test_real_capture.py` asserts each of these.
+
+| Finding | Evidence |
+| --- | --- |
+| Key, nonce construction, mask for A and magic are right | All 11,227 datagrams are 296 bytes and decrypt to the magic |
+| `packet_id` increases by exactly one per packet | 11,227 consecutive ids, none missing or repeated |
+| Packets are sent every 1001/60000 s, not every 1/60 s | Mean arrival interval 16.6833 ms (59.9401 per second). The game's own lap timer agrees: 5,029 packets span a lap it reports as 83,900 ms, and 5,029 × 1001/60 = 83,900.5 |
+| `last_lap` updates in the same packet in which `lap_count` increases | Both lap completions in the capture |
+| `last_lap` is the real elapsed time between lap events | Reported 83,900 and 91,000 ms; arrival times give 83,901 and 91,007 ms |
+| `lap_count` is 0 at first and lap times are unset (−1) until set | First 395 packets |
+| `total_laps` is 0 outside a lap-count race | Whole capture |
+| Water and oil temperature are the constants 85 and 110 | Whole capture |
+| Fuel level falls steadily from a capacity of 100 | 99.92 to 96.10, never increasing |
+| Speed equals the length of the velocity vector | Sampled across the capture |
+| Gear nibbles: low is current, high 15 means no suggestion | Gears 1 to 5 seen; six descending ratios then zeros |
+
+Observed but not yet understood:
+
+- **The first lap did not start where later laps were counted.** `lap_count` went
+  from 0 to 1 at a point about 455 m (straight line) from where the next two lap
+  events happened, at 79 km/h. The car was already being driven before that: it
+  accelerated to 144 km/h and braked to 68 during the 6.6 s of the capture that
+  precede the transition. The game reported 83,900 ms for that first lap against
+  91,000 for the next one, and did not take it as the best lap. What triggers the
+  0 to 1 transition is unknown, and the session type has not been confirmed. Until it
+  is, lap tracking must treat a lap that begins with the 0 to 1 transition as a start
+  lap, not a full lap.
+- **`best_lap` became 91,169 ms part-way through the first lap**, before any lap had
+  been completed in the capture. Where that value came from is unknown.
+- **0x84 and 0x86 read 1 and 1 for the whole capture**, not −1.
+- Both reported lap times are whole multiples of 100 ms. This is probably chance, but
+  worth comparing with what the game displayed.
 
 ## Packet kinds
 
@@ -169,12 +206,13 @@ All twelve bits come from S1. S2 independently reads bit 0 as "in race" and bit 
 Record with `python -m gt7endurance.tools.record <ps5-ip>`. Each question says what to
 do in the game while recording.
 
-1. **Lap boundary.** Does `last_lap` change in the same packet in which `lap_count`
-   increases, or some packets later? (Drive three laps.) This decides how lap
-   detection waits for the lap time.
+1. **Lap boundary.** Answered by the first capture: `last_lap` changes in the same
+   packet in which `lap_count` increases. Still open: whether that also holds for a
+   lap that ends in the pit lane.
 2. **Race start.** What do `lap_count` and the flags show on the grid, at the green
    light and at the first crossing of the line, for a rolling and for a standing
-   start? What does the game report as the time of lap 1?
+   start? What does the game report as the time of lap 1? The first capture shows a
+   start that was not at the line (see above); a grid start has not been captured.
 3. **Timed race.** Is `total_laps` 0 in a timed endurance race, and what do
    `lap_count` and the flags do when the time runs out and at the finish?
 4. **Pit stop.** What do speed, fuel level, tyre temperatures, tyre radius, flags and

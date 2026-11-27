@@ -9,3 +9,4 @@ dist/
 .DS_Store
 *.gt7cap
 data/
+!tests/fixtures/captures/*.gt7cap

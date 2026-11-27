@@ -73,8 +73,8 @@ Rules the design holds to:
 
 Summary; the full layout and sources are in [telemetry-protocol.md](telemetry-protocol.md).
 
-- GT7 streams one packet per simulation tick, 60 per second, over UDP to any machine
-  that keeps sending it a one-byte heartbeat. Heartbeat to port 33739, telemetry on 33740.
+- GT7 streams one packet per simulation tick, 59.94 per second as measured (sources
+  say 60), over UDP to any machine that keeps sending it a one-byte heartbeat. Heartbeat to port 33739, telemetry on 33740.
 - Packets are Salsa20-encrypted with a fixed key and a per-packet seed carried in the
   datagram. A decrypted packet starts with a fixed magic number.
 - There are three well-documented packet kinds: A (296 bytes), B (316) and ~ (344).
@@ -86,21 +86,22 @@ Summary; the full layout and sources are in [telemetry-protocol.md](telemetry-pr
   time. Another source disagrees about the same bytes. It is not used.
 - The stream has no pit flag, no current lap time, no session time, no track id, no
   tyre compound and no driver identity.
-- **Nothing has yet been checked against packets captured from a PS5.** The decoder is
-  tested against vectors produced by the gt7dashboard reference decoder and against an
-  independently transcribed offset table. That proves agreement between
-  implementations, not agreement with the game.
+- The decoder is tested against vectors produced by the gt7dashboard reference
+  decoder, against an independently transcribed offset table, and against one PS5
+  capture (187 s, two completed laps, no pit stop). The capture confirms decryption,
+  packet ids, lap count, lap times, fuel and several other fields. Pit stops, race
+  starts, timed-race finishes and pausing have not been captured yet.
 
 ## 4. Features mapped to telemetry fields
 
 | Feature | Source | Field | Confidence |
 | --- | --- | --- | --- |
 | Completed laps | measured | `lap_count` (0x74): completed = `lap_count` − 1 once racing | corroborated; boundary behaviour unverified |
-| Lap event | measured | `lap_count` increases | corroborated; needs capture (question 1) |
-| Lap time of a completed lap | measured | `last_lap` (0x7C), integer ms | corroborated |
+| Lap event | measured | `lap_count` increases; `last_lap` updates in the same packet | confirmed by capture |
+| Lap time of a completed lap | measured | `last_lap` (0x7C), integer ms | confirmed by capture |
 | Fastest lap | measured and calculated | `best_lap` (0x78), cross-checked against recorded laps | corroborated |
 | Race lap total | measured | `total_laps` (0x76), 0 in timed races | corroborated |
-| Current lap elapsed | estimated | application clock since the lap event, or packets counted since it ÷ 60 | estimate; shown as such |
+| Current lap elapsed | estimated | packets counted since the lap event × 1001/60000 s, or the application clock | estimate; shown as such |
 | Elapsed and remaining session time | calculated | application monotonic clock against configured duration | no telemetry field exists |
 | Fuel level and capacity | measured | 0x44, 0x48 | corroborated; unreliable for EVs |
 | Tyre temperatures | measured | 0x60–0x6C | corroborated |
@@ -120,7 +121,8 @@ Summary; the full layout and sources are in [telemetry-protocol.md](telemetry-pr
 | No current lap time | Estimated, labelled as an estimate, and replaced by the measured time when the lap completes. |
 | Track, tyre compound, driver | User input in session configuration. |
 | Car name | User input, or a `car_code` lookup table added later. |
-| One console only | The stream describes the car on the console the receiver is pointed at. If your endurance events hand the car to a driver on a different console, the receiver has to be pointed at that console, or their stint entered by hand. **How do your team events handle driver changes?** |
+| One console only | Not a gap for this project: it is a single-driver tracker, pointed at that driver's console (decided 2026-11-27). |
+| First lap is not a full lap | In the captured session the first lap began away from where later laps were counted and was 7.1 s shorter than the next lap. A lap that begins with the 0 to 1 transition is recorded as a start lap and kept out of pace calculations by default. |
 | Timed-race finish | A GT7 timed race ends when the leader completes the lap in progress after time expires. The context document makes the configured duration the authoritative limit; whether to also show "laps including the final lap" is a product decision for milestone 3. |
 
 ## 6. Technology stack
@@ -139,7 +141,7 @@ Summary; the full layout and sources are in [telemetry-protocol.md](telemetry-pr
 | Milestone | Delivers | Done when |
 | --- | --- | --- |
 | **1. Telemetry** (this commit) | Receiver, heartbeat, decryption, decoder, validation, sequencing, link status, capture and replay, `watch` and `record` tools | Tests pass; `watch` shows live values from a PS5; a capture is recorded |
-| **1b. Capture validation** | Real captures as fixtures; answers to the open questions; corrections to the decoder if any | Each open question is closed with a capture, or explicitly left open |
+| **1b. Capture validation** (started) | Real captures as fixtures; answers to the open questions; corrections to the decoder if any. First capture added: decoder confirmed, no corrections needed. | Each open question is closed with a capture, or explicitly left open |
 | **2. Core tracking** | Session clock with persisted state; lap detector guarded against duplicates by lap number; pit detector with manual record and correct; SQLite storage with an append-only event log | Replaying a capture twice produces identical lap and pit records with no duplicates; restart mid-session loses nothing |
 | **3. Calculation engine** | Overall and rolling pace with explicit handling of pit and flagged laps; remaining-lap prediction that accounts for the lap in progress; planned and completed pit stops; target-pace and required-pace scenarios; prediction range | Every documented worked example reproduces by hand; property tests hold |
 | **4. Interface** | Live dashboard; pace calculator; connection and data-age display; measured, entered, calculated and projected values visually distinct | All critical values on one screen; calculator answers each question in the context document |
@@ -150,7 +152,7 @@ the answers.
 
 ## 8. Automated tests
 
-Milestone 1 ships 164 tests.
+174 tests so far.
 
 | Area | What is tested |
 | --- | --- |
@@ -163,6 +165,7 @@ Milestone 1 ships 164 tests.
 | Link status | Waiting, connected, stale, disconnected and back; exact thresholds; last known data is kept but aged |
 | Receiver (loopback, fake console) | Heartbeat sent from the telemetry socket on an interval; heartbeat byte per kind; packets reach the pipeline; interruption reported and reception resumes; duplicates delivered once; garbage ignored; other hosts ignored; raw tap; failing listener counted without stopping reception; lost socket reopened; bind failure retried; stop releases the port |
 | Capture | Round trip; empty file; refuses to overwrite; wrong file rejected; cut-off final record reported; replay equals live feed; replay is deterministic |
+| PS5 capture | Every datagram decodes; consecutive packet ids; packet rate; lap time arrives with the lap-count increment; reported lap times match elapsed time; documented constants; fuel only decreases; speed matches velocity; gear fields |
 
 Also run once by hand for this milestone, not yet automated: 1,728,000 packets (eight
 hours at 60 Hz) through the pipeline, all accepted, with traced memory unchanged
@@ -171,8 +174,8 @@ eight-hour tests belong to milestone 5.
 
 ## Assumptions and unresolved questions
 
-- Protocol facts are as published by the sources listed; none is verified against a
-  PS5 by this project. The ten open questions are in telemetry-protocol.md.
+- Protocol facts are as published by the sources listed, verified against a PS5 only
+  where telemetry-protocol.md says so. The open questions are listed there.
 - The link thresholds (stale after 0.5 s, disconnected after 3 s) and the heartbeat
   interval (1 s) are choices, not protocol facts.
 - A lower packet id is treated as a new stream only after 2 s of silence or when more

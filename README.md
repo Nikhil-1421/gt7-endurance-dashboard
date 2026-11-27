@@ -4,9 +4,9 @@ Tracks a Gran Turismo 7 endurance race from the game's live telemetry: laps, pac
 stops, and how many more laps fit in the time remaining.
 
 **Status: milestone 1 of 5.** The telemetry receiver and decoder work and are tested.
-Lap tracking, predictions and the dashboard are not built yet. The decoder has not yet
-been checked against packets captured from a PS5; see
-[docs/telemetry-protocol.md](docs/telemetry-protocol.md).
+Lap tracking, predictions and the dashboard are not built yet. The decoder has been
+checked against one PS5 capture; pit stops and race starts have not been captured yet.
+See [docs/telemetry-protocol.md](docs/telemetry-protocol.md).
 
 ## Setup
 
@@ -56,7 +56,7 @@ src/gt7endurance/telemetry/
 src/gt7endurance/tools/
     watch.py        live status in the terminal
     record.py       capture to a file
-tests/              164 tests, fixtures, and a fake console
+tests/              174 tests, fixtures (including a PS5 capture), and a fake console
 docs/
     assessment.md           architecture, feature mapping, gaps, plan
     telemetry-protocol.md   packet format, sources, open questions
@@ -64,8 +64,8 @@ docs/
 
 ## Next
 
-1. Record captures on the PS5 and close the open questions in
-   [docs/telemetry-protocol.md](docs/telemetry-protocol.md).
+1. Record a capture with a pit stop and a race start, to close the remaining open
+   questions in [docs/telemetry-protocol.md](docs/telemetry-protocol.md).
 2. Milestone 2: session clock, lap detection, pit detection, storage.
 
 The full plan is in [docs/assessment.md](docs/assessment.md).
