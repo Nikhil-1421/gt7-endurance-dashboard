@@ -65,6 +65,7 @@ def main() -> None:
                     last_lap_raw=last_lap_ms,
                     fuel_level=max(0.0, 100.0 - packet_id / 600),
                     speed_mps=55.0,
+                    car_code=3531,
                 ),
                 client,
             )

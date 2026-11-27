@@ -34,23 +34,23 @@ def test_session_round_trip(store):
     assert session.clock == ClockState(duration_ms=EIGHT_HOURS_MS)
     assert session.tracker == TrackerState()
     assert session.last_alive_wall_ms is None
+    assert (session.car_code, session.track_id) == (None, None)
     assert [e.type for e in store.events(session_id)] == ["session_created"]
 
 
 @pytest.mark.parametrize(
     "changes",
     [
-        {"track": " "},
-        {"car": ""},
         {"duration_ms": 0},
         {"duration_ms": -5},
         {"duration_ms": 24 * 3_600_000 + 1},
         {"expected_lap_ms": 0},
         {"rolling_window": 0},
+        {"planned_pit_losses_ms": (60_000, 0)},
     ],
 )
 def test_invalid_configuration_is_rejected(changes):
-    values = dict(track="Daytona", car="911 RSR", duration_ms=EIGHT_HOURS_MS)
+    values = dict(duration_ms=EIGHT_HOURS_MS)
     values.update(changes)
     with pytest.raises(ValueError):
         SessionConfig(**values)
@@ -252,9 +252,78 @@ def test_database_uses_write_ahead_logging_and_a_schema_version(tmp_path):
     Store(path).close()
     raw = sqlite3.connect(path)
     assert raw.execute("pragma journal_mode").fetchone()[0] == "wal"
-    assert raw.execute("pragma user_version").fetchone()[0] == 1
+    assert raw.execute("pragma user_version").fetchone()[0] == 2
     raw.execute("pragma user_version = 99")
     raw.commit()
     raw.close()
     with pytest.raises(RuntimeError):
         Store(path)
+
+
+def test_track_and_car_are_optional_and_filled_in_later(store):
+    session_id = store.create_session(SessionConfig(duration_ms=EIGHT_HOURS_MS,
+                                                    planned_pit_losses_ms=(61_000, 59_000)))
+    session = store.session(session_id)
+    assert (session.config.track, session.config.car) == ("", "")
+    assert session.config.planned_pit_losses_ms == (61_000, 59_000)
+
+    store.set_car(session_id, 3531, "AMG GT3 '20")
+    store.set_track(session_id, 470, "Red Bull Ring", {"overlap": 0.9462})
+    session = store.session(session_id)
+    assert (session.car_code, session.config.car) == (3531, "AMG GT3 '20")
+    assert (session.track_id, session.config.track) == (470, "Red Bull Ring")
+    events = store.events(session_id)[-2:]
+    assert [(e.type, e.payload) for e in events] == [
+        ("car_identified", {"car_code": 3531, "name": "AMG GT3 '20"}),
+        ("track_identified", {"track_id": 470, "name": "Red Bull Ring", "overlap": 0.9462}),
+    ]
+
+
+def test_version_1_database_is_upgraded_in_place(tmp_path):
+    path = tmp_path / "sessions.db"
+    raw = sqlite3.connect(path)
+    raw.executescript("""
+        create table sessions (
+            id integer primary key, created_wall_ms integer not null, track text not null,
+            car text not null, duration_ms integer not null, expected_lap_ms integer,
+            rolling_window integer not null, started_wall_ms integer,
+            adjust_ms integer not null default 0, ended_elapsed_ms integer,
+            tracker_state text not null, last_alive_wall_ms integer);
+        create table laps (
+            id integer primary key, session_id integer not null references sessions(id),
+            run integer not null, lap_number integer not null, duration_ms integer,
+            original_duration_ms integer, source text not null, kind text not null,
+            corrected integer not null default 0, excluded integer not null default 0,
+            boundary_observed integer not null, boundary_gap_packets integer not null,
+            completed_elapsed_ms integer, recorded_wall_ms integer not null, packet_id integer,
+            fuel_level real, unique (session_id, run, lap_number));
+        create table pit_stops (
+            id integer primary key, session_id integer not null references sessions(id),
+            duration_ms integer not null, original_duration_ms integer not null,
+            started_elapsed_ms integer, lap_number integer, source text not null,
+            corrected integer not null default 0, recorded_wall_ms integer not null);
+        create table events (
+            id integer primary key, session_id integer not null references sessions(id),
+            wall_ms integer not null, elapsed_ms integer, type text not null, payload text not null);
+        insert into sessions (created_wall_ms, track, car, duration_ms, rolling_window, tracker_state)
+            values (1, 'Daytona Road Course', '911 RSR', 28800000, 5,
+                    '{"run": 1, "lap_count": 12, "reset_from": null}');
+        insert into laps (session_id, run, lap_number, duration_ms, original_duration_ms, source,
+                          kind, boundary_observed, boundary_gap_packets, recorded_wall_ms)
+            values (1, 1, 11, 106000, 106000, 'telemetry', 'normal', 1, 0, 2);
+        pragma user_version = 1;
+    """)
+    raw.close()
+
+    upgraded = Store(path)
+    session = upgraded.session(1)
+    assert (session.config.track, session.config.car) == ("Daytona Road Course", "911 RSR")
+    assert (session.car_code, session.track_id) == (None, None)
+    assert session.config.planned_pit_losses_ms == ()
+    assert session.tracker == TrackerState(run=1, lap_count=12)
+    assert [l.duration_ms for l in upgraded.laps(1)] == [106_000]
+    upgraded.close()
+
+    raw = sqlite3.connect(path)
+    assert raw.execute("pragma user_version").fetchone()[0] == 2
+    raw.close()

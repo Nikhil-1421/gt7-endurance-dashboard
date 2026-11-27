@@ -13,7 +13,7 @@ from pathlib import Path
 from gt7endurance.tracking.clock import ClockState, wall_clock_ms
 from gt7endurance.tracking.laps import LapEvent, TrackerState
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 MAX_DURATION_MS = 24 * 60 * 60 * 1000
 
 _SCHEMA = """
@@ -29,7 +29,10 @@ create table sessions (
     adjust_ms integer not null default 0,
     ended_elapsed_ms integer,
     tracker_state text not null,
-    last_alive_wall_ms integer
+    last_alive_wall_ms integer,
+    car_code integer,
+    track_id integer,
+    planned_pit_losses text not null default '[]'
 );
 create table laps (
     id integer primary key,
@@ -72,17 +75,29 @@ create table events (
 """
 
 
+_MIGRATIONS = {
+    1: """
+        alter table sessions add column car_code integer;
+        alter table sessions add column track_id integer;
+        alter table sessions add column planned_pit_losses text not null default '[]';
+    """,
+}
+
+
 @dataclass(frozen=True)
 class SessionConfig:
-    track: str
-    car: str
+    """track and car are normally left empty and filled in from telemetry."""
+
     duration_ms: int
+    track: str = ""
+    car: str = ""
     expected_lap_ms: int | None = None
     rolling_window: int = 5
+    planned_pit_losses_ms: tuple[int, ...] = ()
 
     def __post_init__(self):
-        if not self.track.strip() or not self.car.strip():
-            raise ValueError("track and car are required")
+        if any(loss <= 0 for loss in self.planned_pit_losses_ms):
+            raise ValueError("planned pit losses must be positive")
         if not 0 < self.duration_ms <= MAX_DURATION_MS:
             raise ValueError("duration must be between 1 ms and 24 hours")
         if self.expected_lap_ms is not None and self.expected_lap_ms <= 0:
@@ -98,6 +113,8 @@ class StoredSession:
     clock: ClockState
     tracker: TrackerState
     last_alive_wall_ms: int | None
+    car_code: int | None
+    track_id: int | None
 
 
 @dataclass(frozen=True)
@@ -151,11 +168,15 @@ class Store:
 
         version = self._db.execute("pragma user_version").fetchone()[0]
         if version == 0:
-            with self._db:
-                self._db.executescript(_SCHEMA)
-                self._db.execute(f"pragma user_version = {SCHEMA_VERSION}")
-        elif version != SCHEMA_VERSION:
+            self._db.executescript(_SCHEMA)
+            version = SCHEMA_VERSION
+        while version in _MIGRATIONS:
+            self._db.executescript(_MIGRATIONS[version])
+            version += 1
+        if version != SCHEMA_VERSION:
             raise RuntimeError(f"unsupported database version {version}")
+        self._db.execute(f"pragma user_version = {SCHEMA_VERSION}")
+        self._db.commit()
 
     def close(self) -> None:
         self._db.close()
@@ -166,9 +187,10 @@ class Store:
         with self._db:
             cursor = self._db.execute(
                 "insert into sessions (created_wall_ms, track, car, duration_ms, expected_lap_ms,"
-                " rolling_window, tracker_state) values (?, ?, ?, ?, ?, ?, ?)",
+                " rolling_window, tracker_state, planned_pit_losses) values (?, ?, ?, ?, ?, ?, ?, ?)",
                 (self._wall_ms(), config.track, config.car, config.duration_ms,
-                 config.expected_lap_ms, config.rolling_window, json.dumps(asdict(TrackerState()))),
+                 config.expected_lap_ms, config.rolling_window, json.dumps(asdict(TrackerState())),
+                 json.dumps(list(config.planned_pit_losses_ms))),
             )
             self._event(cursor.lastrowid, None, "session_created", asdict(config))
             return cursor.lastrowid
@@ -198,6 +220,25 @@ class Store:
     def save_tracker(self, session_id: int, tracker: TrackerState) -> None:
         with self._db:
             self._save_tracker(session_id, tracker)
+
+    def set_car(self, session_id: int, car_code: int, name: str | None, elapsed_ms=None) -> None:
+        with self._db:
+            self._db.execute(
+                "update sessions set car_code = ?, car = ? where id = ?",
+                (car_code, name or "", session_id),
+            )
+            self._event(session_id, elapsed_ms, "car_identified",
+                        {"car_code": car_code, "name": name})
+
+    def set_track(self, session_id: int, track_id: int, name: str | None, payload: dict,
+                  elapsed_ms=None) -> None:
+        with self._db:
+            self._db.execute(
+                "update sessions set track_id = ?, track = ? where id = ?",
+                (track_id, name or "", session_id),
+            )
+            self._event(session_id, elapsed_ms, "track_identified",
+                        {"track_id": track_id, "name": name, **payload})
 
     def touch(self, session_id: int) -> None:
         with self._db:
@@ -389,6 +430,7 @@ class Store:
             config=SessionConfig(
                 track=row["track"], car=row["car"], duration_ms=row["duration_ms"],
                 expected_lap_ms=row["expected_lap_ms"], rolling_window=row["rolling_window"],
+                planned_pit_losses_ms=tuple(json.loads(row["planned_pit_losses"])),
             ),
             clock=ClockState(
                 duration_ms=row["duration_ms"], started_wall_ms=row["started_wall_ms"],
@@ -396,4 +438,6 @@ class Store:
             ),
             tracker=TrackerState(**json.loads(row["tracker_state"])),
             last_alive_wall_ms=row["last_alive_wall_ms"],
+            car_code=row["car_code"],
+            track_id=row["track_id"],
         )

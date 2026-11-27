@@ -1,20 +1,22 @@
+from fractions import Fraction
 from pathlib import Path
 
 import pytest
 
-from builders import FakeTime, build_datagram, build_sample
+from builders import FakeTime, build_datagram, build_plain, build_sample
 from gt7endurance.storage.store import SessionConfig, Store
 from gt7endurance.telemetry.capture import CaptureReader
-from gt7endurance.telemetry.pipeline import TelemetryPipeline
-from gt7endurance.tracking.clock import ENDED, RUNNING
+from gt7endurance.telemetry.packet import decode
+from gt7endurance.telemetry.pipeline import TelemetryPipeline, TelemetrySample
+from gt7endurance.tracking.clock import ENDED, NOT_STARTED, RUNNING
 from gt7endurance.tracking.session import SessionTracker
 
 CAPTURE = Path(__file__).parent / "fixtures" / "captures" / "ps5-20261127-154926.gt7cap"
-CONFIG = SessionConfig(track="lobby", car="car 3531", duration_ms=8 * 3_600_000)
+TEN_MINUTES = SessionConfig(duration_ms=600_000)
 TICK_NS = 1_001_000_000 // 60
 
-# from the capture: (lap, time, kind, ms from the first packet to the lap event)
-CAPTURE_LAPS = [(1, 83_900, "start", 90_491), (2, 91_000, "normal", 181_498)]
+# positions in the capture of the packets where the lap counter increases
+START, LAP_1_DONE, LAP_2_DONE = 395, 5424, 10879
 
 
 @pytest.fixture(scope="module")
@@ -26,44 +28,107 @@ def lap_rows(store, session_id):
     return [(l.run, l.lap_number, l.duration_ms, l.kind, l.source) for l in store.laps(session_id)]
 
 
-def new_session(tmp_path, time, name="sessions.db"):
+def event_types(store, session_id):
+    return [e.type for e in store.events(session_id)]
+
+
+def new_session(tmp_path, time, config=TEN_MINUTES, name="sessions.db"):
     store = Store(tmp_path / name, wall_ms=time.wall_ms)
-    return store, SessionTracker.create(store, CONFIG, time.mono_ns, time.wall_ms)
+    return store, SessionTracker.create(store, config, time.mono_ns, time.wall_ms)
 
 
-def test_capture_replay_records_the_laps_the_game_reported(tmp_path, capture):
+def replay(session, time, records, shift=0):
+    pipeline = TelemetryPipeline(on_sample=session.on_sample)
+    for received_ns, datagram in records:
+        time.follow(received_ns + shift)
+        pipeline.feed(datagram, received_ns + shift)
+    return pipeline
+
+
+def elapsed_between(capture, start, end):
+    return (capture[end][0] - capture[start][0]) // 1_000_000
+
+
+def feed(session, time, steps, start_id=1000, lap_ms=90_000):
+    for offset, (lap_count, last_lap) in enumerate(steps):
+        time.advance_ms(lap_ms)
+        session.on_sample(build_sample(start_id + offset, lap_count, last_lap, received_ns=time.mono))
+
+
+# the ps5 capture, start to finish
+
+def test_armed_session_starts_itself_names_car_and_track_and_records_laps(tmp_path, capture):
     time = FakeTime(mono_ns=capture[0][0])
     store, session = new_session(tmp_path, time)
-    recorded = []
+    messages, recorded = [], []
+    session.on_change = messages.append
     session.on_lap = recorded.append
-    session.start()
-    pipeline = TelemetryPipeline(on_sample=session.on_sample)
+    assert session.clock.status == NOT_STARTED
 
-    for received_ns, datagram in capture:
-        pipeline.feed(datagram, received_ns)
+    replay(session, time, capture)
 
+    assert session.clock.status == RUNNING
+    assert session.clock.elapsed_ms() == elapsed_between(capture, START, -1)
     laps = store.laps(session.session_id)
-    assert [(l.lap_number, l.duration_ms, l.kind) for l in laps] == [
-        (number, duration, kind) for number, duration, kind, _ in CAPTURE_LAPS
+    assert [(l.lap_number, l.duration_ms, l.kind, l.source) for l in laps] == [
+        (1, 83_900, "start", "telemetry"), (2, 91_000, "normal", "telemetry"),
     ]
-    assert [l.completed_elapsed_ms for l in laps] == [at for *_, at in CAPTURE_LAPS]
-    assert all(l.source == "telemetry" and l.boundary_observed and l.run == 1 for l in laps)
+    assert [l.completed_elapsed_ms for l in laps] == [
+        elapsed_between(capture, START, LAP_1_DONE), elapsed_between(capture, START, LAP_2_DONE),
+    ]
+    # the clock started on the packet that began lap 1, so lap 1 ends when its time has elapsed
+    assert laps[0].completed_elapsed_ms == pytest.approx(83_900, abs=1)
+    assert all(l.boundary_observed and l.run == 1 for l in laps)
     assert [e.lap_number for e in recorded] == [1, 2]
-    assert laps[1].completed_elapsed_ms - laps[0].completed_elapsed_ms == pytest.approx(
-        laps[1].duration_ms, abs=17)
-    types = [e.type for e in store.events(session.session_id)]
-    assert types == ["session_created", "session_started", "lap_recorded", "lap_recorded"]
-    assert store.session(session.session_id).tracker.lap_count == 3
+
+    stored = store.session(session.session_id)
+    assert (stored.config.car, stored.car_code) == ("AMG GT3 '20", 3531)
+    assert (stored.config.track, stored.track_id) == ("Red Bull Ring", 470)
+    assert (session.car, session.track) == ("AMG GT3 '20", "Red Bull Ring")
+    assert messages == ["car: AMG GT3 '20", "session clock started", "track: Red Bull Ring"]
+
+    events = store.events(session.session_id)
+    assert [e.type for e in events] == [
+        "session_created", "car_identified", "session_started", "track_identified",
+        "lap_recorded", "lap_recorded",
+    ]
+    assert events[2].payload == {
+        "trigger": "lap_counter_0_to_1", "packet_id": 801_806, "transition_observed": True}
+    assert events[3].payload["name"] == "Red Bull Ring"
+    assert events[3].elapsed_ms == elapsed_between(capture, START, LAP_1_DONE)
+
+
+def test_outlook_at_the_end_of_the_capture(tmp_path, capture):
+    time = FakeTime(mono_ns=capture[0][0])
+    store, session = new_session(tmp_path, time)
+    pipeline = replay(session, time, capture)
+
+    outlook = session.outlook(pipeline.state.latest.packet_id)
+
+    elapsed = elapsed_between(capture, START, -1)
+    assert (outlook.status, outlook.elapsed_ms, outlook.remaining_ms) == (
+        RUNNING, elapsed, 600_000 - elapsed)
+    assert outlook.completed_laps == 2
+    # 347 packets into lap 3
+    assert outlook.current_lap_elapsed_ms == 347 * 1001 // 60 == 5_789
+    # only lap 2 is a normal lap; the start lap is not used for pace
+    assert (outlook.pace.eligible_laps, outlook.pace.rolling_ms) == (1, Fraction(91_000))
+    assert (outlook.choice.source, outlook.choice.laps_used) == ("rolling", 1)
+    # 419.3 s left: 85.2 s to finish lap 3, then 3 more laps of 91 s
+    assert outlook.prediction.additional_laps == 4
+    assert outlook.prediction.projected_total_laps == 6
+    assert outlook.prediction.lap_in_progress_at_expiry is True
+    assert (outlook.fewest.additional_laps, outlook.most.additional_laps) == (4, 4)
 
 
 def test_repeated_recent_packets_add_nothing(tmp_path, capture):
     time = FakeTime(mono_ns=capture[0][0])
     store, session = new_session(tmp_path, time)
-    session.start()
     pipeline = TelemetryPipeline(on_sample=session.on_sample)
 
-    # every packet arrives twice, and the 500 packets around each lap event a third time
+    # every packet arrives twice, and the 500 packets after each lap event a third time
     for index, (received_ns, datagram) in enumerate(capture):
+        time.follow(received_ns)
         pipeline.feed(datagram, received_ns)
         pipeline.feed(datagram, received_ns)
         if index in (5600, 11000):
@@ -76,94 +141,113 @@ def test_repeated_recent_packets_add_nothing(tmp_path, capture):
     assert pipeline.stats.accepted == len(capture)
     assert pipeline.stats.duplicates == len(capture)
     assert pipeline.stats.out_of_order == 1000
+    assert event_types(store, session.session_id).count("session_started") == 1
 
 
 def test_two_replays_into_fresh_databases_give_identical_records(tmp_path, capture):
     results = []
     for name in ("a.db", "b.db"):
         time = FakeTime(mono_ns=capture[0][0])
-        store, session = new_session(tmp_path, time, name)
-        session.start()
-        pipeline = TelemetryPipeline(on_sample=session.on_sample)
-        for received_ns, datagram in capture:
-            pipeline.feed(datagram, received_ns)
-        results.append((store.laps(session.session_id), store.events(session.session_id)))
+        store, session = new_session(tmp_path, time, name=name)
+        replay(session, time, capture)
+        results.append((store.laps(session.session_id), store.events(session.session_id),
+                        store.session(session.session_id)))
     assert results[0] == results[1]
 
 
-@pytest.mark.parametrize("split", [1, 200, 395, 396, 3000, 5423, 5424, 5425, 8000, 10879, 10880])
+@pytest.mark.parametrize(
+    "split", [1, 200, START, START + 1, 3000, LAP_1_DONE - 1, LAP_1_DONE, LAP_1_DONE + 1, 8000,
+              LAP_2_DONE, LAP_2_DONE + 1])
 def test_restart_at_any_point_loses_and_duplicates_nothing(tmp_path, capture, split):
-    t0 = capture[0][0]
-    time = FakeTime(mono_ns=t0)
+    time = FakeTime(mono_ns=capture[0][0])
     store, session = new_session(tmp_path, time)
     session_id = session.session_id
-    session.start()
-    pipeline = TelemetryPipeline(on_sample=session.on_sample)
-    for received_ns, datagram in capture[:split]:
-        pipeline.feed(datagram, received_ns)
+    replay(session, time, capture[:split])
     store.close()
 
     # a new process: fresh pipeline, unrelated monotonic clock, wall clock carried on
     shift = 123_456_789_000
-    restart_ns = capture[split][0]
-    later = FakeTime(mono_ns=restart_ns + shift, wall_ms=time.wall + (restart_ns - t0) // 1_000_000)
+    time.follow(capture[split][0])
+    later = FakeTime(mono_ns=time.mono + shift, wall_ms=time.wall)
     store = Store(tmp_path / "sessions.db", wall_ms=later.wall_ms)
-    resumed = SessionTracker.resume(store, store.running_session().id, later.mono_ns, later.wall_ms)
-    pipeline = TelemetryPipeline(on_sample=resumed.on_sample)
-    for received_ns, datagram in capture[split:]:
-        pipeline.feed(datagram, received_ns + shift)
+    resumed = SessionTracker.resume(store, session_id, later.mono_ns, later.wall_ms)
+    replay(resumed, later, capture[split:], shift)
 
-    assert resumed.clock.status == RUNNING and resumed.clock.recovered
+    assert resumed.clock.status == RUNNING
     laps = store.laps(session_id)
     assert [(l.run, l.lap_number, l.duration_ms, l.kind, l.source) for l in laps] == [
-        (1, number, duration, kind, "telemetry") for number, duration, kind, _ in CAPTURE_LAPS
+        (1, 1, 83_900, "start", "telemetry"), (1, 2, 91_000, "normal", "telemetry"),
     ]
-    for lap, (*_, at) in zip(laps, CAPTURE_LAPS):
+    # only a lap whose boundary was the first packet after the restart is unobserved
+    assert [l.boundary_observed for l in laps] == [split != LAP_1_DONE, split != LAP_2_DONE]
+    for lap, done in zip(laps, (LAP_1_DONE, LAP_2_DONE)):
         if lap.boundary_observed:
-            assert lap.completed_elapsed_ms == pytest.approx(at, abs=1)
+            assert lap.completed_elapsed_ms == pytest.approx(
+                elapsed_between(capture, START, done), abs=1)
         else:
             assert lap.completed_elapsed_ms is None
-    # only a lap whose boundary was the first packet after the restart is unobserved
-    assert [l.boundary_observed for l in laps] == [split != 5424, split != 10879]
-    types = [e.type for e in store.events(session_id)]
-    assert types.count("session_recovered") == 1
+    assert resumed.clock.elapsed_ms() == pytest.approx(elapsed_between(capture, START, -1), abs=1)
+
+    stored = store.session(session_id)
+    assert (stored.config.car, stored.config.track) == ("AMG GT3 '20", "Red Bull Ring")
+    types = event_types(store, session_id)
+    for once in ("session_started", "car_identified", "track_identified"):
+        assert types.count(once) == 1
     assert types.count("lap_recorded") == 2
+    assert types.count("session_recovered") == (1 if split > START else 0)
     assert "duplicate_lap_rejected" not in types
+    started = next(e for e in store.events(session_id) if e.type == "session_started")
+    assert started.payload["transition_observed"] is (split != START)
 
 
-def test_laps_before_the_session_starts_are_not_recorded(tmp_path, capture):
-    time = FakeTime(mono_ns=capture[0][0])
+# starting the clock
+
+def test_session_armed_during_a_race_waits_for_the_next_start(tmp_path):
+    time = FakeTime()
     store, session = new_session(tmp_path, time)
-    pipeline = TelemetryPipeline(on_sample=session.on_sample)
-    for received_ns, datagram in capture[:6000]:
-        pipeline.feed(datagram, received_ns)
+    feed(session, time, [(5, 90_000), (6, 91_000), (7, 92_000)])
+    assert session.clock.status == NOT_STARTED
+    assert session.armed_lap_count == 7
     assert store.laps(session.session_id) == []
 
-    time.mono = capture[6000][0]
+    feed(session, time, [(0, None), (0, None), (1, None), (2, 84_000)])
+    assert session.clock.status == RUNNING
+    assert lap_rows(store, session.session_id) == [(1, 1, 84_000, "start", "telemetry")]
+
+
+def test_off_track_packets_do_not_arm_or_start_anything(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time)
+    feed(session, time, [(-1, None), (0, None), (-1, None), (1, None)])
+    assert session.clock.status == RUNNING
+    assert session.clock.elapsed_ms() == 0
+
+
+def test_clock_can_still_be_started_by_hand(tmp_path, capture):
+    time = FakeTime(mono_ns=capture[0][0])
+    store, session = new_session(tmp_path, time)
+    time.follow(capture[6000][0])
     session.start()
-    for received_ns, datagram in capture[6000:]:
-        pipeline.feed(datagram, received_ns)
+    replay(session, time, capture[6000:])
 
     laps = store.laps(session.session_id)
     assert [(l.lap_number, l.duration_ms, l.kind) for l in laps] == [(2, 91_000, "normal")]
-    assert laps[0].completed_elapsed_ms == (capture[10879][0] - capture[6000][0]) // 1_000_000
+    assert laps[0].completed_elapsed_ms == elapsed_between(capture, 6000, LAP_2_DONE)
+    started = next(e for e in store.events(session.session_id) if e.type == "session_started")
+    assert started.payload["trigger"] == "manual"
 
 
 def test_ended_session_ignores_telemetry(tmp_path):
     time = FakeTime()
     store, session = new_session(tmp_path, time)
-    session.start()
-    session.on_sample(build_sample(100, 3, received_ns=time.mono))
-    time.advance_ms(95_000)
-    session.on_sample(build_sample(5_800, 4, last_lap=95_000, received_ns=time.mono))
+    feed(session, time, [(0, None), (1, None), (2, 90_000)])
     session.end()
-    time.advance_ms(95_000)
-    session.on_sample(build_sample(11_500, 5, last_lap=94_000, received_ns=time.mono))
+    feed(session, time, [(3, 91_000)])
 
-    assert lap_rows(store, session.session_id) == [(1, 3, 95_000, "normal", "telemetry")]
+    assert lap_rows(store, session.session_id) == [(1, 1, 90_000, "start", "telemetry")]
     assert session.clock.status == ENDED
     assert store.running_session() is None
-    assert store.session(session.session_id).clock.ended_elapsed_ms == 95_000
+    assert store.session(session.session_id).clock.ended_elapsed_ms == 90_000
 
 
 def test_clock_adjustment_is_persisted_and_audited(tmp_path):
@@ -180,29 +264,64 @@ def test_clock_adjustment_is_persisted_and_audited(tmp_path):
         "clock_adjusted", {"delta_ms": -1_250}, 8_750)
 
 
+# car and track
+
+def test_unknown_car_code_is_stored_without_a_made_up_name(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time)
+    messages = []
+    session.on_change = messages.append
+    packet = decode(build_plain(packet_id=1, lap_count=0, car_code=987_654))
+    session.on_sample(TelemetrySample(packet, time.mono, 0, False))
+
+    stored = store.session(session.session_id)
+    assert (stored.car_code, stored.config.car, session.car) == (987_654, "", None)
+    assert messages == ["car: unknown (code 987654)"]
+    assert store.events(session.session_id)[-1].payload == {"car_code": 987_654, "name": None}
+
+
+def test_car_change_is_logged(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time)
+    for packet_id, code in ((1, 3531), (2, 3531), (3, 24)):
+        packet = decode(build_plain(packet_id=packet_id, lap_count=0, car_code=code))
+        session.on_sample(TelemetrySample(packet, time.mono, 0, False))
+
+    assert event_types(store, session.session_id) == [
+        "session_created", "car_identified", "car_changed", "car_identified"]
+    assert store.session(session.session_id).config.car == "Nissan 180SX Type X '96"
+
+
+def test_track_stays_unidentified_when_nothing_matches(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time)
+    feed(session, time, [(0, None), (1, None), (2, 90_000), (3, 91_000)])
+    assert (session.track, store.session(session.session_id).track_id) == (None, None)
+    assert "track_identified" not in event_types(store, session.session_id)
+
+
+# recovery and interruptions
+
 def test_recovery_records_how_long_the_tracker_was_away(tmp_path):
     time = FakeTime()
     store, session = new_session(tmp_path, time)
-    session.start()
-    session.on_sample(build_sample(100, 3, received_ns=time.mono))
+    feed(session, time, [(0, None), (1, None), (1, None)])
     store.close()
 
     later = FakeTime(mono_ns=42, wall_ms=time.wall + 75_000)
     store = Store(tmp_path / "sessions.db", wall_ms=later.wall_ms)
     resumed = SessionTracker.resume(store, session.session_id, later.mono_ns, later.wall_ms)
 
-    assert resumed.clock.elapsed_ms() == 75_000
+    assert resumed.clock.elapsed_ms() == 90_000 + 75_000
     event = store.events(session.session_id)[-1]
     assert event.type == "session_recovered"
-    assert event.payload == {"not_seen_alive_for_ms": 75_000, "lap_count": 3, "run": 1}
-    assert event.elapsed_ms == 75_000
+    assert event.payload == {"not_seen_alive_for_ms": 75_000, "lap_count": 1, "run": 1}
 
 
 def test_lap_finished_while_the_tracker_was_down_is_recorded_once(tmp_path):
     time = FakeTime()
     store, session = new_session(tmp_path, time)
-    session.start()
-    session.on_sample(build_sample(100, 3, received_ns=time.mono))
+    feed(session, time, [(0, None), (1, None), (2, 84_000), (3, 91_000)])
     store.close()
 
     later = FakeTime(mono_ns=42, wall_ms=time.wall + 300_000)
@@ -212,29 +331,27 @@ def test_lap_finished_while_the_tracker_was_down_is_recorded_once(tmp_path):
         resumed.on_sample(build_sample(packet_id, 6, last_lap=92_000, received_ns=later.mono))
 
     assert lap_rows(store, session.session_id) == [
+        (1, 1, 84_000, "start", "telemetry"), (1, 2, 91_000, "normal", "telemetry"),
         (1, 3, None, "normal", "missing"), (1, 4, None, "normal", "missing"),
         (1, 5, 92_000, "normal", "telemetry"),
     ]
-    assert all(l.completed_elapsed_ms is None for l in store.laps(session.session_id))
+    assert [l.completed_elapsed_ms for l in store.laps(session.session_id)][2:] == [None] * 3
 
 
-def test_game_session_restart_continues_in_a_new_run(tmp_path):
+def test_game_session_restart_continues_in_a_new_run_without_restarting_the_clock(tmp_path):
     time = FakeTime()
     store, session = new_session(tmp_path, time)
-    session.start()
-    steps = [(4, 90_000), (5, 91_000), (0, None), (1, None), (2, 84_000), (3, 90_800)]
-    for offset, (lap_count, last_lap) in enumerate(steps):
-        time.advance_ms(90_000)
-        session.on_sample(build_sample(1000 + offset, lap_count, last_lap, received_ns=time.mono))
+    feed(session, time, [(0, None), (1, None), (2, 84_000), (3, 91_000),
+                         (0, None), (1, None), (2, 85_000), (3, 90_800)])
 
     assert lap_rows(store, session.session_id) == [
-        (1, 4, 91_000, "normal", "telemetry"),
-        (2, 1, 84_000, "start", "telemetry"),
-        (2, 2, 90_800, "normal", "telemetry"),
+        (1, 1, 84_000, "start", "telemetry"), (1, 2, 91_000, "normal", "telemetry"),
+        (2, 1, 85_000, "start", "telemetry"), (2, 2, 90_800, "normal", "telemetry"),
     ]
-    events = [e for e in store.events(session.session_id) if e.type == "game_session_restarted"]
-    assert [e.payload["run"] for e in events] == [2]
-    assert store.session(session.session_id).tracker.run == 2
+    types = event_types(store, session.session_id)
+    assert (types.count("game_session_restarted"), types.count("session_started")) == (1, 1)
+    assert session.clock.elapsed_ms() == 6 * 90_000
+    assert session.outlook().completed_laps == 4
 
 
 def test_telemetry_interruptions_are_logged(tmp_path):
@@ -243,20 +360,20 @@ def test_telemetry_interruptions_are_logged(tmp_path):
     session.start()
     pipeline = TelemetryPipeline(on_sample=session.on_sample)
 
-    def feed(packet_id, lap_count=3):
-        pipeline.feed(build_datagram(packet_id=packet_id, lap_count=lap_count), time.mono)
+    def packet(packet_id):
+        pipeline.feed(build_datagram(packet_id=packet_id, lap_count=3, car_code=3531), time.mono)
 
-    feed(1000)
+    packet(1000)
     time.advance_ms(17)
-    feed(1001)
+    packet(1001)
     time.advance_ms(10_000)
-    feed(1600)                       # 598 packets never arrived
+    packet(1600)                       # 598 packets never arrived
     time.advance_ms(4_000)
-    feed(1601)                       # silence with no ids missing
+    packet(1601)                       # silence with no ids missing
     time.advance_ms(60_000)
-    feed(7)                          # the game was restarted
+    packet(7)                          # the game was restarted
 
-    events = [(e.type, e.payload) for e in store.events(session.session_id)][2:]
+    events = [(e.type, e.payload) for e in store.events(session.session_id)][3:]
     assert events == [
         ("telemetry_gap", {"missed_packets": 598, "packet_id": 1600}),
         ("telemetry_silence", {"silent_ms": 4_000, "packet_id": 1601}),
@@ -279,3 +396,111 @@ def test_liveness_is_recorded_every_few_seconds_not_every_packet(tmp_path):
 
     assert len(touches) == 3
     assert store.session(session.session_id).last_alive_wall_ms is not None
+
+
+# outlook
+
+def test_outlook_before_the_start_has_no_times_and_no_projection(tmp_path):
+    store, session = new_session(tmp_path, FakeTime())
+    outlook = session.outlook()
+    assert (outlook.status, outlook.elapsed_ms, outlook.remaining_ms) == (NOT_STARTED, None, None)
+    assert (outlook.completed_laps, outlook.prediction, outlook.fewest) == (0, None, None)
+
+
+def test_outlook_uses_the_expected_lap_time_until_a_lap_is_timed(tmp_path):
+    time = FakeTime()
+    config = SessionConfig(duration_ms=3_600_000, expected_lap_ms=100_000)
+    store, session = new_session(tmp_path, time, config)
+    session.on_sample(build_sample(1000, 0, received_ns=time.mono))
+    session.on_sample(build_sample(1001, 1, received_ns=time.mono))
+    time.advance_ms(20_020)
+
+    outlook = session.outlook(1001 + 1200)
+
+    assert outlook.choice.source == "expected"
+    assert outlook.current_lap_elapsed_ms == 20_020
+    # 3,579,980 ms left: 79,980 to finish lap 1, then 35 laps of 100 s
+    assert outlook.prediction.additional_laps == 36
+    assert outlook.prediction.projected_total_laps == 36
+
+
+def test_outlook_without_any_pace_gives_no_projection(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time)
+    feed(session, time, [(0, None), (1, None)])
+    outlook = session.outlook(1001)
+    assert (outlook.choice.pace_ms, outlook.prediction, outlook.fewest, outlook.most) == (
+        None, None, None, None)
+    assert outlook.remaining_ms == 600_000
+
+
+def test_outlook_gives_a_range_across_recent_lap_times(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, SessionConfig(duration_ms=2 * 3_600_000))
+    feed(session, time, [(0, None), (1, None), (2, 84_000), (3, 90_000), (4, 96_000), (5, 93_000)],
+         lap_ms=0)
+
+    outlook = session.outlook(1005)
+
+    assert outlook.pace.rolling_ms == Fraction(93_000)
+    assert outlook.current_lap_elapsed_ms == 0
+    assert outlook.prediction.additional_laps == 7_200_000 // 93_000 == 77
+    assert (outlook.fewest.additional_laps, outlook.most.additional_laps) == (75, 80)
+    assert outlook.fewest.pace_ms == 96_000 and outlook.most.pace_ms == 90_000
+
+
+def test_outlook_gives_a_range_when_lap_progress_is_unknown(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, SessionConfig(duration_ms=1_000_000))
+    feed(session, time, [(0, None), (1, None), (2, 84_000), (3, 100_000)], lap_ms=0)
+    store.close()
+
+    store = Store(tmp_path / "sessions.db", wall_ms=time.wall_ms)
+    resumed = SessionTracker.resume(store, session.session_id, time.mono_ns, time.wall_ms)
+    resumed.on_sample(build_sample(5000, 3, last_lap=100_000, received_ns=time.mono))
+    outlook = resumed.outlook(5000)
+
+    assert outlook.current_lap_elapsed_ms is None
+    assert outlook.prediction is None
+    assert (outlook.fewest.additional_laps, outlook.most.additional_laps) == (10, 11)
+
+
+def test_outlook_counts_only_the_planned_pit_stops_still_to_come(tmp_path):
+    time = FakeTime()
+    config = SessionConfig(duration_ms=2 * 3_600_000, planned_pit_losses_ms=(60_000, 60_000))
+    store, session = new_session(tmp_path, time, config)
+    feed(session, time, [(0, None), (1, None), (2, 84_000), (3, 90_000)], lap_ms=0)
+
+    assert session.outlook(1003).prediction.pit_loss_ms == 120_000
+    assert session.outlook(1003).prediction.additional_laps == (7_200_000 - 120_000) // 90_000
+
+    store.add_pit_stop(session.session_id, 63_500, "manual")
+    after = session.outlook(1003).prediction
+    assert after.pit_loss_ms == 60_000
+    assert after.additional_laps == (7_200_000 - 60_000) // 90_000
+
+
+def test_outlook_at_a_manual_pace_and_other_modes(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, SessionConfig(duration_ms=3_600_000, rolling_window=2))
+    feed(session, time, [(0, None), (1, None), (2, 84_000), (3, 90_000), (4, 92_000), (5, 94_000)],
+         lap_ms=0)
+
+    assert session.outlook(1005).choice.pace_ms == 93_000
+    assert session.outlook(1005, mode="overall").choice.pace_ms == 92_000
+    assert session.outlook(1005, mode="last").choice.pace_ms == 94_000
+    manual = session.outlook(1005, mode="manual", manual_pace_ms=135_000)
+    assert manual.choice.source == "manual"
+    assert manual.prediction.additional_laps == 3_600_000 // 135_000
+
+
+def test_excluding_a_lap_changes_the_pace_used(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time)
+    feed(session, time, [(0, None), (1, None), (2, 84_000), (3, 90_000), (4, 130_000)], lap_ms=0)
+    assert session.outlook(1004).pace.rolling_ms == Fraction(110_000)
+
+    slow = store.laps(session.session_id)[-1]
+    store.set_lap_excluded(slow.id, True, "spin")
+    assert session.outlook(1004).pace.rolling_ms == Fraction(90_000)
+    assert session.outlook(1004).completed_laps == 3

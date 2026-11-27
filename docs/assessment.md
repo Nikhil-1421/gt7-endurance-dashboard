@@ -46,9 +46,9 @@ PS5 ──UDP──▶ receiver ──▶ pipeline ──▶ tracking ──▶ 
 | 4. Lap detection and timing | `tracking/laps.py` | 2, done |
 | 5. Pit-stop detection and timing | manual records in `storage/store.py`; detector not built | 2, waiting on a pit-stop capture |
 | 6. Session timekeeping | `tracking/clock.py`, `tracking/session.py` | 2, done |
-| 7. Pace calculation | `calc/pace.py` | 3 |
-| 8. Lap prediction | `calc/prediction.py` | 3 |
-| 9. Pace calculator | `calc/scenarios.py` | 3 (engine), 4 (interface) |
+| 7. Pace calculation | `calc/pace.py` | 3, done |
+| 8. Lap prediction | `calc/prediction.py` | 3, done |
+| 9. Pace calculator | `calc/scenarios.py` | 3 engine done, 4 interface |
 | 10. Persistence | `storage/store.py` | 2, done |
 | 11. Dashboard | `web/` | 4 |
 | 12. Reporting and export | `reports/` | 5 |
@@ -105,7 +105,8 @@ Summary; the full layout and sources are in [telemetry-protocol.md](telemetry-pr
 | Elapsed and remaining session time | calculated | application monotonic clock against configured duration | no telemetry field exists |
 | Fuel level and capacity | measured | 0x44, 0x48 | corroborated; unreliable for EVs |
 | Tyre temperatures | measured | 0x60–0x6C | corroborated |
-| Vehicle | measured id, entered name | `car_code` (0x124) | id corroborated; names need a lookup table |
+| Vehicle | measured | `car_code` (0x124), named from the bundled car list | confirmed by capture |
+| Track | inferred | position (0x04): finish-line crossing and area covered, matched against bundled layout data | confirmed by capture for one track; 102 of 122 layouts have data |
 | On track, paused, loading | measured | flags bits 0, 1, 2 | bits 0–1 corroborated, bit 2 single source |
 | Speed, position | measured | 0x4C, 0x04 | corroborated |
 | Connection status and data age | calculated | arrival time of the last valid packet | implemented |
@@ -117,10 +118,11 @@ Summary; the full layout and sources are in [telemetry-protocol.md](telemetry-pr
 | Gap | Handling |
 | --- | --- |
 | No pit flag or pit lane entry and exit | Inference with manual correction. Candidate signals: fuel level increasing while the car is slow, sustained standstill after racing speed, all four tyre temperatures resetting together. Each needs checking against a real pit stop before it is trusted. Pit-lane time, as opposed to stationary time, cannot be observed without per-track pit-lane geometry; until then pit duration is measured between inferred events or entered by hand, and is labelled accordingly. |
-| No session clock | The application keeps time. Race start is either detected from the lap counter or started by hand, with a manual offset to sync to the in-game clock. Which lap-counter transition marks the start is unverified (question 2). |
+| No session clock | The application keeps time. The clock starts on the packet in which the lap counter goes from 0 to 1, and can be shifted to sync with the in-game clock. That this is the moment a race starts is an assumption until a race start has been captured (question 2). |
 | No current lap time | Estimated, labelled as an estimate, and replaced by the measured time when the lap completes. |
-| Track, tyre compound, driver | User input in session configuration. |
-| Car name | User input, or a `car_code` lookup table added later. |
+| Track | Recognised from position data at the first finish-line crossing. Twenty layouts have no reference data and stay unidentified. |
+| Tyre compound | Not in telemetry and not collected. |
+| Car name | From the bundled car list by `car_code`. An unknown code is stored as a code, with no name. |
 | One console only | Not a gap for this project: it is a single-driver tracker, pointed at that driver's console (decided 2026-11-27). |
 | First lap is not a full lap | In the captured session the first lap began away from where later laps were counted and was 7.1 s shorter than the next lap. A lap that begins with the 0 to 1 transition is recorded as a start lap and kept out of pace calculations by default. |
 | Timed-race finish | A GT7 timed race ends when the leader completes the lap in progress after time expires. The context document makes the configured duration the authoritative limit; whether to also show "laps including the final lap" is a product decision for milestone 3. |
@@ -143,7 +145,7 @@ Summary; the full layout and sources are in [telemetry-protocol.md](telemetry-pr
 | **1. Telemetry** (this commit) | Receiver, heartbeat, decryption, decoder, validation, sequencing, link status, capture and replay, `watch` and `record` tools | Tests pass; `watch` shows live values from a PS5; a capture is recorded |
 | **1b. Capture validation** (started) | Real captures as fixtures; answers to the open questions; corrections to the decoder if any. First capture added: decoder confirmed, no corrections needed. | Each open question is closed with a capture, or explicitly left open |
 | **2. Core tracking** (done except pit detection) | Session clock with persisted state; lap detector guarded against duplicates by lap number; SQLite storage with an append-only event log; manual pit-stop records; `track` tool. Automatic pit detection waits for a capture with a pit stop. | Replaying a capture twice produces identical lap records; a restart at any point in the capture loses and duplicates nothing |
-| **3. Calculation engine** | Overall and rolling pace with explicit handling of pit and flagged laps; remaining-lap prediction that accounts for the lap in progress; planned and completed pit stops; target-pace and required-pace scenarios; prediction range | Every documented worked example reproduces by hand; property tests hold |
+| **3. Calculation engine** (done) | Overall and rolling pace with explicit handling of start, pit, untimed and excluded laps; remaining-lap prediction that accounts for the lap in progress; planned pit stops; target-pace and required-pace scenarios; prediction ranges. Method and worked examples in [calculations.md](calculations.md). | Every documented worked example reproduces by hand; property tests hold |
 | **4. Interface** | Live dashboard; pace calculator; connection and data-age display; measured, entered, calculated and projected values visually distinct | All critical values on one screen; calculator answers each question in the context document |
 | **5. Reliability and reporting** | Eight-hour replay and simulator runs; restart and interruption tests; memory profile; history, comparison, CSV and JSON export | Eight simulated hours with injected interruptions and restarts give correct, duplicate-free records and flat memory |
 
@@ -152,7 +154,7 @@ the answers.
 
 ## 8. Automated tests
 
-254 tests so far.
+314 tests so far.
 
 | Area | What is tested |
 | --- | --- |
@@ -169,6 +171,9 @@ the answers.
 | Lap tracker | Baseline on the first packet; 0 to 1 starts a lap without completing one; lap 1 is a start lap; no second event for a repeated lap count; missing lap time stays missing; lap-count jumps; negative lap count ignored; a counter that drops and returns is the same run; a counter that drops and climbs is a new run; restored state; current-lap estimate |
 | Storage | Session round trip; input validation; laps stored with tracker state in one transaction; duplicate lap refused and logged, and refused by the database itself; corrections keep the original and are audited; exclusions; pit stops; event order; reopen; write-ahead logging; schema version |
 | Session (PS5 capture replay) | Recorded laps equal the game's; repeated packets add nothing; two replays give identical records; a restart at eleven different points, including exactly on a lap event, loses and duplicates nothing; laps before the start are ignored; ended session ignores telemetry; clock adjustment; recovery downtime; laps finished while the tracker was down; game session restart; interruptions logged |
+| Pace and prediction | Seven worked examples from calculations.md; averages exact; which laps count; pace choices and the expected-lap fallback; the current lap counted once; a lap ending exactly at expiry; expired session; overdue lap; pit stops; stated assumptions; input validation; determinism; properties over 3,000 random inputs (every millisecond accounted for, slower or more pit time never gives more laps, more time never gives fewer); required pace agrees with the prediction over 2,000 random inputs |
+| Track and car | The capture is recognised as the Red Bull Ring at the first finish-line crossing; the start of lap 1 is not a crossing; too little coverage, wrong direction, unknown line and two similar layouts give no match; layouts sharing a line are told apart; every bundled layout is consistent; car names |
+| Automatic start and outlook | The clock starts on the 0 to 1 packet; a session armed mid-race waits; off-track packets ignored; the projection at the end of the capture; expected-lap fallback; ranges; planned pit stops reduce as stops are recorded; excluding a lap changes the pace |
 | PS5 capture | Every datagram decodes; consecutive packet ids; packet rate; lap time arrives with the lap-count increment; reported lap times match elapsed time; documented constants; fuel only decreases; speed matches velocity; gear fields |
 
 Also run once by hand for this milestone, not yet automated: 1,728,000 packets (eight
@@ -189,8 +194,11 @@ eight-hour tests belong to milestone 5.
   laps that follow are recorded as a new run of the same session, on the assumption
   that the game session was restarted mid-race. If the counter instead returns to
   where it was, nothing is recorded twice. How the game behaves here is unverified.
-- The session clock is started by hand. Starting it from telemetry needs a capture of
-  a race start first.
+- The session clock starts on the packet in which the lap counter goes from 0 to 1.
+  This has not been checked against a captured race start. A tracker launched after
+  the race has started cannot see that packet and waits; it can be told to start now.
+- Planned pit stops are modelled as time lost against a normal lap, and all of them
+  are assumed to happen before the end of the session.
 - After a restart the clock is rebuilt from the wall-clock time of the start, the only
   reference that survives a restart. While running it uses the monotonic clock, and
   the difference between the two is exposed rather than corrected.

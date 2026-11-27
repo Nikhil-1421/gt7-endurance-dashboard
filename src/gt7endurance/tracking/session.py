@@ -1,20 +1,48 @@
-"""ties the clock, the lap tracker and storage together for one session.
+"""ties the clock, lap tracker, car and track identification and storage together.
 
-laps are recorded only while the session clock is running. everything needed
-to carry on after a restart is written to storage as it happens.
+a new session is armed, not running. its clock starts by itself on the packet
+in which the game's lap counter goes from 0 to 1, which is the start of lap 1.
+laps are recorded only while the clock is running, and everything needed to
+carry on after a restart is written to storage as it happens.
 """
 
 import time
+from dataclasses import dataclass
 from typing import Callable
 
+from gt7endurance import catalog
+from gt7endurance.calc import pace as pace_calc
+from gt7endurance.calc.pace import PaceChoice, PaceLap, PaceSummary
+from gt7endurance.calc.prediction import Prediction, RaceState, predict
+from gt7endurance.calc.scenarios import pace_range
 from gt7endurance.storage.store import SessionConfig, Store
 from gt7endurance.telemetry.pipeline import TelemetrySample
-from gt7endurance.tracking.clock import RUNNING, SessionClock, wall_clock_ms
+from gt7endurance.tracking.clock import NOT_STARTED, RUNNING, SessionClock, wall_clock_ms
 from gt7endurance.tracking.laps import LapEvent, LapTracker, TrackerState
+from gt7endurance.tracking.track import TrackDetector
 
 GAP_EVENT_PACKETS = 60
 SILENCE_EVENT_NS = 1_000_000_000
 TOUCH_INTERVAL_NS = 5_000_000_000
+
+START_ON_LAP_COUNTER = "lap_counter_0_to_1"
+START_MANUAL = "manual"
+
+
+@dataclass(frozen=True)
+class Outlook:
+    """everything the live display needs, with projections kept apart from measurements."""
+
+    status: str
+    elapsed_ms: int | None
+    remaining_ms: int | None
+    completed_laps: int
+    current_lap_elapsed_ms: int | None
+    pace: PaceSummary
+    choice: PaceChoice
+    prediction: Prediction | None
+    fewest: Prediction | None
+    most: Prediction | None
 
 
 class SessionTracker:
@@ -24,6 +52,17 @@ class SessionTracker:
         self.clock = clock
         self.laps = laps
         self.on_lap: Callable[[LapEvent], None] | None = None
+        self.on_change: Callable[[str], None] | None = None
+
+        session = store.session(session_id)
+        self.config = session.config
+        self.car_code = session.car_code
+        self.track_id = session.track_id
+        self._track_detector = TrackDetector() if session.track_id is None else None
+        # while armed, the last lap count seen is persisted so that a restart
+        # between "on the grid" and "lap 1" still starts the clock
+        self._armed_lap_count = session.tracker.lap_count if clock.status == NOT_STARTED else None
+        self._armed_watching = False
         self._last_received_ns: int | None = None
         self._last_touch_ns: int | None = None
 
@@ -49,11 +88,21 @@ class SessionTracker:
             }, clock.elapsed_ms())
         return tracker
 
+    @property
+    def car(self) -> str | None:
+        return self.config.car or None
+
+    @property
+    def track(self) -> str | None:
+        return self.config.track or None
+
+    # clock
+
     def start(self) -> None:
+        """start the clock by hand. normally the lap counter starts it."""
         self.clock.start()
-        self.laps = LapTracker(TrackerState(run=self.laps.run))
-        self.store.save_tracker(self.session_id, self.laps.state)
-        self.store.save_clock(self.session_id, self.clock.state, "session_started", 0)
+        self.laps = LapTracker()
+        self._started(START_MANUAL, None, True)
 
     def adjust_clock(self, delta_ms: int) -> None:
         self.clock.adjust(delta_ms)
@@ -65,11 +114,25 @@ class SessionTracker:
         self.store.save_clock(self.session_id, self.clock.state, "session_ended",
                               self.clock.elapsed_ms())
 
+    def _started(self, trigger: str, packet_id: int | None, observed: bool) -> None:
+        self.store.save_tracker(self.session_id, self.laps.state)
+        self.store.save_clock(self.session_id, self.clock.state, "session_started", 0, {
+            "trigger": trigger, "packet_id": packet_id, "transition_observed": observed})
+        self._notify("session clock started")
+
+    # telemetry
+
     def on_sample(self, sample: TelemetrySample) -> None:
+        if self.clock.status == NOT_STARTED:
+            self._identify(sample, None)
+            self._watch_for_start(sample)
+            return
         if self.clock.status != RUNNING:
             return
+
         elapsed_ms = self.clock.elapsed_ms(sample.received_ns)
         self._log_interruptions(sample, elapsed_ms)
+        self._identify(sample, elapsed_ms)
 
         before = self.laps.state
         laps = self.laps.process(sample)
@@ -90,6 +153,56 @@ class SessionTracker:
             self.store.touch(self.session_id)
             self._last_touch_ns = sample.received_ns
 
+    @property
+    def armed_lap_count(self) -> int | None:
+        return self._armed_lap_count
+
+    def _watch_for_start(self, sample: TelemetrySample) -> None:
+        lap_count = sample.packet.lap_count
+        if lap_count < 0:
+            return
+        previous, self._armed_lap_count = self._armed_lap_count, lap_count
+        observed, self._armed_watching = self._armed_watching, True
+        if previous == 0 and lap_count == 1:
+            self.clock.start(at_ns=sample.received_ns)
+            self.laps = LapTracker.started_at(sample)
+            self._last_received_ns = sample.received_ns
+            self._started(START_ON_LAP_COUNTER, sample.packet.packet_id, observed)
+        elif lap_count != previous:
+            self.store.save_tracker(self.session_id, TrackerState(lap_count=lap_count))
+
+    def _identify(self, sample: TelemetrySample, elapsed_ms: int | None) -> None:
+        code = sample.packet.car_code
+        if code > 0 and code != self.car_code:
+            if self.car_code is not None:
+                self.store.log_event(self.session_id, "car_changed", {
+                    "from": self.car_code, "to": code}, elapsed_ms)
+            self.car_code = code
+            name = catalog.car_name(code)
+            self.store.set_car(self.session_id, code, name, elapsed_ms)
+            self.config = self.store.session(self.session_id).config
+            self._notify(f"car: {name or f'unknown (code {code})'}")
+
+        if self._track_detector is None:
+            return
+        match = self._track_detector.process(sample)
+        if match is None:
+            return
+        track = catalog.tracks().get(match.track_id)
+        self.track_id = match.track_id
+        self._track_detector = None
+        self.store.set_track(self.session_id, match.track_id, track.name if track else None, {
+            "overlap": round(match.overlap, 4),
+            "runner_up_overlap": None if match.runner_up_overlap is None
+            else round(match.runner_up_overlap, 4),
+        }, elapsed_ms)
+        self.config = self.store.session(self.session_id).config
+        self._notify(f"track: {track.name if track else f'unknown (id {match.track_id})'}")
+
+    def _notify(self, message: str) -> None:
+        if self.on_change is not None:
+            self.on_change(message)
+
     def _log_interruptions(self, sample: TelemetrySample, elapsed_ms: int) -> None:
         previous_ns, self._last_received_ns = self._last_received_ns, sample.received_ns
         if sample.stream_restarted:
@@ -104,3 +217,53 @@ class SessionTracker:
                 "silent_ms": (sample.received_ns - previous_ns) // 1_000_000,
                 "packet_id": sample.packet.packet_id,
             }, elapsed_ms)
+
+    # outlook
+
+    def outlook(self, packet_id: int | None = None, mode: str = pace_calc.ROLLING,
+                manual_pace_ms: int | None = None) -> Outlook:
+        """the session as it stands, and the projection at the chosen pace.
+
+        packet_id is the latest packet's id, used to estimate time spent on the
+        lap in progress. when that is unknown the projection is given as a range.
+        """
+        stored = self.store.laps(self.session_id)
+        summary = pace_calc.summarise(
+            [PaceLap(l.run, l.lap_number, l.duration_ms, l.kind, l.excluded) for l in stored],
+            self.config.rolling_window,
+        )
+        choice = pace_calc.choose(summary, mode, self.config.expected_lap_ms, manual_pace_ms)
+        remaining = self.clock.remaining_ms()
+        current = None
+        if packet_id is not None and self.clock.status == RUNNING:
+            current = self.laps.current_lap_elapsed_ms(packet_id)
+
+        prediction = fewest = most = None
+        if remaining is not None and choice.pace_ms is not None:
+            done = len(self.store.pit_stops(self.session_id))
+            pits = self.config.planned_pit_losses_ms[done:]
+            if current is not None:
+                state = RaceState(remaining, len(stored), current)
+                prediction = predict(state, choice.pace_ms, pits)
+                slow, fast = choice.pace_ms, choice.pace_ms
+                if choice.source == pace_calc.ROLLING:
+                    slow, fast = summary.rolling_slowest_ms, summary.rolling_fastest_ms
+                fewest, most = pace_range(state, fast, slow, pits)
+            else:
+                # lap progress unknown: it has either just begun or is about to end
+                fewest = predict(RaceState(remaining, len(stored), 0), choice.pace_ms, pits)
+                most = predict(RaceState(remaining, len(stored), int(choice.pace_ms)),
+                               choice.pace_ms, pits)
+
+        return Outlook(
+            status=self.clock.status,
+            elapsed_ms=self.clock.elapsed_ms(),
+            remaining_ms=remaining,
+            completed_laps=len(stored),
+            current_lap_elapsed_ms=current,
+            pace=summary,
+            choice=choice,
+            prediction=prediction,
+            fewest=fewest,
+            most=most,
+        )

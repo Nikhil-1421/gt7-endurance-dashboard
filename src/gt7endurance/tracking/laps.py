@@ -53,6 +53,14 @@ class LapTracker:
         self._watching = state.lap_count is None
         self._lap_started_packet_id: int | None = None
 
+    @classmethod
+    def started_at(cls, sample: TelemetrySample) -> "LapTracker":
+        """a tracker for a lap that begins with this packet."""
+        tracker = cls(TrackerState(lap_count=sample.packet.lap_count))
+        tracker._watching = True
+        tracker._lap_started_packet_id = sample.packet.packet_id
+        return tracker
+
     @property
     def state(self) -> TrackerState:
         return TrackerState(self.run, self._lap_count, self._reset_from)

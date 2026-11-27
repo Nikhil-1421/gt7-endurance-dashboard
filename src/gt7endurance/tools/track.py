@@ -1,13 +1,19 @@
-"""track a session from the terminal: session clock and lap recording.
+"""track a session from the terminal.
 
-    python -m gt7endurance.tools.track <ps5-ip> <minutes> <track> <car>
-    python -m gt7endurance.tools.track <ps5-ip>          resume the running session
-    python -m gt7endurance.tools.track end               end the running session
+    python -m gt7endurance.tools.track <ps5-ip> <minutes>    new session
+    python -m gt7endurance.tools.track <ps5-ip>              resume the running session
+    python -m gt7endurance.tools.track end                   end the running session
 
-a new session waits for you to press enter before its clock starts; laps
-completed before that are ignored. ctrl-c leaves the session running, so the
-same command with only the ip picks it up again. sessions are stored in
-data/sessions.db. the ip can also come from the GT7_IP environment variable.
+a new session needs only its length. the car and the track are recognised
+from telemetry, and the clock starts by itself when the game's lap counter
+goes from 0 to 1, so launch this before the race starts. to start the clock
+at once instead (joining a race in progress), add the word now:
+
+    python -m gt7endurance.tools.track <ps5-ip> <minutes> now
+
+ctrl-c leaves the session running; the same command with only the ip picks
+it up again. sessions are stored in data/sessions.db. the ip can also come
+from the GT7_IP environment variable.
 """
 
 import asyncio
@@ -15,11 +21,12 @@ import os
 import sys
 from pathlib import Path
 
+from gt7endurance.calc import pace as pace_calc
 from gt7endurance.storage.store import SessionConfig, Store
 from gt7endurance.telemetry import LinkStatus, TelemetryPipeline, TelemetryReceiver
 from gt7endurance.tools.watch import format_lap
-from gt7endurance.tracking.clock import RUNNING
-from gt7endurance.tracking.session import SessionTracker
+from gt7endurance.tracking.clock import NOT_STARTED
+from gt7endurance.tracking.session import Outlook, SessionTracker
 
 DATABASE = Path("data") / "sessions.db"
 
@@ -33,47 +40,61 @@ def format_clock(ms: int | None) -> str:
 
 def print_lap(lap) -> None:
     time_text = format_lap(lap.duration_ms) if lap.duration_ms is not None else "time missing"
-    note = "" if lap.kind == "normal" else f" ({lap.kind} lap)"
+    note = "" if lap.kind == "normal" else f" ({lap.kind} lap, not used for pace)"
     print(f"  lap {lap.lap_number}: {time_text}{note}  fuel {lap.fuel_level:.2f}", flush=True)
 
 
-def status_line(session: SessionTracker, receiver: TelemetryReceiver) -> str:
+def projection_text(outlook: Outlook) -> str:
+    choice = outlook.choice
+    if choice.pace_ms is None:
+        return "no projection yet: no timed lap and no expected lap time"
+    source = {
+        pace_calc.ROLLING: f"average of last {choice.laps_used}",
+        pace_calc.EXPECTED: "expected lap time, no laps yet",
+    }.get(choice.source, choice.source)
+    pace = f"at {format_lap(round(choice.pace_ms))} ({source})"
+
+    if outlook.prediction is None:
+        return (f"projected {outlook.fewest.additional_laps} to {outlook.most.additional_laps} "
+                f"more laps {pace}, lap progress unknown")
+    p = outlook.prediction
+    text = f"projected {p.additional_laps} more laps, {p.projected_total_laps} total, {pace}"
+    if outlook.fewest.additional_laps != outlook.most.additional_laps:
+        text += (f"; {outlook.fewest.additional_laps} to {outlook.most.additional_laps} "
+                 "across recent lap times")
+    if p.lap_in_progress_at_expiry:
+        text += "; a lap will be in progress when time runs out"
+    return text
+
+
+def status_lines(session: SessionTracker, receiver: TelemetryReceiver) -> list[str]:
     link = receiver.status()
-    clock = session.clock
-    line = f"{link.value:<12} elapsed {format_clock(clock.elapsed_ms())}  " \
-           f"remaining {format_clock(clock.remaining_ms())}"
+    if session.clock.status == NOT_STARTED:
+        seen = session.armed_lap_count
+        if seen is not None and seen >= 1:
+            return [f"{link.value:<12} the game is already on lap {seen}; the clock will start "
+                    "at the next race start. to start it now, rerun with: <ip> <minutes> now"]
+        return [f"{link.value:<12} waiting for the race to start (lap counter 0 to 1)"]
+
     packet = receiver.pipeline.state.latest
-    if packet is None or link is not LinkStatus.CONNECTED:
-        return line
-    estimate = session.laps.current_lap_elapsed_ms(packet.packet_id)
-    current = f"~{format_lap(estimate)}" if estimate is not None else "unknown"
-    return f"{line}  on lap {packet.lap_count}  current lap {current} (estimate)"
-
-
-async def wait_for_enter() -> None:
-    loop = asyncio.get_running_loop()
-    pressed = asyncio.Event()
-    loop.add_reader(sys.stdin, pressed.set)
-    try:
-        await pressed.wait()
-        sys.stdin.readline()
-    finally:
-        loop.remove_reader(sys.stdin)
+    live = packet is not None and link is LinkStatus.CONNECTED
+    outlook = session.outlook(packet.packet_id if live else None)
+    line = (f"{link.value:<12} elapsed {format_clock(outlook.elapsed_ms)}  "
+            f"remaining {format_clock(outlook.remaining_ms)}  laps completed {outlook.completed_laps}")
+    if live and outlook.current_lap_elapsed_ms is not None:
+        line += f"  current lap ~{format_lap(outlook.current_lap_elapsed_ms)} (estimate)"
+    return [line, f"             {projection_text(outlook)}"]
 
 
 async def run(ip: str, session: SessionTracker) -> None:
     session.on_lap = print_lap
+    session.on_change = lambda message: print(message, flush=True)
     receiver = TelemetryReceiver(ip, TelemetryPipeline(on_sample=session.on_sample))
     task = asyncio.create_task(receiver.run())
     try:
-        if session.clock.status != RUNNING:
-            print("press enter to start the session clock")
-            await wait_for_enter()
-            session.start()
-            print("session started")
         while not task.done():
             await asyncio.sleep(5)
-            print(status_line(session, receiver), flush=True)
+            print("\n".join(status_lines(session, receiver)), flush=True)
     finally:
         receiver.stop()
         await task
@@ -98,16 +119,19 @@ def main() -> None:
     if not ip:
         raise SystemExit(__doc__)
 
-    if len(args) >= 4:
+    if len(args) >= 2:
         if running is not None:
             raise SystemExit(f"session {running.id} is still running; end it first")
-        config = SessionConfig(track=args[2], car=args[3],
-                               duration_ms=round(float(args[1]) * 60_000))
+        config = SessionConfig(duration_ms=round(float(args[1]) * 60_000))
         session = SessionTracker.create(store, config)
+        if args[2:] == ["now"]:
+            session.start()
+        print(f"session {session.session_id}: {format_clock(config.duration_ms)}")
     elif running is not None:
         session = SessionTracker.resume(store, running.id)
         print(f"resumed session {running.id} at {format_clock(session.clock.elapsed_ms())} "
-              f"with {len(store.laps(running.id))} laps recorded")
+              f"with {len(store.laps(running.id))} laps recorded, "
+              f"{session.car or 'car not identified'} at {session.track or 'track not identified'}")
     else:
         raise SystemExit(__doc__)
 

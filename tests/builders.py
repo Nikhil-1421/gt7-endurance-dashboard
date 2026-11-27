@@ -113,3 +113,10 @@ class FakeTime:
     def advance_ms(self, ms):
         self.mono += ms * 1_000_000
         self.wall += ms
+
+    def follow(self, mono_ns):
+        """move both clocks forward to a monotonic timestamp, as a replay does."""
+        self._carry_ns = getattr(self, "_carry_ns", 0) + mono_ns - self.mono
+        whole_ms, self._carry_ns = divmod(self._carry_ns, 1_000_000)
+        self.wall += whole_ms
+        self.mono = mono_ns

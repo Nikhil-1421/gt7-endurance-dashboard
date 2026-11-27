@@ -5,7 +5,8 @@ fact comes from, and what is still unverified. The decoder implements only what 
 in this document.
 
 **Validation status: checked against one PS5 capture so far** (187 seconds, 11,227
-packets, kind A, an online lobby with one car on track, no pit stop). What that capture confirms is listed
+packets, kind A, an online lobby at the Red Bull Ring with one car on track, no pit
+stop). What that capture confirms is listed
 under "Checked against a PS5 capture". Everything else is taken from published
 community implementations: where two independent implementations agree it is marked
 *corroborated*; where only one source says it, it is marked *single source*.
@@ -58,6 +59,8 @@ This project sends one every second, whether or not packets are arriving.
 | Fuel level falls steadily from a capacity of 100 | 99.92 to 96.10, never increasing |
 | Speed equals the length of the velocity vector | Sampled across the capture |
 | Gear nibbles: low is current, high 15 means no suggestion | Gears 1 to 5 seen; six descending ratios then zeros |
+| `car_code` identifies the car | 3531 throughout, which the public car list names AMG GT3 '20 |
+| Position is in metres in a fixed frame per track | The lap events fall on the Red Bull Ring finish line in the public track data, the area covered overlaps that layout's bounding box by 0.99, and the lap driven measures 4,287 m against a listed 4,318 m |
 
 Observed but not yet understood:
 
@@ -183,10 +186,10 @@ All twelve bits come from S1. S2 independently reads bit 0 as "in race" and bit 
 | Pit lane flag, pit entry or exit | Four independent projects state there is none (S6) | Pit stops must be inferred or entered by hand |
 | Current lap time | S3; other tools derive it from packet counts | Any current-lap time is an estimate |
 | Race or session elapsed time | No such field in S1 or S2; day progression is time of day (S3) | Session time comes from this application's own clock |
-| Track identity | No such field in S1 or S2 | Track is user input |
+| Track identity | No such field in S1 or S2 | Recognised from position: finish-line crossing and area covered, against a table of known layouts (`data/track_bounds.csv`) |
 | Tyre compound or wear | Only surface temperatures exist | Compound is user input |
 | Live race position | S1 and S3 say 0x84 is −1 once the race starts; S6 says there is none | Not available |
-| Driver identity | No such field | Driver is user input |
+| Driver identity | No such field | Not needed: single-driver tracker |
 
 ## Conflicts between sources
 

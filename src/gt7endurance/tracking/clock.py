@@ -60,11 +60,14 @@ class SessionClock:
             return ENDED
         return RUNNING
 
-    def start(self) -> None:
+    def start(self, at_ns: int | None = None) -> None:
+        """start now, or at a monotonic timestamp in the recent past (a packet's arrival)."""
         if self.status != NOT_STARTED:
             raise RuntimeError(f"cannot start a clock that is {self.status}")
-        self._anchor_ns = self._mono_ns()
-        self._state = replace(self._state, started_wall_ms=self._wall_ms())
+        now_ns = self._mono_ns()
+        self._anchor_ns = now_ns if at_ns is None else at_ns
+        since_ms = (now_ns - self._anchor_ns) // 1_000_000
+        self._state = replace(self._state, started_wall_ms=self._wall_ms() - since_ms)
 
     def adjust(self, delta_ms: int) -> None:
         """shift elapsed time, to line the clock up with the in-game clock."""
