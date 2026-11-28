@@ -106,6 +106,7 @@ Summary; the full layout and sources are in [telemetry-protocol.md](telemetry-pr
 | Fuel level and capacity | measured | 0x44, 0x48 | corroborated; unreliable for EVs |
 | Tyre temperatures, live | measured | 0x60–0x6C, surface temperature in °C, front left, front right, rear left, rear right | plausible values in the PS5 capture; not checked against the in-game display |
 | Tyre temperatures per lap | calculated | average, lowest and highest of the readings received during the lap, leaving out packets flagged paused or loading (`tracking/tyres.py`). Marked incomplete when the lap was not watched from start to finish; absent when laps were missed | implemented |
+| Tyre compound | entered | chosen by the driver at the start and at each tyre change; telemetry has no compound field | implemented; never inferred |
 | Vehicle | measured | `car_code` (0x124), named from the bundled car list | confirmed by capture |
 | Track | inferred | position (0x04): finish-line crossing and area covered, matched against bundled layout data | confirmed by capture for one track; 102 of 122 layouts have data |
 | On track, paused, loading | measured | flags bits 0, 1, 2 | bits 0–1 corroborated, bit 2 single source |
@@ -122,7 +123,7 @@ Summary; the full layout and sources are in [telemetry-protocol.md](telemetry-pr
 | No session clock | The application keeps time. The clock starts on the packet in which the lap counter goes from 0 to 1, and can be shifted to sync with the in-game clock. That this is the moment a race starts is an assumption until a race start has been captured (question 2). |
 | No current lap time | Estimated, labelled as an estimate, and replaced by the measured time when the lap completes. |
 | Track | Recognised from position data at the first finish-line crossing. Twenty layouts have no reference data and stay unidentified. |
-| Tyre compound | Not in telemetry and not collected. |
+| Tyre compound | Not in telemetry, and not inferred from temperatures. Entered by the driver as a compound and the lap it was fitted from (`tyre_sets` table), and always labelled as entered. A lap's compound is the latest one entered at or before it in the same run of the game session. |
 | Car name | From the bundled car list by `car_code`. An unknown code is stored as a code, with no name. |
 | One console only | Not a gap for this project: it is a single-driver tracker, pointed at that driver's console (decided 2026-11-27). |
 | First lap is not a full lap | In the captured session the first lap began away from where later laps were counted and was 7.1 s shorter than the next lap. A lap that begins with the 0 to 1 transition is recorded as a start lap and kept out of pace calculations by default. |
@@ -156,7 +157,7 @@ the answers.
 
 ## 8. Automated tests
 
-345 tests so far.
+356 tests so far.
 
 | Area | What is tested |
 | --- | --- |

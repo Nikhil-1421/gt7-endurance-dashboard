@@ -252,7 +252,7 @@ def test_database_uses_write_ahead_logging_and_a_schema_version(tmp_path):
     Store(path).close()
     raw = sqlite3.connect(path)
     assert raw.execute("pragma journal_mode").fetchone()[0] == "wal"
-    assert raw.execute("pragma user_version").fetchone()[0] == 4
+    assert raw.execute("pragma user_version").fetchone()[0] == 5
     raw.execute("pragma user_version = 99")
     raw.commit()
     raw.close()
@@ -324,10 +324,12 @@ def test_version_1_database_is_upgraded_in_place(tmp_path):
     assert [(l.duration_ms, l.ticks, l.tyre_temps) for l in upgraded.laps(1)] == [
         (106_000, None, None)]
     assert session.clock_mode is None
+    assert upgraded.tyre_sets(1) == []
+    upgraded.set_tyres(1, 1, 1, "RM")
     upgraded.close()
 
     raw = sqlite3.connect(path)
-    assert raw.execute("pragma user_version").fetchone()[0] == 4
+    assert raw.execute("pragma user_version").fetchone()[0] == 5
     raw.close()
 
 
@@ -341,3 +343,39 @@ def test_tyre_temperatures_are_stored_with_their_lap(store):
     first, second = store.laps(session_id)
     assert first.tyre_temps == figures
     assert second.tyre_temps is None
+
+
+def test_tyre_sets_are_stored_replaced_removed_and_audited(store):
+    session_id = store.create_session(CONFIG)
+    first = store.set_tyres(session_id, 1, 1, "RM")
+    second = store.set_tyres(session_id, 1, 30, "RS", elapsed_ms=3_180_000)
+    assert store.set_tyres(session_id, 1, 30, "RH", elapsed_ms=3_200_000) == second
+
+    assert [(s.id, s.run, s.from_lap, s.compound, s.set_elapsed_ms)
+            for s in store.tyre_sets(session_id)] == [
+        (first, 1, 1, "RM", None), (second, 1, 30, "RH", 3_180_000)]
+
+    store.remove_tyre_set(first)
+    assert [s.compound for s in store.tyre_sets(session_id)] == ["RH"]
+    assert [(e.type, e.payload["compound"], e.payload.get("replaced"))
+            for e in store.events(session_id) if e.type.startswith("tyre")] == [
+        ("tyres_set", "RM", None), ("tyres_set", "RS", None), ("tyres_set", "RH", "RS"),
+        ("tyre_set_removed", "RM", None)]
+
+    with pytest.raises(ValueError):
+        store.set_tyres(session_id, 1, 0, "RM")
+    with pytest.raises(ValueError):
+        store.set_tyres(session_id, 1, 2, "")
+    with pytest.raises(KeyError):
+        store.remove_tyre_set(first)
+
+
+def test_tyre_sets_come_back_in_the_order_they_were_fitted(store):
+    session_id = store.create_session(CONFIG)
+    other = store.create_session(CONFIG)
+    store.set_tyres(session_id, 2, 1, "RH")
+    store.set_tyres(session_id, 1, 20, "RS")
+    store.set_tyres(session_id, 1, 1, "RM")
+    store.set_tyres(other, 1, 1, "IM")
+    assert [(s.run, s.from_lap, s.compound) for s in store.tyre_sets(session_id)] == [
+        (1, 1, "RM"), (1, 20, "RS"), (2, 1, "RH")]

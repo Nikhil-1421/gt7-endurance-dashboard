@@ -68,6 +68,9 @@ header { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; jus
 .tyre span { font-size: 11px; letter-spacing: 0.08em; opacity: 0.75; }
 .tyre b { font-family: var(--display); font-size: 30px; font-weight: 600; line-height: 1.15; }
 .estimate::before { content: "~"; color: var(--dim); }
+.fitted { font-size: 13px; margin: 2px 0; }
+.fitted b { font-weight: 600; }
+.fitted span { color: var(--dim); }
 .stale .tile .value, .stale #time-left, .stale .tyre b { opacity: 0.55; }
 table { width: 100%; border-collapse: collapse; }
 td { padding: 6px 8px 6px 0; border-top: 1px solid var(--line); white-space: nowrap; }
@@ -117,7 +120,8 @@ tr.fastest td.time { color: var(--fastest); }
         <div class="tyre" id="ty-rl"><span>RL</span><b>–</b></div>
         <div class="tyre" id="ty-rr"><span>RR</span><b>–</b></div>
       </div>
-      <div class="note">colour runs from 40 °C, blue, to 110 °C, red</div>
+      <div class="fitted"><b id="ty-fitted">compound not set</b> <span id="ty-age"></span></div>
+      <div class="note">measured: blue at 40 °C to red at 110 °C. the compound is as entered on the Mac</div>
     </div>
   </div>
   <div class="panel">
@@ -239,6 +243,9 @@ function render(state) {
   setValue("t-fuel", live ? `${live.fuel_level.toFixed(1)} l` : "–");
   $("t-fuel-note").textContent = live ? `of ${live.fuel_capacity.toFixed(0)} l` : "";
   showTyres(live ? live.tyre_temps : null);
+  const fitted = state.tyres ? state.tyres.sets.find((s) => s.id === state.tyres.current_set_id) : null;
+  $("ty-fitted").textContent = fitted ? `${fitted.compound} ${fitted.name}` : "compound not set";
+  $("ty-age").textContent = fitted ? `${plural(fitted.laps, "lap")} done, on since lap ${fitted.from_lap}` : "";
 
   const rows = laps.slice(-8).reverse().map((item) => {
     const row = el("tr", item.counts_for_pace ? "" : "uncounted");
@@ -246,6 +253,7 @@ function render(state) {
     row.append(el("td", "", `Lap ${item.number}`));
     row.append(el("td", "time", item.duration_ms == null ? "no time" : lap(item.duration_ms)));
     const tags = el("td");
+    if (item.compound) tags.append(el("span", "tag", item.compound));
     if (item.kind !== "normal") tags.append(el("span", `tag ${item.kind}`, `${item.kind} lap`));
     if (item.excluded) tags.append(el("span", "tag", "left out"));
     row.append(tags);

@@ -33,17 +33,17 @@ body {
   background: var(--ground); color: var(--ink); font-family: var(--body); font-size: 14px;
   line-height: 1.4; font-variant-numeric: tabular-nums; display: flex; flex-direction: column;
 }
-button, input { font: inherit; color: inherit; }
+button, input, select { font: inherit; color: inherit; }
 button {
   background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px;
   cursor: pointer;
 }
 button:hover { border-color: var(--dim); }
-button:focus-visible, input:focus-visible { outline: 2px solid var(--projection); outline-offset: 1px; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--projection); outline-offset: 1px; }
 button.primary { background: var(--projection); border-color: var(--projection); color: #16130a; font-weight: 600; }
 button.danger { border-color: var(--bad); color: var(--bad); }
 button.small { padding: 2px 8px; font-size: 12px; }
-input {
+input, select {
   background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px;
   width: 100%; min-width: 0;
 }
@@ -118,6 +118,14 @@ main { flex: 1; min-height: 0; overflow: auto; padding: 16px 18px 18px; display:
 .tyre span { font-size: 11px; letter-spacing: 0.1em; color: var(--ink); opacity: 0.75; }
 .tyre b { font-family: var(--display); font-size: 40px; font-weight: 600; line-height: 1; }
 .tyres .note { font-size: 11px; color: var(--dim); }
+.fitted { display: flex; align-items: center; gap: 8px; }
+.code { font-family: var(--display); font-weight: 700; font-size: 18px; line-height: 1.45; border: 1px solid var(--dim); border-radius: 6px; padding: 0 7px; }
+.fitted-text { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.25; }
+.fitted-text b { font-weight: 600; }
+.fitted-text span { font-size: 11px; color: var(--dim); }
+.fitted-form { display: grid; grid-template-columns: minmax(0, 1fr) 76px; gap: 8px; }
+.fitted-form .row { grid-column: 1 / -1; }
+.stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; min-height: 0; }
 .estimate::before { content: "~"; color: var(--dim); margin-right: 1px; }
 .stale-data .tile .value, .stale-data #time-left, .stale-data .tyre b { opacity: 0.55; }
 
@@ -133,6 +141,7 @@ tr.fastest td.time { color: var(--fastest); }
 td.actions { text-align: right; }
 .tag { font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; color: var(--dim); margin-right: 4px; }
 .tag.pit { color: var(--warn); border-color: #6a5a1f; }
+.tag.compound { color: var(--ink); font-weight: 600; }
 
 .calc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
 .answer { border-left: 3px solid var(--projection); padding: 2px 0 2px 10px; }
@@ -186,6 +195,7 @@ td.actions { text-align: right; }
         <label>Race length, hours<input id="hours" inputmode="numeric" value="8"></label>
         <label>and minutes<input id="minutes" inputmode="numeric" value="0"></label>
         <label>Expected lap time, optional<input id="expected" placeholder="1:15.0" autocomplete="off"></label>
+        <label>Starting tyres, optional<select id="compound"></select></label>
         <label class="wide">Project folder<input id="folder" value="~/gt7-endurance-dashboard" autocomplete="off"></label>
       </div>
     </div>
@@ -223,7 +233,17 @@ td.actions { text-align: right; }
           <div class="tyre" id="ty-rl"><span>REAR LEFT</span><b>–</b></div>
           <div class="tyre" id="ty-rr"><span>REAR RIGHT</span><b>–</b></div>
         </div>
-        <div class="note">Measured, live. Colour runs from 40 °C, blue, to 110 °C, red.</div>
+        <div class="fitted" id="ty-fitted">
+          <span class="code" id="ty-code">?</span>
+          <span class="fitted-text"><b id="ty-name">Compound not set</b><span id="ty-age"></span></span>
+          <button class="small" type="button" id="ty-change">Set</button>
+        </div>
+        <form class="fitted-form hidden" id="ty-form">
+          <label>Tyres fitted<select id="ty-compound"></select></label>
+          <label>From lap<input id="ty-from" inputmode="numeric" autocomplete="off"></label>
+          <div class="row"><button class="small primary" type="submit">Save</button><button class="small" type="button" id="ty-cancel">Cancel</button></div>
+        </form>
+        <div class="note">Measured: blue 40 °C to red 110 °C. Compound as entered.</div>
       </div>
     </div>
 
@@ -242,11 +262,12 @@ td.actions { text-align: right; }
         <div class="eyebrow">Laps</div>
         <div class="scroll">
           <table>
-            <thead><tr><th>Lap</th><th>Time</th><th>Fuel used</th><th title="Average surface temperature over the lap: front left, front right, rear left, rear right">Tyres avg °C</th><th></th><th></th></tr></thead>
+            <thead><tr><th>Lap</th><th>Time</th><th>Fuel used</th><th title="The compound you entered, then the average surface temperature over the lap: front left, front right, rear left, rear right">Tyres, avg °C</th><th></th><th></th></tr></thead>
             <tbody id="lap-rows"></tbody>
           </table>
         </div>
       </div>
+      <div class="stack">
       <div class="panel">
         <div class="eyebrow">Pace calculator</div>
         <div class="calc-grid">
@@ -263,12 +284,23 @@ td.actions { text-align: right; }
           </table>
         </div>
       </div>
+      <div class="panel">
+        <div class="eyebrow">Tyre sets, as entered</div>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Tyres</th><th>From lap</th><th>Laps done</th><th title="Average of the laps that count for pace">Average</th><th>Fastest</th><th title="Average surface temperature over the laps seen whole: front left, front right, rear left, rear right">Avg °C</th><th></th></tr></thead>
+            <tbody id="set-rows"></tbody>
+          </table>
+        </div>
+      </div>
+      </div>
     </div>
 
     <div class="legend">
       <span><b>Plain</b> measured by the game</span>
       <span><b>~</b> estimate</span>
       <span class="projection-text"><b>Amber</b> projection, not a result</span>
+      <span><b>Compound</b> entered by you, not read from the game</span>
       <span id="counters"></span>
     </div>
     <div id="log" class="hidden"></div>
@@ -329,6 +361,68 @@ function showTyres(temps) {
     cell.querySelector("b").textContent = value == null ? "–" : value.toFixed(0);
     cell.style.background = value == null ? "" : tyreTint(value);
   });
+}
+const COMPOUNDS = [
+  ["RH", "Racing Hard"], ["RM", "Racing Medium"], ["RS", "Racing Soft"], ["IM", "Intermediate"], ["W", "Heavy Wet"],
+  ["SH", "Sports Hard"], ["SM", "Sports Medium"], ["SS", "Sports Soft"],
+  ["CH", "Comfort Hard"], ["CM", "Comfort Medium"], ["CS", "Comfort Soft"], ["DIRT", "Dirt"], ["SNOW", "Snow"],
+];
+function fillCompounds(select, blank) {
+  select.replaceChildren(new Option(blank, ""), ...COMPOUNDS.map(([code, name]) => new Option(`${name} (${code})`, code)));
+}
+function renderFitted(tyres) {
+  const current = tyres?.sets.find((s) => s.id === tyres.current_set_id);
+  $("ty-code").textContent = current ? current.compound : "?";
+  $("ty-name").textContent = current ? current.name : "Compound not set";
+  $("ty-age").textContent = current ? `${plural(current.laps, "lap")} done, on since lap ${current.from_lap}` : "the game does not report it";
+  $("ty-change").textContent = current ? "Change" : "Set";
+  $("ty-change").classList.toggle("hidden", app.sample);
+}
+function openTyreForm(open) {
+  const tyres = app.state?.tyres;
+  if (open && tyres) {
+    $("ty-compound").value = "";
+    $("ty-from").value = String(tyres.lap_in_progress);
+  }
+  $("ty-form").classList.toggle("hidden", !open);
+  $("ty-fitted").classList.toggle("hidden", open);
+  if (open) $("ty-compound").focus();
+}
+function saveTyres(event) {
+  event.preventDefault();
+  const compound = $("ty-compound").value, from_lap = parseInt($("ty-from").value, 10);
+  if (!compound) { $("ty-compound").focus(); return; }
+  if (!(from_lap >= 1)) { $("ty-from").focus(); return; }
+  send({ cmd: "tyres", compound, from_lap });
+  openTyreForm(false);
+}
+function renderSets(tyres) {
+  const rows = (tyres?.sets || []).map((set) => {
+    const row = el("tr");
+    const name = el("td");
+    name.append(el("span", "tag compound", set.compound), document.createTextNode(set.name));
+    if (set.id === tyres.current_set_id) name.append(document.createTextNode(" "), el("span", "tag", "on now"));
+    row.append(name, el("td", "num", set.run > 1 ? `${set.from_lap} (run ${set.run})` : String(set.from_lap)), el("td", "num", String(set.laps)));
+    const average = el("td", "num", lap(set.average_ms));
+    if (set.average_ms != null) average.title = `${plural(set.counted_laps, "lap")} counted for pace`;
+    row.append(average, el("td", "num", lap(set.fastest_ms)));
+    const t = set.average_temps;
+    row.append(el("td", "num", t ? `${t[0].toFixed(0)} ${t[1].toFixed(0)} · ${t[2].toFixed(0)} ${t[3].toFixed(0)}` : "–"));
+    const actions = el("td", "actions");
+    if (!app.sample) actions.append(actionButton("Remove", () => send({ cmd: "tyres_remove", tyre_set_id: set.id }), "small"));
+    row.append(actions);
+    return row;
+  });
+  if (!rows.length) {
+    const empty = el("tr");
+    const cell = el("td", "", "No tyres entered yet. Set them in the tyre panel above, and again at each tyre change.");
+    cell.colSpan = 7;
+    cell.style.color = "var(--dim)";
+    cell.style.whiteSpace = "normal";
+    empty.append(cell);
+    rows.push(empty);
+  }
+  $("set-rows").replaceChildren(...rows);
 }
 function tyreSummary(temps) {
   if (!temps) return "–";
@@ -437,6 +531,8 @@ function render() {
   setText("t-fuel", live ? `${live.fuel_level.toFixed(1)} l` : "–");
   $("t-fuel-note").textContent = live ? `of ${live.fuel_capacity.toFixed(0)} l${live.is_live ? "" : ", last known"}` : "";
   showTyres(live?.tyre_temps);
+  renderFitted(state.tyres);
+  renderSets(state.tyres);
 
   renderLaps(laps, pace.fastest_ms);
   renderScenarios(state.scenarios);
@@ -461,7 +557,9 @@ function renderLaps(laps, fastestMs) {
     const used = previousFuel != null && item.fuel_level != null ? previousFuel - item.fuel_level : null;
     row.append(el("td", "num", used != null && used >= 0 ? `${used.toFixed(2)} l` : "–"));
     previousFuel = item.fuel_level;
-    const tyres = el("td", "num", tyreSummary(item.tyre_temps));
+    const tyres = el("td", "num");
+    if (item.compound) tyres.append(el("span", "tag compound", item.compound));
+    tyres.append(document.createTextNode(tyreSummary(item.tyre_temps)));
     if (item.tyre_temps) tyres.title = `Peak ${item.tyre_temps.peak.map((t) => t.toFixed(0)).join(" ")}, lowest ${item.tyre_temps.low.map((t) => t.toFixed(0)).join(" ")}`;
     row.append(tyres);
     const tags = el("td");
@@ -578,6 +676,7 @@ function sessionRequest() {
   const expected = parseLap($("expected").value);
   const request = { cmd: "new", ip: $("ip").value.trim(), minutes, start_now: $("start-now").checked };
   if (expected && !Number.isNaN(expected)) request.expected_lap_ms = expected;
+  if ($("compound").value) request.compound = $("compound").value;
   return request;
 }
 function onHello(hello) {
@@ -599,7 +698,7 @@ async function startTracker(autoResume = false) {
   if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) { $("setup-note").textContent = "Enter the PS5's IP address, four numbers separated by dots."; return; }
   if (!(request.minutes > 0 && request.minutes <= 1440)) { $("setup-note").textContent = "Race length must be between 1 minute and 24 hours."; return; }
   if (Number.isNaN(parseLap($("expected").value))) { $("setup-note").textContent = "Write the expected lap time like 1:15.0, or leave it empty."; return; }
-  for (const id of ["ip", "hours", "minutes", "expected", "folder"]) store.set(id, $(id).value);
+  for (const id of ["ip", "hours", "minutes", "expected", "folder", "compound"]) store.set(id, $(id).value);
   $("setup-note").textContent = "";
   app.autoResume = autoResume;
   try {
@@ -693,9 +792,22 @@ function sampleLaps() {
     const warm = number < 44 ? Math.min(number, 6) : Math.min(number - 43, 6);
     const average = [58 + warm * 1.1, 60 + warm * 1.6, 57 + warm * 0.7, 58 + warm * 0.9];
     const tyre_temps = { average, low: average.map((t) => t - 4), peak: average.map((t, i) => t + (i < 2 ? 14 : 3)), samples: 4470, complete: true };
-    laps.push({ id: number, run: 1, number, duration_ms, kind, excluded: false, corrected: false, source: "telemetry", fuel_level, tyre_temps, counts_for_pace: kind === "normal" });
+    laps.push({ id: number, run: 1, number, duration_ms, kind, excluded: false, corrected: false, source: "telemetry", fuel_level, tyre_temps, compound: number < 44 ? "RM" : "RH", counts_for_pace: kind === "normal" });
   }
   return laps;
+}
+function sampleTyres(laps) {
+  const sets = [{ id: 1, run: 1, from_lap: 1, compound: "RM", name: "Racing Medium" }, { id: 2, run: 1, from_lap: 44, compound: "RH", name: "Racing Hard" }];
+  for (const set of sets) {
+    const mine = laps.filter((l) => l.compound === set.compound), counted = mine.filter((l) => l.counts_for_pace);
+    set.laps = mine.length;
+    set.counted_laps = counted.length;
+    set.average_ms = counted.length ? Math.round(counted.reduce((sum, l) => sum + l.duration_ms, 0) / counted.length) : null;
+    set.fastest_ms = counted.length ? Math.min(...counted.map((l) => l.duration_ms)) : null;
+    set.average_temps = [0, 1, 2, 3].map((i) => mine.reduce((sum, l) => sum + l.tyre_temps.average[i], 0) / mine.length);
+    set.temp_laps = mine.length;
+  }
+  return { run: 1, lap_in_progress: 48, current_set_id: 2, sets };
 }
 const SAMPLE = {
   type: "state",
@@ -720,7 +832,12 @@ const SAMPLE = {
 
 // start
 
-for (const id of ["ip", "hours", "minutes", "expected", "folder"]) $(id).value = store.get(id, $(id).value);
+fillCompounds($("compound"), "Not set");
+fillCompounds($("ty-compound"), "Choose");
+$("ty-change").onclick = () => openTyreForm(true);
+$("ty-cancel").onclick = () => openTyreForm(false);
+$("ty-form").onsubmit = saveTyres;
+for (const id of ["ip", "hours", "minutes", "expected", "folder", "compound"]) $(id).value = store.get(id, $(id).value);
 $("start-button").onclick = () => startTracker(false);
 $("phone-button").onclick = () => {
   const hidden = $("phone-panel").classList.toggle("hidden");
@@ -737,6 +854,7 @@ for (const id of ["c-pace", "c-laps", "c-stops", "c-loss"]) $(id).oninput = () =
 
 function showSample(text, actions = []) {
   app.sample = true;
+  SAMPLE.tyres = sampleTyres(SAMPLE.laps);
   app.state = SAMPLE;
   banner(text, false, actions);
   render();

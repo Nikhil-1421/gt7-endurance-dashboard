@@ -64,9 +64,15 @@ def test_serve_runs_a_session_from_commands_and_reports_state(tmp_path):
         serve.send(cmd="calc", id=1, pace_ms=1000)
         assert "no session is attached" in serve.read(lambda m: m["type"] == "error")["message"]
 
-        serve.send(cmd="new", ip="127.0.0.1", minutes=1, planned_pit_losses_ms=[2000])
+        serve.send(cmd="new", ip="127.0.0.1", minutes=1, compound="soft")
+        assert "compound must be one of" in serve.read(lambda m: m["type"] == "error")["message"]
+        serve.send(cmd="new", ip="127.0.0.1", minutes=1, planned_pit_losses_ms=[2000],
+                   compound="RM")
         armed = serve.read(lambda m: m["type"] == "state")
         assert armed["session"]["status"] == "not_started"
+        assert [(s["compound"], s["name"], s["from_lap"], s["laps"])
+                for s in armed["tyres"]["sets"]] == [("RM", "Racing Medium", 1, 0)]
+        assert armed["tyres"]["current_set_id"] == armed["tyres"]["sets"][0]["id"]
         assert armed["session"]["remaining_ms"] is None
 
         state = serve.read(lambda m: m["type"] == "state" and len(m["laps"]) >= 3)
@@ -117,6 +123,30 @@ def test_serve_runs_a_session_from_commands_and_reports_state(tmp_path):
         after_pit = serve.read(lambda m: m["type"] == "state" and m["pit_stops"])
         assert after_pit["planned_pit_losses_remaining_ms"] == []
 
+        # the compound is what the driver says it is, from the lap they say
+        assert {lap["compound"] for lap in state["laps"]} == {"RM"}
+        serve.send(cmd="tyres", compound="RH", from_lap=3)
+        changed = serve.read(lambda m: m["type"] == "state" and len(m["tyres"]["sets"]) == 2)
+        assert [lap["compound"] for lap in changed["laps"][:3]] == ["RM", "RM", "RH"]
+        medium, hard = changed["tyres"]["sets"]
+        assert (medium["laps"], hard["from_lap"], hard["name"]) == (2, 3, "Racing Hard")
+        assert hard["laps"] == len(changed["laps"]) - 2 and hard["fastest_ms"] is not None
+        assert hard["average_temps"][1:] == [61.0, 58.5, 59.0]
+        assert changed["tyres"]["current_set_id"] == hard["id"]
+        assert changed["tyres"]["lap_in_progress"] >= len(changed["laps"])
+
+        serve.send(cmd="tyres", compound="RS")
+        fitted_now = serve.read(lambda m: m["type"] == "state" and len(m["tyres"]["sets"]) == 3)
+        soft = fitted_now["tyres"]["sets"][2]
+        assert soft["compound"] == "RS" and soft["from_lap"] > 3
+        serve.send(cmd="tyres_remove", tyre_set_id=soft["id"])
+        removed = serve.read(lambda m: m["type"] == "state" and len(m["tyres"]["sets"]) == 2)
+        assert removed["tyres"]["current_set_id"] == hard["id"]
+        serve.send(cmd="tyres", compound="RS", from_lap=10_000)
+        assert "tyres can be fitted from lap" in serve.read(lambda m: m["type"] == "error")["message"]
+        serve.send(cmd="tyres_remove", tyre_set_id=999_999)
+        assert "not in this session" in serve.read(lambda m: m["type"] == "error")["message"]
+
         serve.send(cmd="mark", lap_id=999_999, kind="pit")
         assert "not in this session" in serve.read(lambda m: m["type"] == "error")["message"]
         serve.send(cmd="launch")
@@ -136,6 +166,7 @@ def test_serve_runs_a_session_from_commands_and_reports_state(tmp_path):
         assert resumed["session"]["status"] == "running"
         assert len(resumed["laps"]) >= 3
         assert resumed["laps"][1]["kind"] == "pit"
+        assert [s["compound"] for s in resumed["tyres"]["sets"]] == ["RM", "RH"]
 
         again.send(cmd="end")
         ended = again.read(lambda m: m["type"] == "state" and m["session"]["status"] == "ended")

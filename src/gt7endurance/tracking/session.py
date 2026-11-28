@@ -27,6 +27,7 @@ from gt7endurance.tracking import clockrate
 from gt7endurance.tracking.clock import NOT_STARTED, RUNNING, SessionClock, wall_clock_ms
 from gt7endurance.tracking.laps import KIND_START, LapEvent, LapTracker, TrackerState
 from gt7endurance.tracking.track import TrackDetector
+from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.tyres import TyreAccumulator
 
 GAP_EVENT_PACKETS = 60
@@ -53,6 +54,23 @@ class Outlook:
     most: Prediction | None
     finished: bool
     clock_mode: str | None
+
+
+def lap_in_progress(store: Store, session_id: int) -> tuple[int, int]:
+    """the run and the number of the lap being driven, by the last lap counter seen."""
+    session = store.session(session_id)
+    if session.clock.started_wall_ms is None:
+        return session.tracker.run, 1
+    return session.tracker.run, max(session.tracker.lap_count or 1, 1)
+
+
+def set_tyres(store: Store, session_id: int, compound: str, from_lap: int | None = None,
+              elapsed_ms: int | None = None) -> int:
+    """record the compound the driver says is fitted, from the lap in progress unless told."""
+    run, current = lap_in_progress(store, session_id)
+    from_lap = current if from_lap is None else from_lap
+    tyre_rules.check_change(compound, from_lap, current)
+    return store.set_tyres(session_id, run, from_lap, compound, elapsed_ms)
 
 
 class SessionTracker:
@@ -121,6 +139,17 @@ class SessionTracker:
         self.clock.adjust(delta_ms)
         self.store.save_clock(self.session_id, self.clock.state, "clock_adjusted",
                               self.clock.real_elapsed_ms(), {"delta_ms": delta_ms})
+
+    # tyres
+
+    def set_tyres(self, compound: str, from_lap: int | None = None) -> int:
+        return set_tyres(self.store, self.session_id, compound, from_lap,
+                         self.clock.real_elapsed_ms())
+
+    def remove_tyres(self, tyre_set_id: int) -> None:
+        if tyre_set_id not in {s.id for s in self.store.tyre_sets(self.session_id)}:
+            raise ValueError(f"tyre set {tyre_set_id} is not in this session")
+        self.store.remove_tyre_set(tyre_set_id, self.clock.real_elapsed_ms())
 
     def end(self) -> None:
         self.clock.end()

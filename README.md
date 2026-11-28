@@ -59,6 +59,18 @@ race starts. From there it runs by itself:
 If you launch it after the race has started, add `now` to start the clock at once:
 `python -m gt7endurance.tools.track 192.168.1.42 480 now`.
 
+The game does not report which tyre compound is fitted, so that is entered by hand.
+From a second terminal, while the session runs:
+
+```bash
+python -m gt7endurance.tools.track tyres RM      # racing mediums, from the lap being driven
+python -m gt7endurance.tools.track tyres RS 31   # racing softs, from lap 31
+```
+
+The codes are CH CM CS, SH SM SS, RH RM RS, IM, W, DIRT and SNOW. A compound applies
+from its lap until the next one is entered. It does not carry over if the game session
+is restarted, because the tracker cannot know what a restarted session starts on.
+
 Every packet received is also saved to `data/captures/`, about 66 MB an hour. Those
 files are what lets a race be examined afterwards, so there is no need to run `record`
 separately.
@@ -82,6 +94,12 @@ installed as a Mac app from the Claude desktop app. Installed, it starts the tra
 itself (`python -m gt7endurance.tools.serve` from this folder's `.venv`) and shows what
 it reports: laps to go, time remaining, live tyre temperatures, pace, the lap list
 with each lap's average tyre temperatures, and a pace calculator.
+
+Tyre compound is the one thing entered by hand, because the game does not report it.
+Choose the starting tyres on the start screen, and press **Change** in the tyre panel
+at each tyre change; it applies from the lap being driven unless you give another lap.
+Each lap then shows the compound it was run on, and the tyre sets table shows, for each
+set, the laps done on it, its average and fastest lap and its average temperatures.
 Its source is `app/index.html`.
 
 It needs this project folder with its `.venv` set up as above, and it only works as the
@@ -119,13 +137,13 @@ src/gt7endurance/tracking/
     laps.py         lap detection
     session.py      clock + laps + storage for one session
     track.py        track recognition from position
-    tyres.py        tyre temperatures over a lap
+    tyres.py        tyre temperatures over a lap; entered compounds and tyre sets
 src/gt7endurance/calc/
     pace.py         averages, fastest, which laps count
     prediction.py   remaining laps, required pace
     scenarios.py    comparisons and what-ifs
 src/gt7endurance/storage/
-    store.py        SQLite: sessions, laps, pit stops, audit log
+    store.py        SQLite: sessions, laps, pit stops, tyre sets, audit log
 src/gt7endurance/catalog.py   car and track tables
 src/gt7endurance/data/        bundled car, track and track-bounds data
 src/gt7endurance/tools/
@@ -137,7 +155,7 @@ src/gt7endurance/web/
     share.py        read-only web server for the phone view
     phone.html      the phone page
 app/index.html      the dashboard artifact's page
-tests/              345 tests, fixtures (including a PS5 capture), and a fake console
+tests/              356 tests, fixtures (including a PS5 capture), and a fake console
 docs/
     assessment.md           architecture, feature mapping, gaps, plan
     calculations.md         pace and remaining-lap method, worked examples

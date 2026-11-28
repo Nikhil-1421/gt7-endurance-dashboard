@@ -1,4 +1,4 @@
-"""sqlite storage for sessions, laps, pit stops and the audit log.
+"""sqlite storage for sessions, laps, pit stops, tyre sets and the audit log.
 
 every change is one transaction. lap records are never deleted: a correction
 keeps the original value, and every correction, exclusion and recovery is
@@ -13,7 +13,7 @@ from pathlib import Path
 from gt7endurance.tracking.clock import ClockState, wall_clock_ms
 from gt7endurance.tracking.laps import LapEvent, TrackerState
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 MAX_DURATION_MS = 24 * 60 * 60 * 1000
 
 _SCHEMA = """
@@ -67,6 +67,16 @@ create table pit_stops (
     corrected integer not null default 0,
     recorded_wall_ms integer not null
 );
+create table tyre_sets (
+    id integer primary key,
+    session_id integer not null references sessions(id),
+    run integer not null,
+    from_lap integer not null,
+    compound text not null,
+    set_elapsed_ms integer,
+    recorded_wall_ms integer not null,
+    unique (session_id, run, from_lap)
+);
 create table events (
     id integer primary key,
     session_id integer not null references sessions(id),
@@ -90,6 +100,18 @@ _MIGRATIONS = {
     """,
     3: """
         alter table laps add column tyre_temps text;
+    """,
+    4: """
+        create table tyre_sets (
+            id integer primary key,
+            session_id integer not null references sessions(id),
+            run integer not null,
+            from_lap integer not null,
+            compound text not null,
+            set_elapsed_ms integer,
+            recorded_wall_ms integer not null,
+            unique (session_id, run, from_lap)
+        );
     """,
 }
 
@@ -158,6 +180,16 @@ class StoredPitStop:
     lap_number: int | None
     source: str
     corrected: bool
+    recorded_wall_ms: int
+
+
+@dataclass(frozen=True)
+class StoredTyreSet:
+    id: int
+    run: int
+    from_lap: int
+    compound: str
+    set_elapsed_ms: int | None
     recorded_wall_ms: int
 
 
@@ -408,6 +440,56 @@ class Store:
                 source=r["source"], corrected=bool(r["corrected"]),
                 recorded_wall_ms=r["recorded_wall_ms"],
             )
+            for r in rows
+        ]
+
+    # tyre sets
+
+    def set_tyres(self, session_id, run, from_lap, compound, elapsed_ms=None) -> int:
+        """record that a compound was fitted from a lap, replacing an entry for the same lap."""
+        if from_lap < 1:
+            raise ValueError("tyres are fitted from lap 1 or later")
+        if not compound:
+            raise ValueError("compound is required")
+        row = self._db.execute(
+            "select * from tyre_sets where session_id = ? and run = ? and from_lap = ?",
+            (session_id, run, from_lap),
+        ).fetchone()
+        with self._db:
+            if row is None:
+                tyre_set_id = self._db.execute(
+                    "insert into tyre_sets (session_id, run, from_lap, compound, set_elapsed_ms,"
+                    " recorded_wall_ms) values (?, ?, ?, ?, ?, ?)",
+                    (session_id, run, from_lap, compound, elapsed_ms, self._wall_ms()),
+                ).lastrowid
+            else:
+                tyre_set_id = row["id"]
+                self._db.execute("update tyre_sets set compound = ? where id = ?",
+                                 (compound, tyre_set_id))
+            self._event(session_id, elapsed_ms, "tyres_set", {
+                "tyre_set_id": tyre_set_id, "run": run, "from_lap": from_lap,
+                "compound": compound, "replaced": None if row is None else row["compound"],
+            })
+        return tyre_set_id
+
+    def remove_tyre_set(self, tyre_set_id: int, elapsed_ms=None) -> None:
+        row = self._db.execute("select * from tyre_sets where id = ?", (tyre_set_id,)).fetchone()
+        if row is None:
+            raise KeyError(f"no tyre set {tyre_set_id}")
+        with self._db:
+            self._db.execute("delete from tyre_sets where id = ?", (tyre_set_id,))
+            self._event(row["session_id"], elapsed_ms, "tyre_set_removed", {
+                "tyre_set_id": tyre_set_id, "run": row["run"], "from_lap": row["from_lap"],
+                "compound": row["compound"],
+            })
+
+    def tyre_sets(self, session_id: int) -> list[StoredTyreSet]:
+        rows = self._db.execute(
+            "select * from tyre_sets where session_id = ? order by run, from_lap", (session_id,)
+        ).fetchall()
+        return [
+            StoredTyreSet(r["id"], r["run"], r["from_lap"], r["compound"], r["set_elapsed_ms"],
+                          r["recorded_wall_ms"])
             for r in rows
         ]
 

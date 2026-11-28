@@ -1,6 +1,34 @@
+from dataclasses import dataclass
+from fractions import Fraction
+
 import pytest
 
-from gt7endurance.tracking.tyres import POSITIONS, TyreAccumulator
+from gt7endurance.tracking.tyres import (
+    COMPOUNDS, POSITIONS, TyreAccumulator, check_change, fitted, summarise_sets,
+)
+
+
+@dataclass(frozen=True)
+class Fitted:
+    id: int
+    run: int
+    from_lap: int
+    compound: str
+
+
+@dataclass(frozen=True)
+class Lap:
+    run: int
+    lap_number: int
+    duration_ms: int | None
+    kind: str = "normal"
+    excluded: bool = False
+    tyre_temps: dict | None = None
+
+
+def temps(value, samples, complete=True):
+    return {"average": [value, value + 2, value - 1, value - 1], "samples": samples,
+            "complete": complete}
 
 
 def test_nothing_gathered_gives_nothing():
@@ -45,3 +73,58 @@ def test_stored_form_is_rounded():
     assert stored["average"] == [pytest.approx(60.06), 61.0, 62.0, 63.0]
     assert stored == {"average": [60.06, 61.0, 62.0, 63.0], "low": [60.0, 61.0, 62.0, 63.0],
                       "peak": [60.12, 61.0, 62.0, 63.0], "samples": 2, "complete": True}
+
+
+def test_a_lap_is_on_the_latest_set_fitted_at_or_before_it():
+    sets = [Fitted(1, 1, 1, "RM"), Fitted(2, 1, 30, "RS")]
+    assert [fitted(sets, 1, lap).compound for lap in (1, 29, 30, 31)] == ["RM", "RM", "RS", "RS"]
+
+
+def test_a_lap_before_any_set_has_no_compound():
+    assert fitted([], 1, 5) is None
+    assert fitted([Fitted(1, 1, 10, "RM")], 1, 9) is None
+
+
+def test_a_set_does_not_carry_into_a_restarted_game_session():
+    sets = [Fitted(1, 1, 1, "RM")]
+    assert fitted(sets, 2, 1) is None
+    assert fitted(sets + [Fitted(2, 2, 1, "RH")], 2, 4).compound == "RH"
+
+
+def test_only_known_compounds_and_laps_that_exist_are_accepted():
+    check_change("RM", 1, 1)
+    check_change("W", 13, 12)
+    for compound, from_lap in (("XX", 1), ("rm", 1), ("RM", 0), ("RM", 14)):
+        with pytest.raises(ValueError):
+            check_change(compound, from_lap, 12)
+    assert COMPOUNDS["RM"] == "Racing Medium" and len(COMPOUNDS) == 13
+
+
+def test_each_set_is_summarised_from_its_own_laps():
+    sets = [Fitted(2, 1, 4, "RS"), Fitted(1, 1, 1, "RM")]
+    laps = [
+        Lap(1, 1, 90_000, kind="start", tyre_temps=temps(60.0, 100)),
+        Lap(1, 2, 84_000, tyre_temps=temps(70.0, 300)),
+        Lap(1, 3, 95_001, kind="pit", tyre_temps=temps(64.0, 100, complete=False)),
+        Lap(1, 4, 83_000, tyre_temps=temps(80.0, 50)),
+        Lap(1, 5, None),
+        Lap(1, 6, 82_001, excluded=True),
+        Lap(1, 7, 82_500),
+    ]
+    medium, soft = summarise_sets(sets, laps)
+
+    assert (medium.tyre_set.compound, medium.laps, medium.counted_laps) == ("RM", 3, 1)
+    assert (medium.average_ms, medium.fastest_ms) == (Fraction(84_000), 84_000)
+    # 100 packets at 60 and 300 at 70; the lap seen in part is left out
+    assert medium.average_temps == pytest.approx((67.5, 69.5, 66.5, 66.5))
+    assert medium.temp_laps == 2
+
+    assert (soft.tyre_set.compound, soft.laps, soft.counted_laps) == ("RS", 4, 2)
+    assert (soft.average_ms, soft.fastest_ms) == (Fraction(165_500, 2), 82_500)
+    assert soft.average_temps == pytest.approx((80.0, 82.0, 79.0, 79.0))
+
+
+def test_a_set_with_no_laps_yet_has_no_figures():
+    (summary,) = summarise_sets([Fitted(1, 1, 3, "RH")], [Lap(1, 1, 90_000), Lap(1, 2, 84_000)])
+    assert (summary.laps, summary.counted_laps, summary.average_ms, summary.fastest_ms,
+            summary.average_temps) == (0, 0, None, None, None)

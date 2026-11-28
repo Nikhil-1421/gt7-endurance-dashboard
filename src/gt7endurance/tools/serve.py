@@ -13,12 +13,14 @@ while it runs it also serves a read-only page for a phone on the same network
 
 commands (fields in brackets are optional):
     {"cmd": "new", "ip": ..., "minutes": ..., ["expected_lap_ms"], ["rolling_window"],
-     ["planned_pit_losses_ms"], ["start_now"]}
+     ["planned_pit_losses_ms"], ["start_now"], ["compound"]}
     {"cmd": "resume", "ip": ...}
     {"cmd": "end"}
     {"cmd": "adjust", "delta_ms": ...}
     {"cmd": "mark", "lap_id": ..., ["kind"], ["excluded"], ["reason"]}
     {"cmd": "pit", "duration_ms": ...}
+    {"cmd": "tyres", "compound": ..., ["from_lap"]}
+    {"cmd": "tyres_remove", "tyre_set_id": ...}
     {"cmd": "calc", "id": ..., ["pace_ms"], ["laps"], ["pit_losses_ms"]}
 """
 
@@ -36,7 +38,8 @@ from gt7endurance.storage.store import SessionConfig, Store
 from gt7endurance.telemetry import TelemetryPipeline, TelemetryReceiver, data_age_ns
 from gt7endurance.telemetry.capture import CaptureWriter
 from gt7endurance.tracking.clock import RUNNING
-from gt7endurance.tracking.session import SessionTracker
+from gt7endurance.tracking import tyres as tyre_rules
+from gt7endurance.tracking.session import SessionTracker, lap_in_progress
 from gt7endurance.web.share import ShareServer, lan_address
 
 DATABASE = Path("data") / "sessions.db"
@@ -181,7 +184,11 @@ class Server:
             rolling_window=int(c.get("rolling_window", 5)),
             planned_pit_losses_ms=tuple(c.get("planned_pit_losses_ms", ())),
         )
+        if c.get("compound") and c["compound"] not in tyre_rules.COMPOUNDS:
+            raise ValueError(f"compound must be one of {', '.join(tyre_rules.COMPOUNDS)}")
         session = SessionTracker.create(self.store, config)
+        if c.get("compound"):
+            session.set_tyres(c["compound"], 1)
         if c.get("start_now"):
             session.start()
         await self.attach(session, c["ip"])
@@ -222,6 +229,14 @@ class Server:
         session = self.require_session()
         self.store.add_pit_stop(session.session_id, int(c["duration_ms"]), "manual",
                                 started_elapsed_ms=session.clock.real_elapsed_ms())
+
+    async def cmd_tyres(self, c: dict) -> None:
+        """the compound the driver says is fitted, from the lap in progress unless told."""
+        from_lap = int(c["from_lap"]) if c.get("from_lap") is not None else None
+        self.require_session().set_tyres(str(c["compound"]), from_lap)
+
+    async def cmd_tyres_remove(self, c: dict) -> None:
+        self.require_session().remove_tyres(int(c["tyre_set_id"]))
 
     async def cmd_calc(self, c: dict) -> None:
         """what-if answers from the same engine as the live projection."""
@@ -276,6 +291,14 @@ class Server:
         outlook = session.outlook(packet.packet_id if live else None)
         stats = receiver.pipeline.stats if receiver else None
         stored = self.store.session(session.session_id)
+        laps = self.store.laps(session.session_id)
+        tyre_sets = self.store.tyre_sets(session.session_id)
+        run, current_lap = lap_in_progress(self.store, session.session_id)
+        current_set = tyre_rules.fitted(tyre_sets, run, current_lap)
+
+        def compound(lap) -> str | None:
+            tyre_set = tyre_rules.fitted(tyre_sets, lap.run, lap.lap_number)
+            return None if tyre_set is None else tyre_set.compound
 
         scenarios = []
         if outlook.remaining_ms is not None and not outlook.finished:
@@ -334,10 +357,28 @@ class Server:
                 {"id": l.id, "run": l.run, "number": l.lap_number, "duration_ms": l.duration_ms,
                  "kind": l.kind, "excluded": l.excluded, "corrected": l.corrected,
                  "source": l.source, "fuel_level": l.fuel_level, "tyre_temps": l.tyre_temps,
+                 "compound": compound(l),
                  "counts_for_pace": l.duration_ms is not None and l.kind == pace_calc.NORMAL
                  and not l.excluded}
-                for l in self.store.laps(session.session_id)
+                for l in laps
             ],
+            # entered by the driver, never read from telemetry
+            "tyres": {
+                "run": run,
+                "lap_in_progress": current_lap,
+                "current_set_id": None if current_set is None else current_set.id,
+                "sets": [
+                    {"id": s.tyre_set.id, "run": s.tyre_set.run, "from_lap": s.tyre_set.from_lap,
+                     "compound": s.tyre_set.compound,
+                     "name": tyre_rules.COMPOUNDS.get(s.tyre_set.compound, s.tyre_set.compound),
+                     "laps": s.laps, "counted_laps": s.counted_laps,
+                     "average_ms": ms(s.average_ms), "fastest_ms": s.fastest_ms,
+                     "average_temps": None if s.average_temps is None
+                     else [round(t, 1) for t in s.average_temps],
+                     "temp_laps": s.temp_laps}
+                    for s in tyre_rules.summarise_sets(tyre_sets, laps)
+                ],
+            },
             "pit_stops": [{"id": p.id, "duration_ms": p.duration_ms, "source": p.source}
                           for p in self.store.pit_stops(session.session_id)],
             "planned_pit_losses_remaining_ms": list(self.pits()),

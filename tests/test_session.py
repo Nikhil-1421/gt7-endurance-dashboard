@@ -171,6 +171,54 @@ def test_paused_packets_stay_out_of_a_laps_tyre_temperatures(tmp_path):
     assert (tyres["samples"], tyres["average"][0], tyres["low"][0]) == (2, 70.0, 60.0)
 
 
+def test_tyres_are_fitted_from_lap_1_before_the_start(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time)
+    feed(session, time, [(7, None), (7, None)])
+    session.set_tyres("RM")
+    with pytest.raises(ValueError):
+        session.set_tyres("RS", 3)
+    assert [(s.run, s.from_lap, s.compound, s.set_elapsed_ms)
+            for s in store.tyre_sets(session.session_id)] == [(1, 1, "RM", None)]
+
+
+def test_a_tyre_change_applies_from_the_lap_in_progress_unless_told(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time)
+    session.set_tyres("RM")
+    feed(session, time, [(0, None), (1, None), (2, 84_000), (3, 83_000)])
+
+    changed = session.set_tyres("RS")
+    session.set_tyres("RH", 4)
+    with pytest.raises(ValueError):
+        session.set_tyres("RH", 5)
+    with pytest.raises(ValueError):
+        session.set_tyres("soft")
+
+    sets = store.tyre_sets(session.session_id)
+    assert [(s.from_lap, s.compound) for s in sets] == [(1, "RM"), (3, "RS"), (4, "RH")]
+    assert sets[1].set_elapsed_ms == 180_000
+
+    session.remove_tyres(changed)
+    with pytest.raises(ValueError):
+        session.remove_tyres(changed)
+    assert [s.compound for s in store.tyre_sets(session.session_id)] == ["RM", "RH"]
+
+
+def test_tyre_sets_are_still_there_after_a_restart(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time)
+    session.set_tyres("IM")
+    feed(session, time, [(0, None), (1, None), (2, 84_000)])
+    store.close()
+
+    reopened = Store(tmp_path / "sessions.db", wall_ms=time.wall_ms)
+    resumed = SessionTracker.resume(reopened, session.session_id, time.mono_ns, time.wall_ms)
+    resumed.set_tyres("W")
+    assert [(s.from_lap, s.compound) for s in reopened.tyre_sets(session.session_id)] == [
+        (1, "IM"), (2, "W")]
+
+
 def test_outlook_at_the_end_of_the_capture(tmp_path, capture):
     time = FakeTime(mono_ns=capture[0][0])
     store, session = new_session(tmp_path, time)

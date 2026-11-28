@@ -3,6 +3,7 @@
     python -m gt7endurance.tools.track <ps5-ip> <minutes>    new session
     python -m gt7endurance.tools.track <ps5-ip>              resume the running session
     python -m gt7endurance.tools.track end                   end the running session
+    python -m gt7endurance.tools.track tyres <compound> [lap]   say which tyres are on
 
 a new session needs only its length. the car and the track are recognised
 from telemetry, and the clock starts by itself when the game's lap counter
@@ -14,6 +15,11 @@ at once instead (joining a race in progress), add the word now:
 ctrl-c leaves the session running; the same command with only the ip picks
 it up again. sessions are stored in data/sessions.db. the ip can also come
 from the GT7_IP environment variable.
+
+the game does not report the tyre compound, so tyres is how the tracker is
+told: from a second terminal, while the session runs, with one of CH CM CS SH
+SM SS RH RM RS IM W DIRT SNOW. it applies from the lap being driven unless a
+lap number is given.
 
 every packet received is also saved, still encrypted, to a .gt7cap file under
 data/captures, about 66 mb an hour. those files are what the tracker's
@@ -31,8 +37,9 @@ from gt7endurance.storage.store import SessionConfig, Store
 from gt7endurance.telemetry import LinkStatus, TelemetryPipeline, TelemetryReceiver
 from gt7endurance.telemetry.capture import CaptureWriter
 from gt7endurance.tools.watch import format_lap
+from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.clock import NOT_STARTED
-from gt7endurance.tracking.session import Outlook, SessionTracker
+from gt7endurance.tracking.session import Outlook, SessionTracker, lap_in_progress, set_tyres
 
 DATABASE = Path("data") / "sessions.db"
 CAPTURES = Path("data") / "captures"
@@ -47,13 +54,18 @@ def format_clock(ms: int | None) -> str:
 
 def tyre_text(session: SessionTracker, lap_number: int) -> str:
     stored = [l for l in session.store.laps(session.session_id) if l.lap_number == lap_number]
-    temps = stored[-1].tyre_temps if stored else None
-    if temps is None:
+    if not stored:
         return ""
+    tyre_set = tyre_rules.fitted(session.store.tyre_sets(session.session_id), stored[-1].run,
+                                 lap_number)
+    compound = "" if tyre_set is None else f"  on {tyre_set.compound}"
+    temps = stored[-1].tyre_temps
+    if temps is None:
+        return compound
     average = "/".join(f"{t:.0f}" for t in temps["average"])
     peak = "/".join(f"{t:.0f}" for t in temps["peak"])
     partial = "" if temps["complete"] else ", part of the lap"
-    return f"  tyres fl/fr/rl/rr avg {average} peak {peak}{partial}"
+    return f"{compound}  tyres fl/fr/rl/rr avg {average} peak {peak}{partial}"
 
 
 def projection_text(outlook: Outlook) -> str:
@@ -143,6 +155,18 @@ def main() -> None:
         session.end()
         print(f"session {running.id} ended at {format_clock(session.clock.elapsed_ms())}, "
               f"{len(store.laps(running.id))} laps recorded")
+        return
+
+    if args[:1] == ["tyres"] and len(args) in (2, 3):
+        if running is None:
+            raise SystemExit("no session is running")
+        compound = args[1].upper()
+        from_lap = int(args[2]) if len(args) == 3 else lap_in_progress(store, running.id)[1]
+        try:
+            set_tyres(store, running.id, compound, from_lap)
+        except ValueError as error:
+            raise SystemExit(str(error))
+        print(f"session {running.id}: {tyre_rules.COMPOUNDS[compound]} from lap {from_lap}")
         return
 
     ip = args[0] if args else os.environ.get("GT7_IP")
