@@ -3,10 +3,11 @@
 Tracks a Gran Turismo 7 endurance race from the game's live telemetry: laps, pace, pit
 stops, and how many more laps fit in the time remaining.
 
-**Status: milestone 3 of 5, except pit detection.** Telemetry reception and decoding,
+**Status: milestone 4 of 5, except pit detection.** Telemetry reception and decoding,
 the session clock, lap recording, storage, car and track recognition, and the pace and
-remaining-lap calculations work and are tested, including against a PS5 capture.
-Automatic pit detection and the dashboard are not built yet. Pit stops and race starts
+remaining-lap calculations work and are tested, including against a PS5 capture. The
+dashboard app is built but has not yet been run on a Mac against the PS5. Automatic pit
+detection is not built yet. Pit stops and race starts
 have not been captured from the game; see
 [docs/telemetry-protocol.md](docs/telemetry-protocol.md).
 
@@ -72,6 +73,21 @@ PYTHONPATH=src:tests python tests/fake_console.py 5 &   # a "lap" every 5 second
 python -m gt7endurance.tools.watch 127.0.0.1
 ```
 
+## Dashboard app
+
+The dashboard is a Claude artifact, [GT7 Endurance Tracker](https://claude.ai/artifact/MG47KrMyz2Uq4HzMTcsu43),
+installed as a Mac app from the Claude desktop app. Installed, it starts the tracker
+itself (`python -m gt7endurance.tools.serve` from this folder's `.venv`) and shows what
+it reports: laps to go, time remaining, pace, the lap list and a pace calculator.
+Its source is `app/index.html`.
+
+It needs this project folder with its `.venv` set up as above, and it only works as the
+installed app: a web page cannot reach the tracker. Closing the app stops the tracker
+process but not the session, which carries on when the app is opened again.
+
+`tools/serve.py` is the same tracker as `tools/track.py`, driven by JSON commands on
+stdin and reporting JSON on stdout. The commands are listed at the top of that file.
+
 ## Layout
 
 ```
@@ -102,7 +118,9 @@ src/gt7endurance/tools/
     watch.py        live status in the terminal
     record.py       capture to a file
     track.py        track a session in the terminal
-tests/              330 tests, fixtures (including a PS5 capture), and a fake console
+    serve.py        the tracker driven by the dashboard app
+app/index.html      the dashboard artifact's page
+tests/              331 tests, fixtures (including a PS5 capture), and a fake console
 docs/
     assessment.md           architecture, feature mapping, gaps, plan
     calculations.md         pace and remaining-lap method, worked examples
@@ -114,6 +132,6 @@ docs/
 1. Record a capture with a pit stop and a race start, to close the remaining open
    questions in [docs/telemetry-protocol.md](docs/telemetry-protocol.md).
 2. Pit detection, once there is a capture to build it from.
-3. Milestone 4: the dashboard and pace calculator.
+3. Try the dashboard app in a race and fix what that shows.
 
 The full plan is in [docs/assessment.md](docs/assessment.md).

@@ -1,0 +1,139 @@
+"""the serve process end to end, driven the way the dashboard app drives it."""
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).parent.parent
+ENV = {**os.environ, "PYTHONPATH": f"{ROOT / 'src'}{os.pathsep}{ROOT / 'tests'}"}
+
+
+def port_free(port):
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.bind(("0.0.0.0", port))
+        except OSError:
+            return False
+    return True
+
+
+class Serve:
+    def __init__(self, cwd):
+        self.process = subprocess.Popen(
+            [sys.executable, "-m", "gt7endurance.tools.serve"], cwd=cwd, env=ENV, text=True,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def send(self, **command):
+        self.process.stdin.write(json.dumps(command) + "\n")
+        self.process.stdin.flush()
+
+    def read(self, wanted, timeout=20.0):
+        """next message for which wanted(message) is true."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            line = self.process.stdout.readline()
+            if not line:
+                raise AssertionError(f"serve exited: {self.process.stderr.read()}")
+            message = json.loads(line)
+            if wanted(message):
+                return message
+        raise AssertionError("no matching message in time")
+
+    def close(self):
+        self.process.stdin.close()
+        return self.process.wait(timeout=10)
+
+
+@pytest.mark.skipif(not (port_free(33739) and port_free(33740)),
+                    reason="the telemetry ports are in use on this machine")
+def test_serve_runs_a_session_from_commands_and_reports_state(tmp_path):
+    console = subprocess.Popen([sys.executable, str(ROOT / "tests" / "fake_console.py"), "1"],
+                               env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    serve = Serve(tmp_path)
+    try:
+        hello = serve.read(lambda m: m["type"] == "hello")
+        assert hello["running_session"] is None
+
+        serve.send(cmd="calc", id=1, pace_ms=1000)
+        assert "no session is attached" in serve.read(lambda m: m["type"] == "error")["message"]
+
+        serve.send(cmd="new", ip="127.0.0.1", minutes=1, planned_pit_losses_ms=[2000])
+        armed = serve.read(lambda m: m["type"] == "state")
+        assert armed["session"]["status"] == "not_started"
+        assert armed["session"]["remaining_ms"] is None
+
+        state = serve.read(lambda m: m["type"] == "state" and len(m["laps"]) >= 3)
+        assert state["session"]["status"] == "running"
+        assert state["session"]["car"] == "AMG GT3 '20"
+        assert state["link"]["status"] == "connected" and state["link"]["missed"] == 0
+        assert [lap["number"] for lap in state["laps"][:3]] == [1, 2, 3]
+        assert [lap["kind"] for lap in state["laps"][:3]] == ["start", "normal", "normal"]
+        assert state["laps"][0]["counts_for_pace"] is False
+        assert 900 < state["pace"]["rolling_ms"] < 1100
+        projection = state["projection"]["at_pace"]
+        assert projection["pit_loss_ms"] == 2000
+        assert projection["laps_to_go"] == projection["laps_before_time_runs_out"] + 1
+        assert projection["total_at_flag"] == len(state["laps"]) + projection["laps_to_go"]
+        assert {s["label"] for s in state["scenarios"]} == {
+            "Rolling average", "Overall average", "Last lap", "Fastest lap"}
+        assert state["session"]["capture_file"].endswith(".gt7cap")
+
+        serve.send(cmd="calc", id=7, pace_ms=2000, laps=10, pit_losses_ms=[])
+        reply = serve.read(lambda m: m["type"] == "reply")
+        assert reply["id"] == 7 and reply["pit_loss_ms"] == 0
+        assert reply["at_pace"]["pace_ms"] == 2000
+        assert 10 <= reply["at_pace"]["laps_to_go"] <= 30
+        assert (reply["for_laps"]["pace_to_count_at_flag_under_ms"]
+                > reply["for_laps"]["pace_to_complete_before_time_runs_out_ms"])
+
+        lap_id = state["laps"][1]["id"]
+        serve.send(cmd="mark", lap_id=lap_id, kind="pit", reason="test")
+        marked = serve.read(lambda m: m["type"] == "state"
+                            and any(l["id"] == lap_id and l["kind"] == "pit" for l in m["laps"]))
+        assert next(l for l in marked["laps"] if l["id"] == lap_id)["counts_for_pace"] is False
+
+        serve.send(cmd="pit", duration_ms=1900)
+        after_pit = serve.read(lambda m: m["type"] == "state" and m["pit_stops"])
+        assert after_pit["planned_pit_losses_remaining_ms"] == []
+
+        serve.send(cmd="mark", lap_id=999_999, kind="pit")
+        assert "not in this session" in serve.read(lambda m: m["type"] == "error")["message"]
+        serve.send(cmd="launch")
+        assert "unknown command" in serve.read(lambda m: m["type"] == "error")["message"]
+
+        assert serve.close() == 0
+    finally:
+        serve.process.kill()
+
+    # the session was left running: a new process finds it and carries on
+    again = Serve(tmp_path)
+    try:
+        hello = again.read(lambda m: m["type"] == "hello")
+        assert hello["running_session"]["car"] == "AMG GT3 '20"
+        again.send(cmd="resume", ip="127.0.0.1")
+        resumed = again.read(lambda m: m["type"] == "state")
+        assert resumed["session"]["status"] == "running"
+        assert len(resumed["laps"]) >= 3
+        assert resumed["laps"][1]["kind"] == "pit"
+
+        again.send(cmd="end")
+        ended = again.read(lambda m: m["type"] == "state" and m["session"]["status"] == "ended")
+        assert ended["session"]["remaining_ms"] is not None
+        again.read(lambda m: m["type"] == "notice" and m["message"] == "session ended")
+        assert again.close() == 0
+    finally:
+        again.process.kill()
+        console.kill()
+
+    final = Serve(tmp_path)
+    try:
+        assert final.read(lambda m: m["type"] == "hello")["running_session"] is None
+        assert final.close() == 0
+    finally:
+        final.process.kill()

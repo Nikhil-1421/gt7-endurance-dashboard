@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GT7 Endurance Tracker</title>
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600;700&family=Saira:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* one dark world, like a pit-wall timing screen. layout: status bar, then the
+     two numbers that matter (laps to go, time left), then pace tiles, then laps
+     beside the calculator. measured values are plain, estimates carry a tilde,
+     projections are amber. */
+  color-scheme: dark;
+  --ground: #14161a;
+  --panel: #1b1e24;
+  --line: #2b2f38;
+  --ink: #ece9e2;
+  --dim: #8d929c;
+  --projection: #f2a91c;
+  --good: #46c98b;
+  --warn: #f0c648;
+  --bad: #ee5a52;
+  --fastest: #b693ff;
+  --display: "Saira Condensed", "Arial Narrow", "Helvetica Neue", sans-serif;
+  --body: "Saira", "Helvetica Neue", Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--ground); color: var(--ink); font-family: var(--body); font-size: 14px;
+  line-height: 1.4; font-variant-numeric: tabular-nums; display: flex; flex-direction: column;
+}
+button, input { font: inherit; color: inherit; }
+button {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px;
+  cursor: pointer;
+}
+button:hover { border-color: var(--dim); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--projection); outline-offset: 1px; }
+button.primary { background: var(--projection); border-color: var(--projection); color: #16130a; font-weight: 600; }
+button.danger { border-color: var(--bad); color: var(--bad); }
+button.small { padding: 2px 8px; font-size: 12px; }
+input {
+  background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px;
+  width: 100%; min-width: 0;
+}
+label { display: flex; flex-direction: column; gap: 4px; color: var(--dim); font-size: 12px; }
+.hidden { display: none !important; }
+
+header {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 10px 18px;
+  border-bottom: 1px solid var(--line); app-region: drag;
+}
+header button, header .pill { app-region: no-drag; }
+.subject { font-family: var(--display); font-size: 20px; font-weight: 600; letter-spacing: 0.02em; }
+.subject .at { color: var(--dim); font-weight: 500; }
+.spacer { flex: 1; }
+.pill {
+  display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line);
+  border-radius: 999px; padding: 3px 11px; font-size: 12px; white-space: nowrap;
+}
+.pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+.pill.connected .dot { background: var(--good); }
+.pill.stale .dot { background: var(--warn); }
+.pill.disconnected .dot, .pill.stopped .dot { background: var(--bad); }
+.pill.disconnected, .pill.stopped { border-color: var(--bad); }
+
+#banner {
+  padding: 8px 18px; background: #2a2412; border-bottom: 1px solid #4a3d14; color: var(--warn);
+  display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;
+}
+#banner.problem { background: #2c1716; border-color: #5a2522; color: #ffb3ad; }
+
+main { flex: 1; min-height: 0; overflow: auto; padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 14px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.eyebrow { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); }
+
+/* setup */
+#setup { max-width: 640px; display: flex; flex-direction: column; gap: 14px; }
+#setup h1 { font-family: var(--display); font-size: 30px; font-weight: 600; margin: 0; text-wrap: balance; }
+#setup p { margin: 0; color: var(--dim); max-width: 60ch; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.fields .wide { grid-column: 1 / -1; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+/* dashboard */
+.hero { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 14px; }
+.big { font-family: var(--display); font-weight: 700; line-height: 0.95; letter-spacing: -0.01em; }
+#laps-to-go { font-size: clamp(72px, 13vw, 150px); color: var(--projection); }
+#time-left { font-size: clamp(48px, 8vw, 92px); }
+.sub { color: var(--dim); margin-top: 6px; }
+.sub strong { color: var(--ink); font-weight: 600; }
+.projection-text { color: var(--projection); }
+.bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 12px; }
+.bar > div { height: 100%; width: 0; background: var(--ink); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.chip { border: 1px solid var(--line); border-radius: 5px; padding: 1px 7px; font-size: 12px; color: var(--dim); }
+.chip.amber { border-color: #6b5215; color: var(--projection); }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 10px; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+.tile .value { font-family: var(--display); font-size: 30px; font-weight: 600; line-height: 1.1; margin-top: 2px; }
+.tile .note { font-size: 11px; color: var(--dim); }
+.estimate::before { content: "~"; color: var(--dim); margin-right: 1px; }
+.stale-data .tile .value, .stale-data #time-left { opacity: 0.55; }
+
+.lower { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 14px; min-height: 240px; }
+.lower .panel { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.scroll { overflow: auto; min-height: 0; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-weight: 500; color: var(--dim); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; padding: 0 8px 6px 0; position: sticky; top: 0; background: var(--panel); }
+td { padding: 5px 8px 5px 0; border-top: 1px solid var(--line); white-space: nowrap; }
+td.time { font-family: var(--display); font-size: 19px; font-weight: 600; }
+tr.uncounted td.time, tr.uncounted td.num { color: var(--dim); }
+tr.fastest td.time { color: var(--fastest); }
+td.actions { text-align: right; }
+.tag { font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; color: var(--dim); margin-right: 4px; }
+.tag.pit { color: var(--warn); border-color: #6a5a1f; }
+
+.calc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.answer { border-left: 3px solid var(--projection); padding: 2px 0 2px 10px; }
+.answer .line { font-size: 15px; }
+.answer .line strong { color: var(--projection); font-family: var(--display); font-size: 22px; font-weight: 600; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--dim); font-size: 12px; }
+.legend b { color: var(--ink); font-weight: 500; }
+.legend .projection-text b { color: var(--projection); }
+#log { font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: var(--dim); white-space: pre-wrap; max-height: 120px; overflow: auto; }
+
+@media (max-width: 760px) {
+  .hero, .lower { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bar > div { transition: width 0.9s linear; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="subject"><span id="car">GT7 Endurance Tracker</span><span class="at" id="track"></span></div>
+  <span class="spacer"></span>
+  <span class="pill" id="clock-pill" title="Which clock the game is timing this session on"><span id="clock-text">clock not checked yet</span></span>
+  <span class="pill waiting" id="link-pill"><span class="dot"></span><span id="link-text">not connected</span></span>
+  <button id="end-button" class="danger hidden" type="button">End session</button>
+</header>
+<div id="banner" class="hidden"><span id="banner-text"></span><span class="row" id="banner-actions"></span></div>
+
+<main>
+  <section id="setup" class="hidden">
+    <h1>Track a race</h1>
+    <p>Start this before the race does. The clock starts itself when the game's lap counter goes from 0 to 1, and the car and track are read from the game.</p>
+    <div class="panel">
+      <div class="fields">
+        <label>PS5 IP address<input id="ip" inputmode="decimal" placeholder="192.168.1.42" autocomplete="off"></label>
+        <label>Race length, hours<input id="hours" inputmode="numeric" value="8"></label>
+        <label>and minutes<input id="minutes" inputmode="numeric" value="0"></label>
+        <label>Expected lap time, optional<input id="expected" placeholder="1:15.0" autocomplete="off"></label>
+        <label class="wide">Project folder<input id="folder" value="~/gt7-endurance-dashboard" autocomplete="off"></label>
+      </div>
+    </div>
+    <div class="row">
+      <button id="start-button" class="primary" type="button">Start tracking</button>
+      <label class="row" style="flex-direction: row; gap: 6px; align-items: center;"><input id="start-now" type="checkbox" style="width: auto;">The race is already running, start the clock now</label>
+    </div>
+    <p id="setup-note"></p>
+  </section>
+
+  <section id="dash" class="hidden" style="display: flex; flex-direction: column; gap: 14px;">
+    <div class="hero">
+      <div class="panel">
+        <div class="eyebrow" id="headline-label">Laps to go</div>
+        <div class="big" id="laps-to-go">–</div>
+        <div class="sub" id="headline-sub"></div>
+        <div class="chips" id="headline-chips"></div>
+      </div>
+      <div class="panel">
+        <div class="eyebrow">Time remaining</div>
+        <div class="big" id="time-left">–:––:––</div>
+        <div class="bar"><div id="progress"></div></div>
+        <div class="sub" id="time-sub"></div>
+        <div class="chips">
+          <button class="small" type="button" data-adjust="-1000" title="Use when the tracker shows less time left than the game">Clock −1 s</button>
+          <button class="small" type="button" data-adjust="1000" title="Use when the tracker shows more time left than the game">Clock +1 s</button>
+          <span class="chip" id="adjust-chip"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="tiles" id="tiles">
+      <div class="tile"><div class="eyebrow">Laps completed</div><div class="value" id="t-completed">–</div><div class="note">from the lap counter</div></div>
+      <div class="tile"><div class="eyebrow">Current lap</div><div class="value" id="t-current">–</div><div class="note" id="t-current-note">estimate from packets</div></div>
+      <div class="tile"><div class="eyebrow">Last lap</div><div class="value" id="t-last">–</div><div class="note">counted laps only</div></div>
+      <div class="tile"><div class="eyebrow">Rolling average</div><div class="value" id="t-rolling">–</div><div class="note" id="t-rolling-note"></div></div>
+      <div class="tile"><div class="eyebrow">Overall average</div><div class="value" id="t-overall">–</div><div class="note" id="t-overall-note"></div></div>
+      <div class="tile"><div class="eyebrow">Fastest lap</div><div class="value" id="t-fastest" style="color: var(--fastest);">–</div><div class="note">of the laps recorded here</div></div>
+      <div class="tile"><div class="eyebrow">Fuel</div><div class="value" id="t-fuel">–</div><div class="note" id="t-fuel-note"></div></div>
+    </div>
+
+    <div class="lower">
+      <div class="panel">
+        <div class="eyebrow">Laps</div>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Lap</th><th>Time</th><th>Fuel used</th><th></th><th></th></tr></thead>
+            <tbody id="lap-rows"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="eyebrow">Pace calculator</div>
+        <div class="calc-grid">
+          <label>If I lap at<input id="c-pace" placeholder="1:15.0" autocomplete="off"></label>
+          <label>Laps I want<input id="c-laps" inputmode="numeric" placeholder="40" autocomplete="off"></label>
+          <label>Pit stops still to make<input id="c-stops" inputmode="numeric" value="0" autocomplete="off"></label>
+          <label>Seconds lost per stop<input id="c-loss" inputmode="decimal" placeholder="60" autocomplete="off"></label>
+        </div>
+        <div class="answer hidden" id="c-answer"></div>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>At this pace</th><th>Lap time</th><th>Laps to go</th><th>At the flag</th></tr></thead>
+            <tbody id="scenario-rows"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="legend">
+      <span><b>Plain</b> measured by the game</span>
+      <span><b>~</b> estimate</span>
+      <span class="projection-text"><b>Amber</b> projection, not a result</span>
+      <span id="counters"></span>
+    </div>
+    <div id="log" class="hidden"></div>
+  </section>
+</main>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(key, fallback) { try { return localStorage.getItem("gt7." + key) ?? fallback; } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem("gt7." + key, value); } catch {} },
+};
+const app = { desktop: null, child: null, buffer: "", state: null, sample: false, calcId: 0, log: [], endArmed: false };
+
+// formatting
+
+function clock(ms) {
+  if (ms == null) return "–:––:––";
+  const s = Math.floor(ms / 1000);
+  return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+}
+function lap(ms, digits = 3) {
+  if (ms == null) return "–";
+  const total = ms / 1000, m = Math.floor(total / 60), s = total - m * 60;
+  return `${m}:${s.toFixed(digits).padStart(digits + 3, "0")}`;
+}
+function parseLap(text) {
+  const t = text.trim();
+  if (!t) return null;
+  const match = t.match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/);
+  if (!match) return NaN;
+  const ms = Math.round(((Number(match[1] || 0) * 60) + Number(match[2])) * 1000);
+  return ms > 0 ? ms : NaN;
+}
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+function setText(id, text, estimate = false) {
+  const node = $(id);
+  node.textContent = text;
+  node.classList.toggle("estimate", estimate && text !== "–");
+}
+function plural(n, word) { return `${n} ${word}${n === 1 ? "" : "s"}`; }
+
+// banner and log
+
+function banner(text, problem = false, actions = []) {
+  $("banner").classList.toggle("hidden", !text);
+  $("banner").classList.toggle("problem", problem);
+  $("banner-text").textContent = text || "";
+  $("banner-actions").replaceChildren(...actions);
+}
+function logLine(text) {
+  app.log.push(text.trimEnd());
+  app.log = app.log.slice(-40);
+  $("log").textContent = app.log.join("\n");
+  $("log").classList.remove("hidden");
+}
+function actionButton(label, handler, className = "") {
+  const button = el("button", className, label);
+  button.type = "button";
+  button.onclick = handler;
+  return button;
+}
+
+// rendering
+
+function render() {
+  const state = app.state;
+  $("setup").classList.toggle("hidden", Boolean(state) || !app.desktop?.fs);
+  $("dash").classList.toggle("hidden", !state);
+  $("end-button").classList.toggle("hidden", !state || app.sample);
+  if (!state) return;
+
+  const { session, link, live, pace, projection, laps } = state;
+  $("car").textContent = session.car || (session.car_code ? `Car ${session.car_code}` : "Car not identified yet");
+  $("track").textContent = session.track ? `  at ${session.track}` : "  track not identified yet";
+
+  const linkWords = { connected: "live", stale: "data stale", disconnected: "no data from the PS5", waiting: "waiting for the PS5", detached: "not connected", stopped: "tracker stopped" };
+  $("link-pill").className = `pill ${link.status}`;
+  $("link-text").textContent = link.status === "connected" || link.age_ms == null
+    ? linkWords[link.status] : `${linkWords[link.status]}, last packet ${(link.age_ms / 1000).toFixed(1)} s ago`;
+  $("dash").classList.toggle("stale-data", link.status !== "connected");
+  $("clock-text").textContent = { game: "game clock, 0.1% slower than real time", real: "real-time clock", conflict: "clock check failed, using real time" }[session.clock_mode] || "clock not checked yet";
+
+  // headline
+  const at = projection.at_pace, label = $("headline-label"), big = $("laps-to-go"), sub = $("headline-sub");
+  const chips = [];
+  const paceText = projection.pace_ms == null ? "" : `at ${lap(projection.pace_ms, 1)} (${paceSource(projection)})`;
+  big.style.color = "";
+  if (session.status === "not_started") {
+    label.textContent = "Waiting for the race to start";
+    big.textContent = "–";
+    sub.textContent = session.armed_lap_count >= 1
+      ? `The game is already on lap ${session.armed_lap_count}. The clock will start at the next race start. To start it now, end this session and tick the box on the start screen.`
+      : "The clock starts when the lap counter goes from 0 to 1.";
+  } else if (session.finished || session.status === "ended") {
+    label.textContent = session.finished ? "Race complete" : "Session ended";
+    big.textContent = String(laps.length);
+    big.style.color = "var(--ink)";
+    sub.textContent = `${plural(laps.length, "lap")} recorded`;
+  } else if (at) {
+    label.textContent = "Laps to go";
+    big.textContent = String(at.laps_to_go);
+    sub.replaceChildren(el("strong", "", `${at.total_at_flag} at the flag`), document.createTextNode(` ${paceText}`));
+    if (at.lap_in_progress_at_expiry) chips.push([`${at.laps_before_time_runs_out} before the time runs out, plus the lap in progress then`, true]);
+    if (at.overrun_ms != null) chips.push([`last lap ends about ${Math.round(at.overrun_ms / 1000)} s after time is up`, true]);
+    if (projection.fewest.laps_to_go !== projection.most.laps_to_go) chips.push([`${projection.fewest.laps_to_go} to ${projection.most.laps_to_go} across recent lap times`, true]);
+    if (at.pit_loss_ms) chips.push([`includes ${Math.round(at.pit_loss_ms / 1000)} s of planned pit stops`, false]);
+  } else if (projection.fewest) {
+    label.textContent = "Laps to go";
+    big.textContent = `${projection.fewest.laps_to_go}–${projection.most.laps_to_go}`;
+    sub.textContent = `${paceText}. The start of this lap was not seen, so it is a range until the next lap.`;
+  } else {
+    label.textContent = "Laps to go";
+    big.textContent = "–";
+    sub.textContent = "No projection until one full lap has been timed.";
+  }
+  $("headline-chips").replaceChildren(...chips.map(([text, amber]) => el("span", amber ? "chip amber" : "chip", text)));
+
+  // time
+  $("time-left").textContent = clock(session.remaining_ms);
+  $("progress").style.width = session.elapsed_ms == null ? "0%" : `${Math.min(100, 100 * session.elapsed_ms / session.duration_ms)}%`;
+  $("time-sub").textContent = session.elapsed_ms == null
+    ? `${clock(session.duration_ms)} race`
+    : `${clock(session.elapsed_ms)} elapsed of ${clock(session.duration_ms)}`;
+  $("adjust-chip").textContent = session.clock_adjust_ms ? `clock shifted ${session.clock_adjust_ms > 0 ? "+" : ""}${session.clock_adjust_ms / 1000} s` : "clock not shifted";
+
+  // tiles
+  setText("t-completed", String(laps.length));
+  setText("t-current", live?.current_lap_ms != null ? lap(live.current_lap_ms, 1) : "–", true);
+  $("t-current-note").textContent = live ? `on lap ${live.lap_count}, estimate from packets` : "estimate from packets";
+  setText("t-last", lap(pace.last_ms));
+  setText("t-rolling", lap(pace.rolling_ms));
+  $("t-rolling-note").textContent = pace.rolling_laps ? `last ${plural(pace.rolling_laps, "lap")} of ${pace.rolling_window}` : "no counted laps yet";
+  setText("t-overall", lap(pace.overall_ms));
+  $("t-overall-note").textContent = `${plural(pace.eligible_laps, "counted lap")}`;
+  setText("t-fastest", lap(pace.fastest_ms));
+  setText("t-fuel", live ? `${live.fuel_level.toFixed(1)} l` : "–");
+  $("t-fuel-note").textContent = live ? `of ${live.fuel_capacity.toFixed(0)} l${live.is_live ? "" : ", last known"}` : "";
+
+  renderLaps(laps, pace.fastest_ms);
+  renderScenarios(state.scenarios);
+  $("counters").textContent = `${link.accepted.toLocaleString()} packets, ${link.missed} missed, ${link.rejected} rejected`;
+  if (link.last_error && !link.bound) banner(`The tracker cannot open the telemetry port: ${link.last_error}. Is another tracker running?`, true);
+}
+
+function paceSource(projection) {
+  if (projection.pace_source === "rolling") return `average of last ${projection.pace_laps}`;
+  if (projection.pace_source === "expected") return "expected lap time, no laps yet";
+  return projection.pace_source;
+}
+
+function renderLaps(laps, fastestMs) {
+  const rows = [];
+  let previousFuel = null;
+  for (const item of laps) {
+    const row = el("tr", item.counts_for_pace ? "" : "uncounted");
+    if (item.counts_for_pace && item.duration_ms === fastestMs) row.classList.add("fastest");
+    row.append(el("td", "num", item.run > 1 ? `${item.number} (run ${item.run})` : String(item.number)));
+    row.append(el("td", "time", item.duration_ms == null ? "no time" : lap(item.duration_ms)));
+    const used = previousFuel != null && item.fuel_level != null ? previousFuel - item.fuel_level : null;
+    row.append(el("td", "num", used != null && used >= 0 ? `${used.toFixed(2)} l` : "–"));
+    previousFuel = item.fuel_level;
+    const tags = el("td");
+    if (item.kind !== "normal") tags.append(el("span", `tag ${item.kind}`, `${item.kind} lap`));
+    if (item.excluded) tags.append(el("span", "tag", "excluded"));
+    if (item.corrected) tags.append(el("span", "tag", "corrected"));
+    if (item.source === "missing" && item.duration_ms == null) tags.append(el("span", "tag", "time not received"));
+    row.append(tags);
+    const actions = el("td", "actions");
+    if (!app.sample && item.kind !== "start") {
+      const pit = item.kind === "pit";
+      actions.append(actionButton(pit ? "Not a pit lap" : "Pit lap", () => send({ cmd: "mark", lap_id: item.id, kind: pit ? "normal" : "pit" }), "small"));
+      actions.append(document.createTextNode(" "));
+      actions.append(actionButton(item.excluded ? "Count it" : "Leave out", () => send({ cmd: "mark", lap_id: item.id, excluded: !item.excluded }), "small"));
+    }
+    row.append(actions);
+    rows.unshift(row);
+  }
+  if (!rows.length) {
+    const empty = el("tr");
+    const cell = el("td", "", "No laps recorded yet.");
+    cell.colSpan = 5;
+    cell.style.color = "var(--dim)";
+    empty.append(cell);
+    rows.push(empty);
+  }
+  $("lap-rows").replaceChildren(...rows);
+}
+
+function renderScenarios(scenarios) {
+  const rows = scenarios.map((s) => {
+    const row = el("tr");
+    row.append(el("td", "", s.label), el("td", "num", lap(s.pace_ms, 1)));
+    row.append(el("td", "time projection-text", String(s.laps_to_go)), el("td", "num projection-text", String(s.total_at_flag)));
+    return row;
+  });
+  if (!rows.length) {
+    const empty = el("tr");
+    const cell = el("td", "", "Comparisons appear once a lap has been timed.");
+    cell.colSpan = 4;
+    cell.style.color = "var(--dim)";
+    empty.append(cell);
+    rows.push(empty);
+  }
+  $("scenario-rows").replaceChildren(...rows);
+}
+
+// calculator
+
+function askCalculator() {
+  if (app.sample || !app.child || app.state?.session.remaining_ms == null) return;
+  const pace = parseLap($("c-pace").value), laps = parseInt($("c-laps").value, 10);
+  const stops = parseInt($("c-stops").value, 10) || 0, loss = Number($("c-loss").value);
+  if (!pace && !laps) { $("c-answer").classList.add("hidden"); return; }
+  const command = { cmd: "calc", id: ++app.calcId };
+  if (pace && !Number.isNaN(pace)) command.pace_ms = pace;
+  if (laps > 0) command.laps = laps;
+  if (stops > 0 && loss > 0) command.pit_losses_ms = Array(Math.min(stops, 50)).fill(Math.round(loss * 1000));
+  send(command);
+}
+function showAnswer(reply) {
+  if (reply.id !== app.calcId) return;
+  const box = $("c-answer"), lines = [];
+  const line = (...parts) => {
+    const node = el("div", "line");
+    for (const part of parts) node.append(typeof part === "string" ? document.createTextNode(part) : part);
+    lines.push(node);
+  };
+  if (reply.at_pace) {
+    const p = reply.at_pace;
+    line("At ", el("strong", "", lap(p.pace_ms, 1)), ": ", el("strong", "", String(p.laps_to_go)), ` more ${p.laps_to_go === 1 ? "lap" : "laps"}, `, el("strong", "", String(p.total_at_flag)), " at the flag.");
+    if (p.lap_in_progress_at_expiry) line(`${p.laps_before_time_runs_out} of them before the time runs out.`);
+  }
+  if (reply.for_laps) {
+    const f = reply.for_laps;
+    if (f.any_pace_counts_at_flag) line("One more lap counts at any pace: the lap in progress is finished after time is up.");
+    else if (f.pace_to_count_at_flag_under_ms == null) line(`${f.laps} more laps cannot be done in the time left.`);
+    else line(`For ${f.laps} more at the flag, average under `, el("strong", "", lap(f.pace_to_count_at_flag_under_ms)), ".");
+    if (f.pace_to_complete_before_time_runs_out_ms != null) line(`To finish all ${f.laps} before the time runs out: ${lap(f.pace_to_complete_before_time_runs_out_ms)} or faster.`);
+  }
+  if (reply.pit_loss_ms) line(`Includes ${Math.round(reply.pit_loss_ms / 1000)} s lost to pit stops.`);
+  if (!reply.lap_progress_known) line("The start of this lap was not seen, so it is treated as just begun.");
+  box.replaceChildren(...lines);
+  box.classList.toggle("hidden", !lines.length);
+}
+
+// tracker process
+
+function send(command) {
+  if (!app.child) return;
+  app.child.stdin.write(JSON.stringify(command) + "\n").catch((error) => logLine(`could not send: ${error.message}`));
+}
+function onMessage(message) {
+  if (message.type === "state") {
+    app.state = message;
+    render();
+    askCalculator();
+  } else if (message.type === "hello") {
+    const handler = app.onNextHello || onHello;
+    app.onNextHello = null;
+    handler(message);
+  } else if (message.type === "reply") {
+    showAnswer(message);
+  } else if (message.type === "notice") {
+    logLine(message.message);
+    if (message.message === "session ended") { app.state = null; app.endArmed = false; banner("Session ended. Its laps are saved in the project's data folder."); render(); }
+  } else if (message.type === "error") {
+    if (message.cmd === "calc") { $("c-answer").replaceChildren(el("div", "line", message.message)); $("c-answer").classList.remove("hidden"); }
+    else banner(message.message, true);
+  }
+}
+function sessionRequest() {
+  const minutes = (parseInt($("hours").value, 10) || 0) * 60 + (Number($("minutes").value) || 0);
+  const expected = parseLap($("expected").value);
+  const request = { cmd: "new", ip: $("ip").value.trim(), minutes, start_now: $("start-now").checked };
+  if (expected && !Number.isNaN(expected)) request.expected_lap_ms = expected;
+  return request;
+}
+function onHello(hello) {
+  const ip = $("ip").value.trim();
+  const running = hello.running_session;
+  if (!running) { send(sessionRequest()); return; }
+  const what = `Session ${running.id} is still running${running.car ? `: ${running.car}` : ""}${running.track ? ` at ${running.track}` : ""}, ${plural(running.laps, "lap")} recorded.`;
+  if (app.autoResume) { send({ cmd: "resume", ip }); return; }
+  banner(what, false, [
+    actionButton("Carry on with it", () => { banner(""); send({ cmd: "resume", ip }); }, "primary"),
+    actionButton("End it and start the new one", () => { banner(""); send({ cmd: "resume", ip }); send({ cmd: "end" }); send(sessionRequest()); }),
+  ]);
+}
+
+async function startTracker(autoResume = false) {
+  const desktop = app.desktop;
+  const ip = $("ip").value.trim();
+  const request = sessionRequest();
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) { $("setup-note").textContent = "Enter the PS5's IP address, four numbers separated by dots."; return; }
+  if (!(request.minutes > 0 && request.minutes <= 1440)) { $("setup-note").textContent = "Race length must be between 1 minute and 24 hours."; return; }
+  if (Number.isNaN(parseLap($("expected").value))) { $("setup-note").textContent = "Write the expected lap time like 1:15.0, or leave it empty."; return; }
+  for (const id of ["ip", "hours", "minutes", "expected", "folder"]) store.set(id, $(id).value);
+  $("setup-note").textContent = "";
+  app.autoResume = autoResume;
+  try {
+    let folder = $("folder").value.trim().replace(/\/+$/, "");
+    if (folder.startsWith("~")) folder = (await desktop.os.homedir()) + folder.slice(1);
+    const python = `${folder}/.venv/bin/python`;
+    if (!(await desktop.fs.exists(python))) {
+      $("setup-note").textContent = `There is no Python environment at ${python}. In the project folder run: python3 -m venv .venv && source .venv/bin/activate && pip install -e .`;
+      return;
+    }
+    if (app.child) await app.child.kill().catch(() => {});
+    app.buffer = "";
+    const child = desktop.childProcess.spawn(python, ["-m", "gt7endurance.tools.serve"], { cwd: folder });
+    app.child = child;
+    child.stdout.on("data", (chunk) => {
+      app.buffer += chunk;
+      const lines = app.buffer.split("\n");
+      app.buffer = lines.pop();
+      for (const text of lines) {
+        if (!text.trim()) continue;
+        try { onMessage(JSON.parse(text)); } catch (error) { logLine(`unreadable line from the tracker: ${text.slice(0, 200)}`); }
+      }
+    });
+    child.stderr.on("data", (chunk) => logLine(chunk));
+    child.on("error", (error) => { app.child = null; banner(`The tracker could not be started: ${error.message}`, true); });
+    child.on("exit", (code) => {
+      if (app.child !== child) return;
+      app.child = null;
+      if (app.state) { app.state.link.status = "stopped"; render(); }
+      banner(`The tracker process stopped${code ? ` (exit code ${code})` : ""}. The session is saved; start again to carry on.`, true,
+        [actionButton("Start it again", () => { banner(""); startTracker(true); }, "primary")]);
+    });
+  } catch (error) {
+    banner(error.message.startsWith("EPERM")
+      ? "This app needs permission to run the tracker and read its files. Allow it in the app's Permissions, then start again."
+      : `Could not start the tracker: ${error.message}`, true,
+      error.message.startsWith("EPERM") ? [actionButton("Open Permissions", () => desktop.permissions.manage().catch(() => {}))] : []);
+  }
+}
+
+// icon
+
+function drawIcon() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  const c = canvas.getContext("2d");
+  c.fillStyle = "#14161a";
+  c.beginPath(); c.roundRect(0, 0, 256, 256, 56); c.fill();
+  c.lineWidth = 22; c.lineCap = "round";
+  c.strokeStyle = "#2b2f38"; c.beginPath(); c.arc(128, 128, 82, 0, Math.PI * 2); c.stroke();
+  c.strokeStyle = "#f2a91c"; c.beginPath(); c.arc(128, 128, 82, -Math.PI / 2, Math.PI * 0.85); c.stroke();
+  c.fillStyle = "#ece9e2"; c.font = "700 96px 'Arial Narrow', Arial, sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
+  c.fillText("L", 128, 134);
+  return canvas.toDataURL("image/png");
+}
+
+// a clearly marked example, shown where the tracker cannot run
+
+function sampleLaps() {
+  // 47 laps: a start lap, a pit stop on lap 43, and a spread of ordinary laps
+  const recent = { 41: 74880, 42: 74512, 43: 85340, 44: 78929, 45: 74324, 46: 74611, 47: 74190 };
+  const spread = [-310, 120, 260, -90, 20];
+  const laps = [];
+  for (let number = 1; number <= 47; number++) {
+    const kind = number === 1 ? "start" : number === 43 || number === 44 ? "pit" : "normal";
+    const duration_ms = number === 1 ? 75934 : recent[number] ?? 74727 + spread[number % 5] + (number <= 19 ? 1 : 0);
+    const fuel_level = number <= 42 ? 100 - 1.95 * number : 98.6 - 1.95 * (number - 43);
+    laps.push({ id: number, run: 1, number, duration_ms, kind, excluded: false, corrected: false, source: "telemetry", fuel_level, counts_for_pace: kind === "normal" });
+  }
+  return laps;
+}
+const SAMPLE = {
+  type: "state",
+  link: { status: "connected", age_ms: 9, bound: true, accepted: 216480, missed: 0, rejected: 0, handler_errors: 0, last_error: null },
+  session: { id: 0, status: "running", finished: false, duration_ms: 7200000, elapsed_ms: 3611400, remaining_ms: 3588600, car: "AMG GT3 '20", car_code: 3531, track: "Willow Springs International Raceway: Big Willow", clock_mode: "real", clock_adjust_ms: 0, armed_lap_count: 1, capture_file: null },
+  live: { is_live: true, lap_count: 48, current_lap_ms: 31200, fuel_level: 90.0, fuel_capacity: 100, speed_kmh: 214, paused: false },
+  laps: sampleLaps(),
+  pit_stops: [], planned_pit_losses_remaining_ms: [],
+  pace: { eligible_laps: 44, overall_ms: 74699, rolling_ms: 74503, rolling_laps: 5, rolling_window: 5, last_ms: 74190, fastest_ms: 74190, slowest_ms: 74988 },
+  projection: {
+    pace_source: "rolling", pace_laps: 5, pace_ms: 74503, lap_progress_known: true,
+    at_pace: { pace_ms: 74503, laps_before_time_runs_out: 48, total_before_time_runs_out: 95, laps_to_go: 49, total_at_flag: 96, current_lap_completes: true, lap_in_progress_at_expiry: true, overrun_ms: 30867, time_to_last_lap_ms: 3544963, pit_loss_ms: 0, assumptions: [] },
+    fewest: { laps_to_go: 49 }, most: { laps_to_go: 49 },
+  },
+  scenarios: [
+    { label: "Rolling average", pace_ms: 74503, laps_to_go: 49, total_at_flag: 96 },
+    { label: "Overall average", pace_ms: 74699, laps_to_go: 49, total_at_flag: 96 },
+    { label: "Last lap", pace_ms: 74190, laps_to_go: 49, total_at_flag: 96 },
+    { label: "Fastest lap", pace_ms: 74190, laps_to_go: 49, total_at_flag: 96 },
+  ],
+};
+
+// start
+
+for (const id of ["ip", "hours", "minutes", "expected", "folder"]) $(id).value = store.get(id, $(id).value);
+$("start-button").onclick = () => startTracker(false);
+$("end-button").onclick = () => {
+  if (!app.endArmed) { app.endArmed = true; $("end-button").textContent = "Press again to end"; setTimeout(() => { app.endArmed = false; $("end-button").textContent = "End session"; }, 4000); return; }
+  $("end-button").textContent = "End session";
+  send({ cmd: "end" });
+};
+for (const button of document.querySelectorAll("[data-adjust]")) button.onclick = () => send({ cmd: "adjust", delta_ms: Number(button.dataset.adjust) });
+let calcTimer = 0;
+for (const id of ["c-pace", "c-laps", "c-stops", "c-loss"]) $(id).oninput = () => { clearTimeout(calcTimer); calcTimer = setTimeout(askCalculator, 250); };
+
+function showSample(text, actions = []) {
+  app.sample = true;
+  app.state = SAMPLE;
+  banner(text, false, actions);
+  render();
+}
+
+const desktop = await (window.claude?.use ? window.claude.use("desktop").catch(() => null) : null);
+app.desktop = desktop;
+if (desktop?.fs) {
+  desktop.app.dock.setIcon(drawIcon()).catch(() => {});
+  desktop.window.setOptions({ width: 1240, height: 820, minWidth: 880, minHeight: 600, backgroundColor: "#14161a" }).catch(() => {});
+  render();
+  const permission = await desktop.permissions.state("full-access").catch(() => "prompt");
+  if (permission === "granted" && $("ip").value.trim()) {
+    $("setup-note").textContent = "Checking for a session that is still running…";
+    startTrackerIfSessionRunning();
+  }
+} else {
+  const installable = (await desktop?.install.state().catch(() => "unavailable")) === "available";
+  showSample(
+    installable
+      ? "This is sample data. The tracker runs on your Mac, so install this as an app to use it."
+      : "This is sample data. The tracker only runs in its desktop app: open this artifact in the Claude desktop app on the Mac that has the project, and choose Install as app.",
+    installable ? [actionButton("Install as app", () => desktop.install.request().catch(() => {}), "primary")] : [],
+  );
+}
+
+// on reopening the app mid-race, pick the running session back up without asking
+async function startTrackerIfSessionRunning() {
+  app.onNextHello = (hello) => {
+    $("setup-note").textContent = "";
+    if (hello.running_session) { send({ cmd: "resume", ip: $("ip").value.trim() }); return; }
+    const child = app.child;
+    app.child = null;
+    child?.kill().catch(() => {});
+  };
+  await startTracker(true);
+}
+</script>
+</body>
+</html>

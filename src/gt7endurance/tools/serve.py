@@ -1,0 +1,356 @@
+"""the tracker as a process another program drives.
+
+    python -m gt7endurance.tools.serve
+
+run from the project folder. it reads one json command per line on stdin and
+writes one json message per line on stdout: a full "state" message every
+second while a session is attached, plus "notice", "reply" and "error"
+messages. this is what the dashboard app talks to. closing stdin stops the
+process and leaves a running session running, to be resumed later.
+
+commands (fields in brackets are optional):
+    {"cmd": "new", "ip": ..., "minutes": ..., ["expected_lap_ms"], ["rolling_window"],
+     ["planned_pit_losses_ms"], ["start_now"]}
+    {"cmd": "resume", "ip": ...}
+    {"cmd": "end"}
+    {"cmd": "adjust", "delta_ms": ...}
+    {"cmd": "mark", "lap_id": ..., ["kind"], ["excluded"], ["reason"]}
+    {"cmd": "pit", "duration_ms": ...}
+    {"cmd": "calc", "id": ..., ["pace_ms"], ["laps"], ["pit_losses_ms"]}
+"""
+
+import asyncio
+import json
+import sys
+import time
+from fractions import Fraction
+from pathlib import Path
+
+from gt7endurance import __version__
+from gt7endurance.calc import pace as pace_calc
+from gt7endurance.calc.prediction import Prediction, RaceState, predict, required_pace_ms
+from gt7endurance.storage.store import SessionConfig, Store
+from gt7endurance.telemetry import TelemetryPipeline, TelemetryReceiver, data_age_ns
+from gt7endurance.telemetry.capture import CaptureWriter
+from gt7endurance.tracking.clock import RUNNING
+from gt7endurance.tracking.session import SessionTracker
+
+DATABASE = Path("data") / "sessions.db"
+CAPTURES = Path("data") / "captures"
+STATE_INTERVAL_S = 1.0
+LAP_KINDS = ("normal", "pit", "start")
+
+
+def emit(message: dict) -> None:
+    print(json.dumps(message), flush=True)
+
+
+def ms(value) -> int | None:
+    return None if value is None else round(value)
+
+
+def prediction_dict(p: Prediction | None) -> dict | None:
+    if p is None:
+        return None
+    return {
+        "pace_ms": ms(p.pace_ms),
+        "laps_before_time_runs_out": p.additional_laps,
+        "total_before_time_runs_out": p.projected_total_laps,
+        "laps_to_go": p.race_additional_laps,
+        "total_at_flag": p.race_total_laps,
+        "current_lap_completes": p.current_lap_completes,
+        "lap_in_progress_at_expiry": p.lap_in_progress_at_expiry,
+        "overrun_ms": ms(p.overrun_ms),
+        "time_to_last_lap_ms": ms(p.time_to_last_lap_ms),
+        "pit_loss_ms": p.pit_loss_ms,
+        "assumptions": list(p.assumptions),
+    }
+
+
+class Server:
+    def __init__(self):
+        DATABASE.parent.mkdir(exist_ok=True)
+        self.store = Store(DATABASE)
+        self.session: SessionTracker | None = None
+        self.receiver: TelemetryReceiver | None = None
+        self.receiver_task: asyncio.Task | None = None
+        self.capture: CaptureWriter | None = None
+        self.dirty = asyncio.Event()
+
+    # lifecycle
+
+    async def run(self) -> None:
+        running = self.store.running_session()
+        emit({
+            "type": "hello",
+            "version": __version__,
+            "running_session": None if running is None else {
+                "id": running.id, "car": running.config.car or None,
+                "track": running.config.track or None, "duration_ms": running.config.duration_ms,
+                "laps": len(self.store.laps(running.id)),
+            },
+        })
+        ticker = asyncio.create_task(self.tick())
+        try:
+            await self.read_commands()
+        finally:
+            ticker.cancel()
+            await self.detach()
+
+    async def read_commands(self) -> None:
+        loop = asyncio.get_running_loop()
+        reader = asyncio.StreamReader()
+        await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)
+        while line := await reader.readline():
+            if not line.strip():
+                continue
+            command = {}
+            try:
+                command = json.loads(line)
+                await self.handle(command)
+            except Exception as exc:
+                emit({"type": "error", "cmd": command.get("cmd") if isinstance(command, dict)
+                      else None, "id": command.get("id") if isinstance(command, dict) else None,
+                      "message": str(exc) or exc.__class__.__name__})
+            self.dirty.set()
+
+    async def tick(self) -> None:
+        while True:
+            try:
+                await asyncio.wait_for(self.dirty.wait(), timeout=STATE_INTERVAL_S)
+            except asyncio.TimeoutError:
+                pass
+            self.dirty.clear()
+            if self.session is not None:
+                if self.capture is not None:
+                    self.capture.flush()
+                emit(self.state())
+
+    async def attach(self, session: SessionTracker, ip: str) -> None:
+        await self.detach()
+        self.session = session
+        session.on_change = lambda text: (emit({"type": "notice", "message": text}),
+                                          self.dirty.set())
+        session.on_lap = lambda lap: self.dirty.set()
+        CAPTURES.mkdir(parents=True, exist_ok=True)
+        name = time.strftime(f"session-{session.session_id}-%Y%m%d-%H%M%S.gt7cap")
+        self.capture = CaptureWriter(CAPTURES / name)
+        self.receiver = TelemetryReceiver(ip, TelemetryPipeline(on_sample=session.on_sample),
+                                          on_datagram=self.capture.write)
+        self.receiver_task = asyncio.create_task(self.receiver.run())
+
+    async def detach(self) -> None:
+        if self.receiver is not None:
+            self.receiver.stop()
+            await self.receiver_task
+        if self.capture is not None:
+            self.capture.close()
+        self.receiver = self.receiver_task = self.capture = None
+
+    # commands
+
+    async def handle(self, command: dict) -> None:
+        name = command.get("cmd")
+        handler = getattr(self, f"cmd_{name}", None) if isinstance(name, str) else None
+        if handler is None:
+            raise ValueError(f"unknown command: {name}")
+        await handler(command)
+
+    async def cmd_new(self, c: dict) -> None:
+        running = self.store.running_session()
+        if running is not None:
+            raise ValueError(f"session {running.id} is still running; resume or end it first")
+        config = SessionConfig(
+            duration_ms=round(float(c["minutes"]) * 60_000),
+            expected_lap_ms=c.get("expected_lap_ms"),
+            rolling_window=int(c.get("rolling_window", 5)),
+            planned_pit_losses_ms=tuple(c.get("planned_pit_losses_ms", ())),
+        )
+        session = SessionTracker.create(self.store, config)
+        if c.get("start_now"):
+            session.start()
+        await self.attach(session, c["ip"])
+
+    async def cmd_resume(self, c: dict) -> None:
+        running = self.store.running_session()
+        if running is None:
+            raise ValueError("no session is running")
+        await self.attach(SessionTracker.resume(self.store, running.id), c["ip"])
+
+    async def cmd_end(self, c: dict) -> None:
+        session = self.require_session()
+        if session.clock.status == RUNNING:
+            session.end()
+        emit(self.state())
+        await self.detach()
+        self.session = None
+        emit({"type": "notice", "message": "session ended"})
+
+    async def cmd_adjust(self, c: dict) -> None:
+        self.require_session().adjust_clock(int(c["delta_ms"]))
+
+    async def cmd_mark(self, c: dict) -> None:
+        session = self.require_session()
+        lap_id = int(c["lap_id"])
+        if lap_id not in {lap.id for lap in self.store.laps(session.session_id)}:
+            raise ValueError(f"lap {lap_id} is not in this session")
+        reason = str(c.get("reason", "marked in the dashboard"))
+        if "kind" in c:
+            if c["kind"] not in LAP_KINDS:
+                raise ValueError(f"kind must be one of {', '.join(LAP_KINDS)}")
+            self.store.set_lap_kind(lap_id, c["kind"], reason)
+        if "excluded" in c:
+            self.store.set_lap_excluded(lap_id, bool(c["excluded"]), reason)
+
+    async def cmd_pit(self, c: dict) -> None:
+        session = self.require_session()
+        self.store.add_pit_stop(session.session_id, int(c["duration_ms"]), "manual",
+                                started_elapsed_ms=session.clock.real_elapsed_ms())
+
+    async def cmd_calc(self, c: dict) -> None:
+        """what-if answers from the same engine as the live projection."""
+        session = self.require_session()
+        outlook = session.outlook(self.latest_packet_id())
+        if outlook.remaining_ms is None:
+            raise ValueError("the session clock has not started")
+        pits = tuple(int(v) for v in c["pit_losses_ms"]) if "pit_losses_ms" in c else self.pits()
+        current = outlook.current_lap_elapsed_ms
+        state = RaceState(outlook.remaining_ms, outlook.completed_laps, current or 0)
+        reply = {"type": "reply", "id": c.get("id"), "lap_progress_known": current is not None,
+                 "pit_loss_ms": sum(pits)}
+        if c.get("pace_ms"):
+            reply["at_pace"] = prediction_dict(predict(state, int(c["pace_ms"]), pits))
+        if c.get("laps"):
+            laps = int(c["laps"])
+            before = required_pace_ms(state, laps, pits)
+            # at the flag the last lap only has to be under way when the time runs out
+            flag = required_pace_ms(state, laps - 1, pits) if laps > 1 else None
+            reply["for_laps"] = {
+                "laps": laps,
+                "pace_to_complete_before_time_runs_out_ms": ms(before),
+                "pace_to_count_at_flag_under_ms": ms(flag),
+                "any_pace_counts_at_flag": laps == 1,
+            }
+        emit(reply)
+
+    # state
+
+    def require_session(self) -> SessionTracker:
+        if self.session is None:
+            raise ValueError("no session is attached; send new or resume first")
+        return self.session
+
+    def latest_packet_id(self) -> int | None:
+        if self.receiver is None:
+            return None
+        packet = self.receiver.pipeline.state.latest
+        return None if packet is None else packet.packet_id
+
+    def pits(self) -> tuple[int, ...]:
+        session = self.require_session()
+        done = len(self.store.pit_stops(session.session_id))
+        return session.config.planned_pit_losses_ms[done:]
+
+    def state(self) -> dict:
+        session = self.session
+        receiver = self.receiver
+        packet = receiver.pipeline.state.latest if receiver else None
+        link_status = receiver.status().value if receiver else "detached"
+        live = packet is not None and link_status == "connected"
+        outlook = session.outlook(packet.packet_id if live else None)
+        stats = receiver.pipeline.stats if receiver else None
+        stored = self.store.session(session.session_id)
+
+        scenarios = []
+        if outlook.remaining_ms is not None and not outlook.finished:
+            state = RaceState(outlook.remaining_ms, outlook.completed_laps,
+                              outlook.current_lap_elapsed_ms or 0)
+            for label, pace in (("Rolling average", outlook.pace.rolling_ms),
+                                ("Overall average", outlook.pace.overall_ms),
+                                ("Last lap", outlook.pace.last_ms),
+                                ("Fastest lap", outlook.pace.fastest_ms)):
+                if pace is not None:
+                    scenarios.append({"label": label, **prediction_dict(
+                        predict(state, Fraction(pace), self.pits()))})
+
+        return {
+            "type": "state",
+            "link": {
+                "status": link_status,
+                "age_ms": None if receiver is None or packet is None else data_age_ns(
+                    receiver.pipeline.state.latest_received_ns, receiver.clock_ns()) // 1_000_000,
+                "bound": bool(receiver and receiver.local_port),
+                "accepted": stats.accepted if stats else 0,
+                "missed": stats.missed if stats else 0,
+                "rejected": (stats.unsupported_length + stats.bad_magic + stats.invalid)
+                if stats else 0,
+                "handler_errors": receiver.handler_errors if receiver else 0,
+                "last_error": receiver.last_error if receiver else None,
+            },
+            "session": {
+                "id": session.session_id,
+                "status": outlook.status,
+                "finished": outlook.finished,
+                "duration_ms": session.config.duration_ms,
+                "elapsed_ms": outlook.elapsed_ms,
+                "remaining_ms": outlook.remaining_ms,
+                "car": session.car,
+                "car_code": session.car_code,
+                "track": session.track,
+                "clock_mode": outlook.clock_mode,
+                "clock_adjust_ms": stored.clock.adjust_ms,
+                "armed_lap_count": session.armed_lap_count,
+                "capture_file": str(self.capture.path) if self.capture else None,
+            },
+            "live": None if packet is None else {
+                "is_live": live,
+                "lap_count": packet.lap_count,
+                "current_lap_ms": outlook.current_lap_elapsed_ms,
+                "fuel_level": round(packet.fuel_level, 2),
+                "fuel_capacity": round(packet.fuel_capacity, 2),
+                "speed_kmh": round(packet.speed_kmh),
+                "paused": packet.paused,
+            },
+            "laps": [
+                {"id": l.id, "run": l.run, "number": l.lap_number, "duration_ms": l.duration_ms,
+                 "kind": l.kind, "excluded": l.excluded, "corrected": l.corrected,
+                 "source": l.source, "fuel_level": l.fuel_level,
+                 "counts_for_pace": l.duration_ms is not None and l.kind == pace_calc.NORMAL
+                 and not l.excluded}
+                for l in self.store.laps(session.session_id)
+            ],
+            "pit_stops": [{"id": p.id, "duration_ms": p.duration_ms, "source": p.source}
+                          for p in self.store.pit_stops(session.session_id)],
+            "planned_pit_losses_remaining_ms": list(self.pits()),
+            "pace": {
+                "eligible_laps": outlook.pace.eligible_laps,
+                "overall_ms": ms(outlook.pace.overall_ms),
+                "rolling_ms": ms(outlook.pace.rolling_ms),
+                "rolling_laps": outlook.pace.rolling_laps,
+                "rolling_window": session.config.rolling_window,
+                "last_ms": outlook.pace.last_ms,
+                "fastest_ms": outlook.pace.fastest_ms,
+                "slowest_ms": outlook.pace.slowest_ms,
+            },
+            "projection": {
+                "pace_source": outlook.choice.source,
+                "pace_laps": outlook.choice.laps_used,
+                "pace_ms": ms(outlook.choice.pace_ms),
+                "lap_progress_known": outlook.prediction is not None,
+                "at_pace": prediction_dict(outlook.prediction),
+                "fewest": prediction_dict(outlook.fewest),
+                "most": prediction_dict(outlook.most),
+            },
+            "scenarios": scenarios,
+        }
+
+
+def main() -> None:
+    try:
+        asyncio.run(Server().run())
+    except (KeyboardInterrupt, BrokenPipeError):
+        pass
+
+
+if __name__ == "__main__":
+    main()

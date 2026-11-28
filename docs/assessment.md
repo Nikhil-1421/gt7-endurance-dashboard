@@ -50,7 +50,7 @@ PS5 ──UDP──▶ receiver ──▶ pipeline ──▶ tracking ──▶ 
 | 8. Lap prediction | `calc/prediction.py` | 3, done |
 | 9. Pace calculator | `calc/scenarios.py` | 3 engine done, 4 interface |
 | 10. Persistence | `storage/store.py` | 2, done |
-| 11. Dashboard | `web/` | 4 |
+| 11. Dashboard | `app/index.html`, a Claude artifact installed as a Mac app, talking to `tools/serve.py` | 4, built, not yet run against the PS5 |
 | 12. Reporting and export | `reports/` | 5 |
 
 Rules the design holds to:
@@ -136,7 +136,7 @@ Summary; the full layout and sources are in [telemetry-protocol.md](telemetry-pr
 | Decryption | `pycryptodome` | The only runtime dependency. A maintained Salsa20 rather than a hand-written one. |
 | Networking | `asyncio` datagram endpoint (standard library) | No dependency; one event loop for UDP, timers and later the web socket. |
 | Storage (milestone 2) | SQLite through the standard library `sqlite3`, write-ahead logging | Single file, transactional, survives a crash mid-write, no server. |
-| Web (milestone 4) | Proposed: FastAPI, uvicorn, a WebSocket, and static HTML and JavaScript with no build step | Same shape as gt7-race-engineer. To be confirmed before milestone 4. |
+| Dashboard (milestone 4) | A Claude artifact installed as a Mac app. It starts the tracker as a child process and exchanges JSON lines with it. No web server and no extra dependencies. | Chosen over a browser dashboard. An artifact page cannot reach the local network, so it only works as the installed app. |
 | Tests | `pytest` | |
 
 ## 7. Implementation plan
@@ -155,7 +155,7 @@ the answers.
 
 ## 8. Automated tests
 
-330 tests so far.
+331 tests so far.
 
 | Area | What is tested |
 | --- | --- |
