@@ -3,13 +3,11 @@
 Tracks a Gran Turismo 7 endurance race from the game's live telemetry: laps, pace, pit
 stops, and how many more laps fit in the time remaining.
 
-**Status: milestone 4 of 5, except pit detection.** Telemetry reception and decoding,
-the session clock, lap recording, storage, car and track recognition, and the pace and
-remaining-lap calculations work and are tested, including against a PS5 capture. The
-dashboard app is built but has not yet been run on a Mac against the PS5. Automatic pit
-detection is not built yet. Pit stops and race starts
-have not been captured from the game; see
-[docs/telemetry-protocol.md](docs/telemetry-protocol.md).
+**Status: milestone 4 of 5.** Telemetry reception and decoding, the session clock, lap
+recording, storage, car and track recognition, pit stop detection, and the pace, fuel
+and remaining-lap calculations work and are tested, including against PS5 recordings.
+The dashboard app has tracked a 40-minute race at Le Mans with a pit stop. What the
+recordings showed is in [docs/telemetry-protocol.md](docs/telemetry-protocol.md).
 
 ## Setup
 
@@ -131,9 +129,19 @@ All of them are estimates and are shown as such.
   on the set are off its best three.
 
 **Next stop** is the earlier of the lap the fuel reaches and the lap the tyres are meant
-to reach. **Stops to the flag** is the least number of stops for fuel or tyres. Time
-lost in the pits only comes off the laps to go when the stops are put in the
-calculator, which one button does.
+to reach. **Stops to the flag** is the least number of stops for fuel or tyres.
+
+**Pit stops** are picked up from the game's data: with the car at a standstill, the
+fuel level climbing is a refuel, and all four tyre temperatures jumping to one identical
+value is a tyre change. Each stop is listed with the time in the box, the fuel added,
+whether tyres were changed, and the time it cost: the two laps it touched less a normal
+lap each. Those two laps are left out of pace. If tyres are seen to change and no
+compound has been tapped for them, the tyre row asks which, and the tap goes on the lap
+the change was seen on.
+
+Once one stop has been measured, the stops still needed are taken off the laps to go at
+that cost, and the headline says how many. Before the first stop of a session there is
+nothing to go on, so they are not; put a number in the calculator instead.
 Its source is `app/index.html`.
 
 It needs this project folder with its `.venv` set up as above, and it only works as the
@@ -177,6 +185,7 @@ src/gt7endurance/tracking/
     track.py        track recognition from position
     tyres.py        tyre temperatures over a lap; entered compounds and tyre sets
     progress.py     how far round the lap the car is, from speed
+    pits.py         pit stops, from what happens while the car stands still
 src/gt7endurance/calc/
     pace.py         averages, fastest, which laps count
     prediction.py   remaining laps, required pace
@@ -195,7 +204,7 @@ src/gt7endurance/web/
     share.py        web server for the phone view
     phone.html      the phone page
 app/index.html      the dashboard artifact's page
-tests/              400 tests, fixtures (including a PS5 capture), and a fake console
+tests/              423 tests, fixtures (including a PS5 capture), and a fake console
 docs/
     assessment.md           architecture, feature mapping, gaps, plan
     calculations.md         pace and remaining-lap method, worked examples
@@ -204,9 +213,11 @@ docs/
 
 ## Next
 
-1. Record a capture with a pit stop and a race start, to close the remaining open
-   questions in [docs/telemetry-protocol.md](docs/telemetry-protocol.md).
-2. Pit detection, once there is a capture to build it from.
-3. Try the dashboard app in a race and fix what that shows.
+1. A race with two or more stops, to see the measured stop time carried into the
+   projection, and a stop in an online lobby, which may not look like the single-player
+   one the detector was built from.
+2. Tell the two Le Mans layouts apart; they share a finish line and an outline, so the
+   track is left unnamed there.
+3. Milestone 5: eight-hour reliability runs, history and export.
 
 The full plan is in [docs/assessment.md](docs/assessment.md).

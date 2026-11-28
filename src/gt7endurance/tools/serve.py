@@ -264,10 +264,10 @@ class Server:
     async def cmd_calc(self, c: dict) -> None:
         """what-if answers from the same engine as the live projection."""
         session = self.require_session()
-        outlook = session.outlook(self.latest_packet_id())
+        outlook = self.outlook()
         if outlook.remaining_ms is None:
             raise ValueError("the session clock has not started")
-        pits = tuple(int(v) for v in c["pit_losses_ms"]) if "pit_losses_ms" in c else self.pits()
+        pits = tuple(int(v) for v in c["pit_losses_ms"]) if "pit_losses_ms" in c else outlook.pits
         current = outlook.current_lap_elapsed_ms
         state = RaceState(outlook.remaining_ms, outlook.completed_laps, current or 0)
         reply = {"type": "reply", "id": c.get("id"), "lap_progress_known": current is not None,
@@ -300,10 +300,14 @@ class Server:
         packet = self.receiver.pipeline.state.latest
         return None if packet is None else packet.packet_id
 
-    def pits(self) -> tuple[int, ...]:
-        session = self.require_session()
-        done = len(self.store.pit_stops(session.session_id))
-        return session.config.planned_pit_losses_ms[done:]
+    def outlook(self):
+        """the projection, with the fuel in the tank so that stops still needed are counted."""
+        packet = self.receiver.pipeline.state.latest if self.receiver else None
+        live = packet is not None and self.receiver.status().value == "connected"
+        return self.require_session().outlook(
+            packet.packet_id if live else None,
+            fuel_level=None if packet is None else packet.fuel_level,
+            fuel_capacity=None if packet is None else packet.fuel_capacity)
 
     def state(self) -> dict:
         session = self.session
@@ -311,7 +315,7 @@ class Server:
         packet = receiver.pipeline.state.latest if receiver else None
         link_status = receiver.status().value if receiver else "detached"
         live = packet is not None and link_status == "connected"
-        outlook = session.outlook(packet.packet_id if live else None)
+        outlook = self.outlook()
         stats = receiver.pipeline.stats if receiver else None
         stored = self.store.session(session.session_id)
         laps = self.store.laps(session.session_id)
@@ -319,9 +323,12 @@ class Server:
         run, current_lap = lap_in_progress(self.store, session.session_id)
         current_set = tyre_rules.fitted(tyre_sets, run, current_lap)
         lap_fraction = session.lap_fraction()
-        counted = {(l.run, l.lap_number) for l in pace_calc.eligible(
-            tyre_rules.pace_laps(laps, tyre_sets))}
-        at_change = tyre_rules.change_laps(tyre_sets)
+        pit_stops = self.store.pit_stops(session.session_id)
+        pace_laps = tyre_rules.pace_laps(laps, tyre_sets, pit_stops)
+        counted = {(l.run, l.lap_number) for l in pace_calc.eligible(pace_laps)}
+        at_stop = tyre_rules.spoiled_laps(tyre_sets, pit_stops)
+        seen = {(p.run, p.lap_number): p for p in pit_stops if p.source == tyre_rules.TELEMETRY}
+        losses = session.stop_losses()
         stint = session.stint(outlook, None if packet is None else packet.fuel_level,
                               None if packet is None else packet.fuel_capacity)
         names = tyre_rules.COMPOUNDS
@@ -340,17 +347,17 @@ class Server:
                                 ("Fastest lap", outlook.pace.fastest_ms)):
                 if pace is not None:
                     scenarios.append({"label": label, **prediction_dict(
-                        predict(state, Fraction(pace), self.pits()))})
+                        predict(state, Fraction(pace), outlook.pits))})
             # what recent laps on each compound used so far would give
             for code in dict.fromkeys(s.compound for s in tyre_sets):
                 on_code = pace_calc.summarise(
-                    [l for l in tyre_rules.pace_laps(laps, tyre_sets) if compound(l) == code],
+                    [l for l in pace_laps if compound(l) == code],
                     session.config.rolling_window)
                 if on_code.rolling_ms is not None:
                     scenarios.append({
                         "label": f"{names.get(code, code)}, last {on_code.rolling_laps}",
                         "compound": code,
-                        **prediction_dict(predict(state, on_code.rolling_ms, self.pits()))})
+                        **prediction_dict(predict(state, on_code.rolling_ms, outlook.pits))})
 
         return {
             "type": "state",
@@ -398,7 +405,7 @@ class Server:
                  "kind": l.kind, "excluded": l.excluded, "corrected": l.corrected,
                  "source": l.source, "fuel_level": l.fuel_level, "tyre_temps": l.tyre_temps,
                  "compound": compound(l),
-                 "tyre_change": (l.run, l.lap_number) in at_change,
+                 "at_stop": (l.run, l.lap_number) in at_stop,
                  "counts_for_pace": (l.run, l.lap_number) in counted}
                 for l in laps
             ],
@@ -422,8 +429,10 @@ class Server:
                      # recent laps on the set against its best, and the slope over the set
                      "drop_ms": ms(s.pace.drop_ms),
                      "trend_ms_per_lap": ms(s.pace.trend_ms_per_lap)}
-                    for s in tyre_rules.summarise_sets(tyre_sets, laps)
+                    for s in tyre_rules.summarise_sets(tyre_sets, laps, pit_stops)
                 ],
+                # tyres seen to go on at a stop, with no compound entered for them yet
+                "unassigned_change_lap": session.unassigned_tyre_change(),
                 # laps a set is meant to last, entered per compound
                 "life": stored.tyre_life,
                 "life_laps": stint.tyre_life_laps,
@@ -456,8 +465,23 @@ class Server:
                 "tyre_stops": None if stint.tyres is None else stint.tyres.stops,
             },
             "pit_stops": [{"id": p.id, "duration_ms": p.duration_ms, "source": p.source}
-                          for p in self.store.pit_stops(session.session_id)],
-            "planned_pit_losses_remaining_ms": list(self.pits()),
+                          for p in pit_stops],
+            # every stop known of, by the first lap after it. seen in telemetry, or
+            # known only because new tyres were entered
+            "stops": [
+                {"run": run, "lap": lap, "seen": (run, lap) in seen,
+                 "box_ms": seen[run, lap].duration_ms if (run, lap) in seen else None,
+                 "fuel_added": seen[run, lap].detail.get("fuel_added")
+                 if (run, lap) in seen else None,
+                 "tyres_changed": seen[run, lap].detail.get("tyres_changed")
+                 if (run, lap) in seen else None,
+                 "compound": next((s.compound for s in tyre_sets
+                                   if (s.run, s.from_lap) == (run, lap)), None),
+                 "loss_ms": ms(loss)}
+                for (run, lap), loss in losses.items()
+            ],
+            "stop_loss_ms": ms(outlook.stop_loss_ms),
+            "planned_pit_losses_remaining_ms": list(outlook.pits),
             "pace": {
                 "eligible_laps": outlook.pace.eligible_laps,
                 "overall_ms": ms(outlook.pace.overall_ms),
@@ -472,6 +496,8 @@ class Server:
                 "pace_source": outlook.choice.source,
                 "compound": outlook.compound,
                 "pace_on_compound": outlook.pace_on_compound,
+                # stops still needed that were taken off at the measured cost
+                "stops_included": outlook.stops_included,
                 "pace_laps": outlook.choice.laps_used,
                 "pace_ms": ms(outlook.choice.pace_ms),
                 "lap_progress_known": outlook.prediction is not None,

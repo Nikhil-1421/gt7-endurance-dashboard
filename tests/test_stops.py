@@ -2,8 +2,9 @@ from fractions import Fraction
 
 import pytest
 
+from gt7endurance.calc.pace import PaceLap
 from gt7endurance.calc.stops import (
-    FuelLap, fuel_range, fuel_use, next_stop, set_pace, tyre_range,
+    FuelLap, fuel_range, fuel_use, next_stop, set_pace, stop_loss, tyre_range,
 )
 
 
@@ -171,3 +172,51 @@ def test_no_stop_when_both_reach_the_flag():
 
 def test_limits_are_reported_when_the_final_lap_is_unknown():
     assert next_stop(49, None, None).by_lap == 49
+
+
+# time lost at a stop
+
+def test_stop_loss_example_k_is_the_le_mans_stop():
+    # laps 2 to 7 of the race. the stop touched laps 3 and 4; lap 1 was the start lap
+    recorded = [
+        PaceLap(1, 1, 250_737, kind="start"),
+        PaceLap(1, 2, 251_008),
+        PaceLap(1, 3, 271_132, kind="pit"),
+        PaceLap(1, 4, 269_975, kind="pit"),
+        PaceLap(1, 5, 253_417),
+        PaceLap(1, 6, 252_309),
+        PaceLap(1, 7, 254_318),
+        PaceLap(1, 8, 253_492),
+    ]
+    # 541,107 for the two laps, less 251,008 before and the 253,348 average of the three after
+    assert stop_loss(recorded, 1, 4) == 541_107 - 251_008 - Fraction(760_044, 3) == 36_751
+
+
+def test_stop_loss_before_there_are_laps_after_it():
+    recorded = [PaceLap(1, 2, 251_008), PaceLap(1, 3, 271_132, kind="pit"),
+                PaceLap(1, 4, 269_975, kind="pit")]
+    assert stop_loss(recorded, 1, 4) == 541_107 - 2 * 251_008
+    assert stop_loss(recorded[:2], 1, 4) is None
+
+
+def test_stop_loss_with_laps_only_after_it():
+    recorded = [PaceLap(1, 1, 95_000, kind="start"), PaceLap(1, 2, 99_000, kind="pit"),
+                PaceLap(1, 3, 84_000), PaceLap(1, 4, 86_000)]
+    assert stop_loss(recorded, 1, 2) == 194_000 - 2 * 85_000
+
+
+def test_stop_loss_needs_both_laps_timed_and_a_normal_lap_somewhere():
+    assert stop_loss([PaceLap(1, 3, None, kind="pit"), PaceLap(1, 4, 90_000, kind="pit"),
+                      PaceLap(1, 5, 84_000)], 1, 4) is None
+    assert stop_loss([PaceLap(1, 3, 99_000, kind="pit"), PaceLap(1, 4, 90_000, kind="pit")],
+                     1, 4) is None
+    # laps of another run of the game session are not a measure
+    assert stop_loss([PaceLap(1, 3, 99_000, kind="pit"), PaceLap(1, 4, 90_000, kind="pit"),
+                      PaceLap(2, 5, 84_000)], 1, 4) is None
+
+
+def test_stop_loss_uses_at_most_three_laps_each_side():
+    recorded = [PaceLap(1, n, 80_000) for n in (1, 2)] + [PaceLap(1, n, 84_000) for n in (3, 4, 5)]
+    recorded += [PaceLap(1, 6, 100_000, kind="pit"), PaceLap(1, 7, 96_000, kind="pit")]
+    recorded += [PaceLap(1, n, 82_000) for n in (8, 9, 10)] + [PaceLap(1, 11, 70_000)]
+    assert stop_loss(recorded, 1, 7) == 196_000 - 84_000 - 82_000

@@ -13,7 +13,7 @@ from pathlib import Path
 from gt7endurance.tracking.clock import ClockState, wall_clock_ms
 from gt7endurance.tracking.laps import LapEvent, TrackerState
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 MAX_DURATION_MS = 24 * 60 * 60 * 1000
 
 _SCHEMA = """
@@ -66,7 +66,9 @@ create table pit_stops (
     lap_number integer,
     source text not null,
     corrected integer not null default 0,
-    recorded_wall_ms integer not null
+    recorded_wall_ms integer not null,
+    run integer,
+    detail text
 );
 create table tyre_sets (
     id integer primary key,
@@ -116,6 +118,10 @@ _MIGRATIONS = {
     """,
     5: """
         alter table sessions add column tyre_life text not null default '{}';
+    """,
+    6: """
+        alter table pit_stops add column run integer;
+        alter table pit_stops add column detail text;
     """,
 }
 
@@ -187,6 +193,9 @@ class StoredPitStop:
     source: str
     corrected: bool
     recorded_wall_ms: int
+    run: int | None = None
+    # for a stop seen in telemetry: fuel added, whether tyres were changed, packet ids
+    detail: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -416,20 +425,21 @@ class Store:
     # pit stops
 
     def add_pit_stop(self, session_id, duration_ms, source, started_elapsed_ms=None,
-                     lap_number=None) -> int:
+                     lap_number=None, run=None, detail=None) -> int:
+        """record a stop. lap_number is the first lap after it; duration is time at a standstill."""
         if duration_ms <= 0:
             raise ValueError("pit stop duration must be positive")
         with self._db:
             cursor = self._db.execute(
                 "insert into pit_stops (session_id, duration_ms, original_duration_ms,"
-                " started_elapsed_ms, lap_number, source, recorded_wall_ms)"
-                " values (?, ?, ?, ?, ?, ?, ?)",
+                " started_elapsed_ms, lap_number, source, recorded_wall_ms, run, detail)"
+                " values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (session_id, duration_ms, duration_ms, started_elapsed_ms, lap_number, source,
-                 self._wall_ms()),
+                 self._wall_ms(), run, None if detail is None else json.dumps(detail)),
             )
             self._event(session_id, started_elapsed_ms, "pit_stop_recorded", {
                 "pit_stop_id": cursor.lastrowid, "duration_ms": duration_ms, "source": source,
-                "lap_number": lap_number,
+                "lap_number": lap_number, "run": run, **(detail or {}),
             })
             return cursor.lastrowid
 
@@ -459,7 +469,8 @@ class Store:
                 original_duration_ms=r["original_duration_ms"],
                 started_elapsed_ms=r["started_elapsed_ms"], lap_number=r["lap_number"],
                 source=r["source"], corrected=bool(r["corrected"]),
-                recorded_wall_ms=r["recorded_wall_ms"],
+                recorded_wall_ms=r["recorded_wall_ms"], run=r["run"],
+                detail=None if r["detail"] is None else json.loads(r["detail"]),
             )
             for r in rows
         ]
@@ -493,7 +504,8 @@ class Store:
             })
         return tyre_set_id
 
-    def move_tyre_set(self, tyre_set_id: int, from_lap: int, elapsed_ms=None) -> None:
+    def move_tyre_set(self, tyre_set_id: int, from_lap: int, elapsed_ms=None,
+                      reason: str | None = None) -> None:
         if from_lap < 1:
             raise ValueError("tyres are fitted from lap 1 or later")
         row = self._db.execute("select * from tyre_sets where id = ?", (tyre_set_id,)).fetchone()
@@ -510,7 +522,7 @@ class Store:
                              (from_lap, tyre_set_id))
             self._event(row["session_id"], elapsed_ms, "tyre_set_moved", {
                 "tyre_set_id": tyre_set_id, "run": row["run"], "compound": row["compound"],
-                "from": row["from_lap"], "to": from_lap,
+                "from": row["from_lap"], "to": from_lap, "reason": reason,
             })
 
     def remove_tyre_set(self, tyre_set_id: int, elapsed_ms=None) -> None:

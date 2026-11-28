@@ -252,7 +252,7 @@ def test_database_uses_write_ahead_logging_and_a_schema_version(tmp_path):
     Store(path).close()
     raw = sqlite3.connect(path)
     assert raw.execute("pragma journal_mode").fetchone()[0] == "wal"
-    assert raw.execute("pragma user_version").fetchone()[0] == 6
+    assert raw.execute("pragma user_version").fetchone()[0] == 7
     raw.execute("pragma user_version = 99")
     raw.commit()
     raw.close()
@@ -330,7 +330,7 @@ def test_version_1_database_is_upgraded_in_place(tmp_path):
     upgraded.close()
 
     raw = sqlite3.connect(path)
-    assert raw.execute("pragma user_version").fetchone()[0] == 6
+    assert raw.execute("pragma user_version").fetchone()[0] == 7
     raw.close()
 
 
@@ -419,3 +419,17 @@ def test_tyre_life_is_kept_per_compound_and_audited(store):
     for laps in (0, -3, 1000):
         with pytest.raises(ValueError):
             store.set_tyre_life(session_id, "RM", laps)
+
+
+def test_a_stop_seen_in_telemetry_keeps_what_was_seen(store):
+    session_id = store.create_session(CONFIG)
+    detail = {"fuel_added": 16.96, "tyres_changed": True, "lap_count": 4}
+    store.add_pit_stop(session_id, 13_897, "telemetry", started_elapsed_ms=777_000, lap_number=4,
+                       run=1, detail=detail)
+    store.add_pit_stop(session_id, 60_000, "manual")
+
+    seen, entered = store.pit_stops(session_id)
+    assert (seen.run, seen.lap_number, seen.duration_ms, seen.detail) == (1, 4, 13_897, detail)
+    assert (entered.run, entered.detail) == (None, None)
+    recorded = [e for e in store.events(session_id) if e.type == "pit_stop_recorded"][0]
+    assert (recorded.payload["fuel_added"], recorded.payload["run"]) == (16.96, 1)

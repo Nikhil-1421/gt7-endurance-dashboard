@@ -171,3 +171,29 @@ def next_stop(fuel_last_lap: int | None, tyre_last_lap: int | None,
     by_lap = min(known.values())
     reasons = [reason for reason, lap in known.items() if lap == by_lap]
     return NextStop(by_lap, " and ".join(reasons))
+
+
+def stop_loss(laps, run: int, first_lap: int, window: int = 3) -> Fraction | None:
+    """time one pit stop cost, from the two laps it touched.
+
+    the stop is spread over the lap before `first_lap` and `first_lap` itself:
+    one holds the stop and the other the drive into or out of the pits. the
+    loss is their two times less a normal lap each, a normal lap being the
+    average of up to `window` counted laps just before the stop for the first
+    and just after it for the second. with counted laps on one side only,
+    that side stands in for both. laps are PaceLap-like, with the stop's own
+    laps not counted.
+    """
+    times = {l.lap_number: l.duration_ms for l in laps if l.run == run}
+    into, out = times.get(first_lap - 1), times.get(first_lap)
+    if into is None or out is None:
+        return None
+    counted = sorted((l.lap_number, l.duration_ms) for l in laps
+                     if l.run == run and l.duration_ms is not None and l.kind == NORMAL
+                     and not l.excluded)
+    before = [ms for number, ms in counted if number < first_lap - 1][-window:]
+    after = [ms for number, ms in counted if number > first_lap][:window]
+    if not before and not after:
+        return None
+    before, after = before or after, after or before
+    return into + out - Fraction(sum(before), len(before)) - Fraction(sum(after), len(after))

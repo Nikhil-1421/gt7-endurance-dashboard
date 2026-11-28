@@ -90,6 +90,10 @@ def projection_text(outlook: Outlook) -> str:
     if outlook.fewest.race_additional_laps != outlook.most.race_additional_laps:
         text += (f"; {outlook.fewest.race_additional_laps} to {outlook.most.race_additional_laps} "
                  "across recent lap times")
+    if outlook.stops_included:
+        text += (f"; includes {outlook.stops_included} stop"
+                 f"{'' if outlook.stops_included == 1 else 's'} still to make at "
+                 f"~{outlook.stop_loss_ms / 1000:.0f} s each")
     if p.lap_in_progress_at_expiry:
         text += (f"; {p.additional_laps} before the time runs out, plus the lap in progress "
                  "then")
@@ -123,7 +127,9 @@ def status_lines(session: SessionTracker, receiver: TelemetryReceiver) -> list[s
 
     packet = receiver.pipeline.state.latest
     live = packet is not None and link is LinkStatus.CONNECTED
-    outlook = session.outlook(packet.packet_id if live else None)
+    outlook = session.outlook(packet.packet_id if live else None,
+                              fuel_level=None if packet is None else packet.fuel_level,
+                              fuel_capacity=None if packet is None else packet.fuel_capacity)
     line = (f"{link.value:<12} elapsed {format_clock(outlook.elapsed_ms)}  "
             f"remaining {format_clock(outlook.remaining_ms)}  laps completed {outlook.completed_laps}")
     if live and outlook.current_lap_elapsed_ms is not None:

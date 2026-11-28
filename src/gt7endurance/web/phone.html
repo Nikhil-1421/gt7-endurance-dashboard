@@ -245,7 +245,8 @@ function renderPad(tyres, session) {
   for (const button of $("pad-buttons").querySelectorAll("button[data-code]")) button.classList.toggle("on", Boolean(latest) && button.dataset.code === latest.compound);
 
   const lapNow = tyres ? tyres.lap_in_progress : null, fresh = Boolean(latest) && latest.from_lap >= lapNow;
-  $("pad-status").textContent = fresh ? `${latest.name} from lap ${latest.from_lap}, ${latest.from_lap > lapNow ? "the next lap" : "this lap"}`
+  const unentered = tyres ? tyres.unassigned_change_lap : null;
+  $("pad-status").textContent = unentered != null ? `New tyres went on at the stop, from lap ${unentered}. Tap which.` : fresh ? `${latest.name} from lap ${latest.from_lap}, ${latest.from_lap > lapNow ? "the next lap" : "this lap"}`
     : current ? `${current.name}, ${plural(current.laps, "lap")} done since lap ${current.from_lap}` : "Not set";
   const actionKey = fresh ? `${latest.id}:${latest.from_lap}:${lapNow}:${session.status}` : "";
   if (actionKey !== pad.actionKey) {
@@ -323,6 +324,7 @@ function render(state) {
     sub.replaceChildren(el("strong", "", `${at.total_at_flag} at the flag`), document.createTextNode(` ${paceText}`));
     if (at.lap_in_progress_at_expiry) chips.push(`${at.laps_before_time_runs_out} before the time runs out, plus the lap in progress then`);
     if (projection.fewest.laps_to_go !== projection.most.laps_to_go) chips.push(`${projection.fewest.laps_to_go} to ${projection.most.laps_to_go} across recent lap times`);
+    if (projection.stops_included) chips.push(`includes ${plural(projection.stops_included, "stop")} still to make, ${(state.stop_loss_ms / 1000).toFixed(0)} s each`);
   } else if (projection.fewest) {
     big.textContent = `${projection.fewest.laps_to_go}–${projection.most.laps_to_go}`;
     sub.textContent = `${paceText}. A range until the next lap starts.`;
@@ -371,7 +373,7 @@ function render(state) {
     const tags = el("td");
     if (item.compound) tags.append(el("span", "tag", item.compound));
     if (item.kind !== "normal") tags.append(el("span", `tag ${item.kind}`, `${item.kind} lap`));
-    else if (item.tyre_change) tags.append(el("span", "tag", "tyre change"));
+    else if (item.at_stop) tags.append(el("span", "tag", "pit stop"));
     if (item.excluded) tags.append(el("span", "tag", "left out"));
     row.append(tags);
     return row;

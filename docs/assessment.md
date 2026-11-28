@@ -119,7 +119,8 @@ Summary; the full layout and sources are in [telemetry-protocol.md](telemetry-pr
 | Speed, position | measured | 0x4C, 0x04 | corroborated |
 | Connection status and data age | calculated | arrival time of the last valid packet | implemented |
 | Packet loss | calculated | gaps in `packet_id` (0x70) | implemented |
-| Pit stop | inferred | fuel level rising, speed, tyre temperatures | heuristic; needs capture (question 4) |
+| Pit stop | measured | while the car is at a standstill: fuel level rising (refuel), and all four tyre temperatures jumping to one identical value (tyre change). Time in the box, fuel added and whether tyres were changed are recorded (`tracking/pits.py`) | built from one stop in a single-player race at Le Mans; one false-positive-free 40-minute race. Online lobbies not yet seen. A stop with no fuel and no tyres is not detected |
+| Time lost at a stop | calculated | the two laps the stop touched, less a normal lap each | 36.8 s for the Le Mans stop |
 
 ## 5. Telemetry gaps
 
@@ -153,7 +154,7 @@ Summary; the full layout and sources are in [telemetry-protocol.md](telemetry-pr
 | --- | --- | --- |
 | **1. Telemetry** (this commit) | Receiver, heartbeat, decryption, decoder, validation, sequencing, link status, capture and replay, `watch` and `record` tools | Tests pass; `watch` shows live values from a PS5; a capture is recorded |
 | **1b. Capture validation** (started) | Real captures as fixtures; answers to the open questions; corrections to the decoder if any. First capture added: decoder confirmed, no corrections needed. | Each open question is closed with a capture, or explicitly left open |
-| **2. Core tracking** (done except pit detection) | Session clock with persisted state; lap detector guarded against duplicates by lap number; SQLite storage with an append-only event log; manual pit-stop records; `track` tool. Automatic pit detection waits for a capture with a pit stop. | Replaying a capture twice produces identical lap records; a restart at any point in the capture loses and duplicates nothing |
+| **2. Core tracking** (done) | Session clock with persisted state; lap detector guarded against duplicates by lap number; SQLite storage with an append-only event log; manual pit-stop records; `track` tool. Automatic pit detection waits for a capture with a pit stop. | Replaying a capture twice produces identical lap records; a restart at any point in the capture loses and duplicates nothing |
 | **3. Calculation engine** (done) | Overall and rolling pace with explicit handling of start, pit, untimed and excluded laps; remaining-lap prediction that accounts for the lap in progress; planned pit stops; target-pace and required-pace scenarios; prediction ranges. Method and worked examples in [calculations.md](calculations.md). | Every documented worked example reproduces by hand; property tests hold |
 | **4. Interface** | Live dashboard; pace calculator; connection and data-age display; measured, entered, calculated and projected values visually distinct | All critical values on one screen; calculator answers each question in the context document |
 | **5. Reliability and reporting** | Eight-hour replay and simulator runs; restart and interruption tests; memory profile; history, comparison, CSV and JSON export | Eight simulated hours with injected interruptions and restarts give correct, duplicate-free records and flat memory |
@@ -163,7 +164,7 @@ the answers.
 
 ## 8. Automated tests
 
-400 tests so far.
+423 tests so far.
 
 | Area | What is tested |
 | --- | --- |

@@ -323,6 +323,15 @@ td.actions { text-align: right; }
         </div>
       </div>
       <div class="panel">
+        <div class="eyebrow">Pit stops</div>
+        <div class="scroll">
+          <table>
+            <thead><tr><th title="The lap into the pits and the first lap after the stop. Neither counts for pace.">Laps</th><th title="Time at a standstill while the car was worked on, measured">In the box</th><th>Fuel added</th><th>Tyres</th><th title="The two laps at the stop, less a normal lap each: up to 3 counted laps before the stop and up to 3 after it">Time lost</th></tr></thead>
+            <tbody id="stop-rows"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="panel">
         <div class="eyebrow">Tyre sets, as entered</div>
         <div class="scroll">
           <table>
@@ -438,7 +447,8 @@ function renderPad(tyres, session) {
   for (const button of $("pad-buttons").querySelectorAll("button[data-code]")) button.classList.toggle("on", button.dataset.code === latest?.compound);
 
   const lapNow = tyres?.lap_in_progress, fresh = latest && latest.from_lap >= lapNow;
-  $("pad-status").textContent = fresh ? `${latest.name} from lap ${latest.from_lap}, ${latest.from_lap > lapNow ? "the next lap" : "this lap"}`
+  const unentered = tyres?.unassigned_change_lap;
+  $("pad-status").textContent = unentered != null ? `New tyres went on at the stop, from lap ${unentered}. Tap which.` : fresh ? `${latest.name} from lap ${latest.from_lap}, ${latest.from_lap > lapNow ? "the next lap" : "this lap"}`
     : current ? `${current.name}, ${plural(current.laps, "lap")} done since lap ${current.from_lap}` : "Not set";
   const actionKey = fresh && !app.sample ? `${latest.id}:${latest.from_lap}:${lapNow}:${session.status}` : "";
   if (actionKey !== app.padActionKey) {
@@ -452,7 +462,7 @@ function renderPad(tyres, session) {
     $("pad-actions").replaceChildren(...actions);
   }
   const next = tyres?.next_from_lap;
-  $("pad-hint").textContent = next == null ? "" : session.status !== "running" ? "Tap what is on the car. Before the start it counts from lap 1."
+  $("pad-hint").textContent = next == null ? "" : unentered != null ? `The tyre change was seen in the game's data, so a tap counts from lap ${unentered}.` : session.status !== "running" ? "Tap what is on the car. Before the start it counts from lap 1."
     : tyres.lap_fraction == null ? `Tap what goes on in the pits. A tap now counts from lap ${next}, the lap in progress: how far round the car is will not be known until the next lap.`
     : next > lapNow ? `Tap what goes on in the pits. A tap now counts from lap ${next}: the car is past halfway round lap ${lapNow}.`
     : `Tap what goes on in the pits. A tap now counts from lap ${next}: the car is in the first half of it.`;
@@ -516,8 +526,39 @@ function renderStint(state) {
   const parts = [];
   if (racing && stint?.fuel_stops != null) parts.push(`fuel ${stint.fuel_stops}`);
   if (racing && stint?.tyre_stops != null) parts.push(`tyres ${stint.tyre_stops}`);
-  $("s-stops-note").textContent = needed == null ? "" : `at least, ${parts.join(", ")}; one stop can do both. Time lost in the pits is not taken off the laps to go unless you put the stops in the calculator.`;
-  $("s-stops-use").classList.toggle("hidden", !needed || app.sample);
+  const counted = state.projection.stops_included, cost = state.stop_loss_ms;
+  $("s-stops-note").textContent = needed == null ? "" : `at least, ${parts.join(", ")}; one stop can do both. ${
+    needed === 0 ? "" : counted ? `Already taken off the laps to go, at the ${(cost / 1000).toFixed(0)} s your stops have cost.`
+    : cost != null ? "Not taken off the laps to go: stops were planned when the session was set up."
+    : "Not taken off the laps to go yet: no stop has been measured in this session."}`;
+  $("s-stops-use").classList.toggle("hidden", !needed || Boolean(counted) || app.sample);
+}
+function renderStops(state) {
+  const rows = (state.stops || []).map((stop) => {
+    const row = el("tr");
+    row.append(el("td", "num", stop.run > 1 ? `${stop.lap - 1} and ${stop.lap} (run ${stop.run})` : `${stop.lap - 1} and ${stop.lap}`));
+    row.append(el("td", "num", stop.box_ms == null ? "–" : `${(stop.box_ms / 1000).toFixed(1)} s`));
+    row.append(el("td", "num", stop.fuel_added == null ? "–" : stop.fuel_added ? `${stop.fuel_added.toFixed(1)} l` : "none"));
+    const tyres = el("td");
+    if (stop.compound) tyres.append(el("span", "tag compound", stop.compound));
+    tyres.append(document.createTextNode(stop.tyres_changed ? (stop.compound ? "changed" : "changed, not entered") : stop.seen ? "kept" : "entered by you"));
+    row.append(tyres);
+    const loss = el("td", "time", stop.loss_ms == null ? "–" : `${(stop.loss_ms / 1000).toFixed(1)} s`);
+    if (stop.loss_ms == null) loss.title = "Worked out once both laps and a normal lap are timed";
+    row.append(loss);
+    return row;
+  });
+  if (!rows.length) {
+    const empty = el("tr");
+    const cell = el("td", "", "No pit stop yet. A stop is picked up when the car is refuelled or its tyres are changed.");
+    cell.colSpan = 5;
+    cell.style.color = "var(--dim)";
+    cell.style.whiteSpace = "normal";
+    empty.append(cell);
+    rows.push(empty);
+  }
+  $("stop-rows").replaceChildren(...rows);
+  $("c-loss").placeholder = state.stop_loss_ms != null ? (state.stop_loss_ms / 1000).toFixed(0) : "60";
 }
 function renderFitted(tyres) {
   const current = tyres?.sets.find((s) => s.id === tyres.current_set_id);
@@ -632,7 +673,8 @@ function render() {
     if (at.lap_in_progress_at_expiry) chips.push([`${at.laps_before_time_runs_out} before the time runs out, plus the lap in progress then`, true]);
     if (at.overrun_ms != null) chips.push([`last lap ends about ${Math.round(at.overrun_ms / 1000)} s after time is up`, true]);
     if (projection.fewest.laps_to_go !== projection.most.laps_to_go) chips.push([`${projection.fewest.laps_to_go} to ${projection.most.laps_to_go} across recent lap times`, true]);
-    if (at.pit_loss_ms) chips.push([`includes ${Math.round(at.pit_loss_ms / 1000)} s of planned pit stops`, false]);
+    if (projection.stops_included) chips.push([`includes ${plural(projection.stops_included, "stop")} still to make, ${(state.stop_loss_ms / 1000).toFixed(0)} s each as measured`, true]);
+    else if (at.pit_loss_ms) chips.push([`includes ${Math.round(at.pit_loss_ms / 1000)} s of planned pit stops`, false]);
   } else if (projection.fewest) {
     label.textContent = "Laps to go";
     big.textContent = `${projection.fewest.laps_to_go}–${projection.most.laps_to_go}`;
@@ -668,6 +710,7 @@ function render() {
   renderFitted(state.tyres);
   renderPad(state.tyres, session);
   renderStint(state);
+  renderStops(state);
   renderSets(state.tyres);
 
   renderLaps(laps, pace.fastest_ms);
@@ -703,7 +746,7 @@ function renderLaps(laps, fastestMs) {
     row.append(tyres);
     const tags = el("td");
     if (item.kind !== "normal") tags.append(el("span", `tag ${item.kind}`, `${item.kind} lap`));
-    else if (item.tyre_change) tags.append(el("span", "tag change", "tyre change, not counted"));
+    else if (item.at_stop) tags.append(el("span", "tag change", "pit stop, not counted"));
     if (item.excluded) tags.append(el("span", "tag", "excluded"));
     if (item.corrected) tags.append(el("span", "tag", "corrected"));
     if (item.source === "missing" && item.duration_ms == null) tags.append(el("span", "tag", "time not received"));
@@ -928,11 +971,11 @@ function sampleLaps() {
   for (let number = 1; number <= 47; number++) {
     const kind = number === 1 ? "start" : number === 43 || number === 44 ? "pit" : "normal";
     const duration_ms = number === 1 ? 75934 : recent[number] ?? 74727 + spread[number % 5] + (number <= 19 ? 1 : 0);
-    const fuel_level = number <= 42 ? 100 - 1.95 * number : 98.6 - 1.95 * (number - 43);
+    const fuel_level = 100 - number * 10 / 48;
     const warm = number < 44 ? Math.min(number, 6) : Math.min(number - 43, 6);
     const average = [58 + warm * 1.1, 60 + warm * 1.6, 57 + warm * 0.7, 58 + warm * 0.9];
     const tyre_temps = { average, low: average.map((t) => t - 4), peak: average.map((t, i) => t + (i < 2 ? 14 : 3)), samples: 4470, complete: true };
-    laps.push({ id: number, run: 1, number, duration_ms, kind, excluded: false, corrected: false, source: "telemetry", fuel_level, tyre_temps, compound: number < 44 ? "RM" : "RH", tyre_change: number === 43 || number === 44, counts_for_pace: kind === "normal" });
+    laps.push({ id: number, run: 1, number, duration_ms, kind, excluded: false, corrected: false, source: "telemetry", fuel_level, tyre_temps, compound: number < 44 ? "RM" : "RH", at_stop: number === 43 || number === 44, counts_for_pace: kind === "normal" });
   }
   return laps;
 }
@@ -951,22 +994,25 @@ function sampleTyres(laps) {
     set.trend_ms_per_lap = null;
   }
   // racing hards given 30 laps from lap 44: laps 44 to 73
-  return { run: 1, lap_in_progress: 48, lap_fraction: 0.42, next_from_lap: 48, current_set_id: 2, sets, life: { RH: 30 }, life_laps: 30, last_lap: 73, laps_after_this: 25, previous_sets: [] };
+  return { run: 1, lap_in_progress: 48, lap_fraction: 0.42, next_from_lap: 48, current_set_id: 2, sets, life: { RH: 30 }, life_laps: 30, last_lap: 73, laps_after_this: 25, previous_sets: [], unassigned_change_lap: null };
 }
 const SAMPLE = {
   type: "state",
   link: { status: "connected", age_ms: 9, bound: true, accepted: 216480, missed: 0, rejected: 0, handler_errors: 0, last_error: null },
   session: { id: 0, status: "running", finished: false, duration_ms: 7200000, elapsed_ms: 3611400, remaining_ms: 3588600, car: "AMG GT3 '20", car_code: 3531, track: "Willow Springs International Raceway: Big Willow", clock_mode: "real", clock_adjust_ms: 0, armed_lap_count: 1, capture_file: null },
-  live: { is_live: true, lap_count: 48, current_lap_ms: 31200, fuel_level: 90.0, fuel_capacity: 100, speed_kmh: 214, paused: false, tyre_temps: [71.4, 78.9, 63.2, 66.8] },
+  live: { is_live: true, lap_count: 48, current_lap_ms: 31200, fuel_level: 89.9, fuel_capacity: 100, speed_kmh: 214, paused: false, tyre_temps: [71.4, 78.9, 63.2, 66.8] },
   laps: sampleLaps(),
   pit_stops: [], planned_pit_losses_remaining_ms: [],
-  // 90 l at 1.95 l a lap, 42% of lap 48 driven, 49 laps to go: the flag falls on lap 96
-  fuel: { per_lap: 1.95, laps_used: 5, lowest: 1.95, highest: 1.95, laps_in_tank: 46.15, last_lap: 93, needed_to_flag: 94.73, short_by: 4.73 },
-  stint: { final_lap: 96, next_stop: { by_lap: 73, reason: "tyres" }, stops_needed: 1, fuel_stops: 1, tyre_stops: 1 },
+  // a race with little fuel use: 89.9 l at 0.21 l a lap, 42% of lap 48 driven, 49 laps to go, the flag on lap 96
+  fuel: { per_lap: 0.208, laps_used: 5, lowest: 0.208, highest: 0.208, laps_in_tank: 431.52, last_lap: 478, needed_to_flag: 10.12, short_by: 0 },
+  stint: { final_lap: 96, next_stop: { by_lap: 73, reason: "tyres" }, stops_needed: 1, fuel_stops: 0, tyre_stops: 1 },
+  // the tyre stop on laps 43 and 44: 164.269 s, against 74.603 s before and 74.375 s after
+  stops: [{ run: 1, lap: 44, seen: true, box_ms: 6300, fuel_added: 0, tyres_changed: true, compound: "RH", loss_ms: 15291 }],
+  stop_loss_ms: 15291,
   pace: { eligible_laps: 44, overall_ms: 74699, rolling_ms: 74503, rolling_laps: 5, rolling_window: 5, last_ms: 74190, fastest_ms: 74190, slowest_ms: 74988 },
   projection: {
-    pace_source: "rolling", pace_laps: 3, pace_ms: 74375, compound: "RH", pace_on_compound: true, lap_progress_known: true,
-    at_pace: { pace_ms: 74375, laps_before_time_runs_out: 48, total_before_time_runs_out: 95, laps_to_go: 49, total_at_flag: 96, current_lap_completes: true, lap_in_progress_at_expiry: true, overrun_ms: 24575, time_to_last_lap_ms: 3538800, pit_loss_ms: 0, assumptions: [] },
+    pace_source: "rolling", pace_laps: 3, pace_ms: 74375, compound: "RH", pace_on_compound: true, stops_included: 1, lap_progress_known: true,
+    at_pace: { pace_ms: 74375, laps_before_time_runs_out: 48, total_before_time_runs_out: 95, laps_to_go: 49, total_at_flag: 96, current_lap_completes: true, lap_in_progress_at_expiry: true, overrun_ms: 39866, time_to_last_lap_ms: 3554091, pit_loss_ms: 15291, assumptions: [] },
     fewest: { laps_to_go: 49 }, most: { laps_to_go: 49 },
   },
   scenarios: [

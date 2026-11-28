@@ -19,10 +19,11 @@ That leaves out:
 - laps whose time was never received;
 - laps the user has excluded.
 
-- the two laps either side of a tyre change the driver has entered: the first lap on the
-  new set and the lap before it. One of them holds the stop and the other the drive
-  into or out of the pits; which is which depends on where the pit box is, so both are
-  left out. A set entered from lap 1 is the start, not a change.
+- the two laps at each pit stop: the first lap after it and the lap before that. One of
+  them holds the stop and the other the drive into or out of the pits; which is which
+  depends on where the pit box is, so both are left out. A stop is known either because
+  it was seen in telemetry or because the driver entered new tyres from a lap. A set
+  entered from lap 1 is the start, not a stop.
 
 Those laps are still stored and still count as completed laps.
 
@@ -270,9 +271,36 @@ forces no stop. In examples H and J together, with the flag on lap 51 for H: fue
 lap 49 and there is no tyre limit, so the stop is at the end of lap 49, for fuel.
 
 Stops to the flag is the larger of the refuelling stops and the tyre changes, since one
-stop can do both. It is a floor, not a plan. The laps-to-go projection does not take
-time lost in those stops off by itself; that happens when the stops are entered in the
-calculator with the time each one costs.
+stop can do both. It is a floor, not a plan.
+
+## Time lost at a pit stop
+
+A stop is spread over two laps. Its cost is their two times, less a normal lap each:
+the average of up to 3 counted laps just before the stop for the first, and of up to 3
+counted laps just after it for the second. With counted laps on one side only, that
+side stands in for both, and the figure settles as laps after the stop come in. What a
+stop costs in a session is the mean of its measured stops.
+
+### Example K: the Le Mans stop
+
+Lap 2 was 251.008 s. The stop touched lap 3, 271.132 s, and lap 4, 269.975 s. Laps 5,
+6 and 7 were 253.417, 252.309 and 254.318 s, average 253.348 s. Lap 1 was the start lap.
+
+- the two laps: 541.107 s
+- less 251.008 before and 253.348 after: **36.751 s**
+
+## Stops still to come in the projection
+
+Once a stop has been measured, the projection takes off the stops still needed, at that
+cost each. How many are needed depends on how many laps are left, which depends on the
+time the stops take, so the count is found by trial: with 0 stops taken off, work out
+the laps to go and the stops that many laps need; if more are needed than were taken
+off, try one more. The first count that is enough is used. Stops for fuel can only be
+counted when the fuel in the tank is known.
+
+This is not done when pit stops were planned as the session was set up; those are used
+as given. Before the first stop of a session has been measured nothing is taken off.
+The calculator uses the same stops unless it is given its own.
 
 ## Which lap new tyres count from
 

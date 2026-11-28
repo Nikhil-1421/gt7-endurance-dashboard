@@ -201,8 +201,14 @@ def test_serve_runs_a_session_from_commands_and_reports_state(tmp_path):
         assert lived["tyres"]["laps_after_this"] == 5 - lived["tyres"]["lap_in_progress"]
         assert lived["stint"]["tyre_stops"] >= 1 and lived["stint"]["stops_needed"] >= 1
         # the laps either side of the change to hards no longer count for pace
-        assert [(l["tyre_change"], l["counts_for_pace"]) for l in lived["laps"][:3]] == [
+        assert [(l["at_stop"], l["counts_for_pace"]) for l in lived["laps"][:3]] == [
             (True, False), (True, False), (False, True)]
+        # that tyre change is a stop, and what it cost is measured from its two laps
+        (stop,) = lived["stops"]
+        assert (stop["lap"], stop["seen"], stop["compound"]) == (2, False, "RH")
+        assert stop["loss_ms"] is not None and lived["stop_loss_ms"] is None
+        assert lived["projection"]["stops_included"] == 0
+        assert lived["tyres"]["unassigned_change_lap"] is None
         serve.send(cmd="tyre_life", compound="RH", laps=None)
         serve.read(lambda m: m["type"] == "state" and m["tyres"]["life"] == {})
         serve.send(cmd="tyre_life", compound="RH", laps=0)

@@ -18,6 +18,7 @@ from gt7endurance.calc.stops import SetPace, set_pace
 
 POSITIONS = ("front_left", "front_right", "rear_left", "rear_right")
 PIT = "pit"
+TELEMETRY = "telemetry"
 
 COMPOUNDS = {
     "CH": "Comfort Hard",
@@ -138,9 +139,30 @@ def change_laps(sets) -> set[tuple[int, int]]:
     return spoiled
 
 
-def pace_laps(laps, sets) -> list[PaceLap]:
-    """laps as the pace figures see them, with laps at a tyre change counted as pit laps."""
-    spoiled = change_laps(sets)
+def stop_first_laps(sets, stops=()) -> set[tuple[int, int]]:
+    """the first lap after each pit stop known of, as (run, lap).
+
+    a stop is known either because the driver entered new tyres from a lap or
+    because one was seen in telemetry.
+    """
+    first = {(s.run, s.from_lap) for s in sets if s.from_lap > 1}
+    first.update((s.run, s.lap_number) for s in stops
+                 if s.source == TELEMETRY and s.run is not None and s.lap_number is not None
+                 and s.lap_number > 1)
+    return first
+
+
+def spoiled_laps(sets, stops=()) -> set[tuple[int, int]]:
+    """laps a pit stop spoils for pace: the first lap after it and the lap before that."""
+    spoiled = set()
+    for run, lap in stop_first_laps(sets, stops):
+        spoiled.update({(run, lap - 1), (run, lap)})
+    return spoiled
+
+
+def pace_laps(laps, sets, stops=()) -> list[PaceLap]:
+    """laps as the pace figures see them, with the laps at a pit stop counted as pit laps."""
+    spoiled = spoiled_laps(sets, stops)
     return [
         PaceLap(l.run, l.lap_number, l.duration_ms,
                 PIT if l.kind == pace_calc.NORMAL and (l.run, l.lap_number) in spoiled
@@ -163,7 +185,7 @@ class SetSummary:
     pace: SetPace
 
 
-def summarise_sets(sets, laps) -> list[SetSummary]:
+def summarise_sets(sets, laps, stops=()) -> list[SetSummary]:
     """what was recorded on each set, in the order the sets were fitted."""
     ordered = sorted(sets, key=lambda s: (s.run, s.from_lap))
     on_set = {s.id: [] for s in ordered}
@@ -175,7 +197,7 @@ def summarise_sets(sets, laps) -> list[SetSummary]:
     summaries = []
     for tyre_set in ordered:
         mine = on_set[tyre_set.id]
-        counted = pace_calc.eligible(pace_laps(mine, ordered))
+        counted = pace_calc.eligible(pace_laps(mine, ordered, stops))
         pace = pace_calc.summarise(counted, 1)
         whole = [l.tyre_temps for l in mine if l.tyre_temps and l.tyre_temps["complete"]]
         samples = sum(t["samples"] for t in whole)

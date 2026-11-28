@@ -8,10 +8,12 @@ from gt7endurance.storage.store import SessionConfig, Store
 from gt7endurance.telemetry.capture import CaptureReader
 from gt7endurance.telemetry.packet import decode
 from gt7endurance.telemetry.pipeline import TelemetryPipeline, TelemetrySample
+from gt7endurance.calc.prediction import RaceState, predict
 from gt7endurance.tracking.clock import ENDED, NOT_STARTED, RUNNING
 from gt7endurance.tracking.session import SessionTracker
 
 CAPTURE = Path(__file__).parent / "fixtures" / "captures" / "ps5-20261127-154926.gt7cap"
+LE_MANS_STOP = Path(__file__).parent / "fixtures" / "captures" / "ps5-lemans-pitstop-20261127.gt7cap"
 TEN_MINUTES = SessionConfig(duration_ms=600_000)
 TICK_NS = 1_001_000_000 // 60
 
@@ -385,6 +387,109 @@ def test_no_fuel_figures_before_the_start_or_without_a_reading(tmp_path):
         None, None, None, None)
     last = drive(session, time, [(0, None), (1, None), (2, 90_000), (3, 84_000), (4, 84_000)])
     assert session.stint(session.outlook(last), None, None).fuel is None
+
+
+@pytest.fixture(scope="module")
+def le_mans_stop():
+    return list(CaptureReader(LE_MANS_STOP))
+
+
+def joined_before_the_stop(tmp_path, records):
+    """a session whose clock was started by hand, as when joining a race on lap 3."""
+    time = FakeTime(mono_ns=records[0][0])
+    store, session = new_session(tmp_path, time, config=THREE_HOURS)
+    session.start()
+    return time, store, session
+
+
+def test_a_pit_stop_seen_in_telemetry_is_recorded_once(tmp_path, le_mans_stop):
+    time, store, session = joined_before_the_stop(tmp_path, le_mans_stop)
+    notices = []
+    session.on_change = notices.append
+    replay(session, time, le_mans_stop)
+
+    (stop,) = store.pit_stops(session.session_id)
+    # the car was worked on with the lap counter at 4, a few metres into that lap
+    assert (stop.source, stop.run, stop.lap_number) == ("telemetry", 1, 4)
+    assert stop.duration_ms == round(833 * 1001 / 60) == 13_897
+    assert (stop.detail["fuel_added"], stop.detail["tyres_changed"]) == (16.96, True)
+    assert notices[-1] == "pit stop: 17.0 l of fuel and new tyres, 13.9 s in the box"
+    # lap 3 was recorded on the way; both laps at the stop are kept out of pace
+    assert [lap.lap_number for lap in store.laps(session.session_id)] == [3]
+    assert session.outlook(None).pace.eligible_laps == 0
+
+
+def test_tyres_seen_to_change_wait_for_a_compound_and_give_it_their_lap(tmp_path, le_mans_stop):
+    time, store, session = joined_before_the_stop(tmp_path, le_mans_stop)
+    replay(session, time, le_mans_stop[:2000])
+    assert session.unassigned_tyre_change() is None
+    replay(session, time, le_mans_stop[2000:])
+
+    assert session.unassigned_tyre_change() == 4
+    assert session.lap_for_new_tyres() == 4
+    session.set_tyres("RM")
+    assert [(s.from_lap, s.compound) for s in store.tyre_sets(session.session_id)] == [(4, "RM")]
+    assert session.unassigned_tyre_change() is None
+
+
+def test_a_pick_one_lap_out_is_moved_to_the_lap_the_tyres_changed_on(tmp_path, le_mans_stop):
+    time, store, session = joined_before_the_stop(tmp_path, le_mans_stop)
+    replay(session, time, le_mans_stop[:600])
+    # picked on the way in, and put on lap 3 because the position on the lap is unknown here
+    session.set_tyres("RS", 1)
+    session.set_tyres("RM")
+    assert [s.from_lap for s in store.tyre_sets(session.session_id)] == [1, 3]
+    replay(session, time, le_mans_stop[600:])
+
+    assert [(s.from_lap, s.compound) for s in store.tyre_sets(session.session_id)] == [
+        (1, "RS"), (4, "RM")]
+    moved = [e.payload for e in store.events(session.session_id) if e.type == "tyre_set_moved"]
+    assert [(m["from"], m["to"], m["reason"]) for m in moved] == [
+        (3, 4, "matched to the tyre change seen in telemetry")]
+
+
+def test_time_lost_at_a_stop_is_measured_and_taken_off_for_stops_still_needed(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, config=THREE_HOURS)
+    session.set_tyres("RM")
+    drive(session, time, [(0, None), (1, None), (2, 90_000)] + [(n, 84_000) for n in range(3, 7)])
+    session.set_tyres("RS", 7)
+    last = drive(session, time, [(7, 100_000), (8, 104_000)] + [(n, 80_000) for n in range(9, 12)],
+                 start_id=2000)
+
+    # laps 6 and 7 are the stop: 204 s, against 84 s before and 80 s after
+    assert session.stop_losses() == {(1, 7): 40_000}
+    assert session.stop_loss_ms() == 40_000
+
+    # without the fuel in the tank no stop can be said to be needed
+    plain = session.outlook(last)
+    assert (plain.stops_included, plain.pits, plain.stop_loss_ms) == (0, (), 40_000)
+
+    # 80 l in a 100 l tank at 2 l a lap, with about 130 laps still to go
+    outlook = session.outlook(last, fuel_level=80.0, fuel_capacity=100.0)
+    stint = session.stint(outlook, 80.0, 100.0)
+    assert outlook.stops_included == stint.stops_needed == 2
+    assert outlook.pits == (40_000, 40_000)
+    assert outlook.prediction.pit_loss_ms == 80_000
+    # two stops cost a lap
+    assert outlook.prediction.race_additional_laps == plain.prediction.race_additional_laps - 1
+    # one stop fewer would not be enough
+    one = predict(RaceState(outlook.remaining_ms, outlook.completed_laps,
+                            outlook.current_lap_elapsed_ms), outlook.choice.pace_ms, (40_000,))
+    assert 2.0 * one.race_additional_laps - 80.0 > 100.0
+
+
+def test_planned_pit_stops_are_used_as_given(tmp_path):
+    time = FakeTime()
+    config = SessionConfig(duration_ms=3 * 3_600_000, planned_pit_losses_ms=(55_000,))
+    store, session = new_session(tmp_path, time, config=config)
+    session.set_tyres("RM")
+    drive(session, time, [(0, None), (1, None), (2, 90_000)] + [(n, 84_000) for n in range(3, 7)])
+    session.set_tyres("RS", 7)
+    last = drive(session, time, [(7, 100_000), (8, 104_000)] + [(n, 80_000) for n in range(9, 12)],
+                 start_id=2000)
+    outlook = session.outlook(last, fuel_level=80.0, fuel_capacity=100.0)
+    assert (outlook.stops_included, outlook.pits) == (0, (55_000,))
 
 
 def test_tyre_sets_are_still_there_after_a_restart(tmp_path):

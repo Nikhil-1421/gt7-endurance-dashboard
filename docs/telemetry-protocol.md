@@ -122,8 +122,57 @@ time with the in-game countdown late in a long single-player race.
 was 11.0 s slower than lap 4 and used 0.65 l less fuel; lap 3, leaving the pits, was
 4.6 s slower. The public track table lists Big Willow's pit-lane loss as 11.0 s. A stop
 therefore affects two laps, the one into the pits and the one out, and a stop without
-refuelling leaves no trace in the fuel level. What the packets look like in the pit
-lane is still unknown, because none were saved.
+refuelling leaves no trace in the fuel level. No packets were saved from that race; the
+next section has a stop that was.
+
+## Learned from a recorded race with a pit stop
+
+On 2026-11-27 the dashboard app tracked a 40-minute single-player race at Le Mans (the
+layout with the chicanes) in the AMG GT3 '20, and saved all 156,890 packets, with none
+missing. Ten laps were recorded and the race ended on the tenth, which was in progress
+when the time ran out. Replayed through the tracker, the projection says 10 laps at
+the flag after every lap from lap 2 onward.
+
+**The game's clock again.** Lap times equalled packets ÷ 60, as in the earlier
+single-player race. That is two single-player races on the game's clock and one online
+lobby on real time.
+
+**The pit stop**, for 17 l of fuel and a change from soft to medium tyres, at the end
+of lap 3. Packet numbers are relative to the packet on which the lap counter went from
+3 to 4.
+
+| Packets | Time | What the packets show |
+| --- | --- | --- |
+| −1,920 | −32 s | braking from 238 km/h for the pit entry |
+| −1,672 to −1 | 27.9 s | speed exactly 0 at one fixed position, flags `0x01` (no gear). The game shows the drive down the pit lane; telemetry stands still |
+| 0 | | lap counter 3 → 4 and `last_lap` updated; position jumps 340 m to the pit box; loading flag set for this one packet |
+| +206 to +1,038 | 13.9 s | speed 0 in the box |
+| +585 | | all four tyre temperatures go from 69.3, 65.8, 64.7, 62.6 to 59.999 each, in one packet: the tyre change |
+| +661 to +1,000 | 5.7 s | fuel rises 0.051 l a packet, 3.06 l/s, from 83.04 to 100.00 |
+| +1,034 | | in gear; moving from +1,039 |
+| +1,120 | | at 80 km/h the loading flag is set for one packet |
+
+So in this mode the lap counter increases when the car is placed in its box, the lap
+into the pits includes the wait before it, and the work is done at the start of the
+next lap. Tyre radius did not change with the new tyres.
+
+Those were the only two standstills in the race. The lap into the pits was 271.132 s
+and the lap out 269.975 s, against 251.008 s before and an average of 253.348 s over
+the three laps after: the stop cost **36.8 s**.
+
+**What a stop looks like, for the detector** (`tracking/pits.py`): the car at a
+standstill, and during it either the fuel level rising or the four tyre temperatures
+jumping together to one identical value. The 28 s wait before the box has neither and
+is not counted. A stop with no fuel and no tyres would not be seen. This is one stop in
+one mode at one track; an online lobby has not been recorded.
+
+**Fuel use** was 5.6 to 6.0 l a lap, on a 13.6 km lap.
+
+**The track was not recognised.** Both Le Mans layouts share a finish line, and their
+outlines differ by a few metres, so neither is clearly the better match and the tracker
+names neither. Lap distance does not separate them either: the laps measured 13,554 to
+13,567 m from speed, against 13,629 m listed for the layout driven and 13,567 m for the
+other.
 
 **Tyre temperatures.** In the lobby capture the four values sat at about 60 °C before
 the start. Over the two laps the fronts ranged from 53 to 82 °C and the rears from 58
@@ -277,11 +326,11 @@ do in the game while recording.
    time runs out is completed and counts. Still open: `total_laps` and the flags
    during and after the finish, and whether the countdown follows the same clock as
    the lap times (see "Learned from a tracked race").
-4. **Pit stop.** What do speed, fuel level, tyre temperatures, tyre radius, flags and
-   `lap_count` do from pit entry to pit exit? Does the lap counter increase in the pit
-   lane? One project's capture shows the loading flag set for five packets on a lap
-   around a tyre service
-   ([gt-racing-broadcast #810](https://github.com/jegr78/gt-racing-broadcast/issues/810)).
+4. **Pit stop.** Answered for a single-player race by the recorded Le Mans stop (see
+   "Learned from a recorded race with a pit stop"): the lap counter increases when the
+   car is placed in its box, the loading flag is set for that one packet, tyre
+   temperatures reset together and the fuel level climbs. Still open: whether an online
+   lobby looks the same, and what a stop with no service or with damage repair shows.
 5. **Pause.** Is the paused flag set in an online lobby? Does `packet_id` keep
    increasing while paused?
 6. **Packet id resets.** Does `packet_id` restart when a new session loads, or only

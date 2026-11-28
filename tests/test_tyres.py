@@ -5,7 +5,7 @@ import pytest
 
 from gt7endurance.tracking.tyres import (
     COMPOUNDS, POSITIONS, TyreAccumulator, change_laps, check_change, fitted, lap_for_new_tyres,
-    pace_laps, summarise_sets,
+    pace_laps, spoiled_laps, stop_first_laps, summarise_sets,
 )
 
 
@@ -169,3 +169,21 @@ def test_pace_over_a_set_is_reported_with_its_summary():
     assert summary.pace.best_ms == 84_500
     assert summary.pace.drop_ms == Fraction(1_600, 3)
     assert summary.pace.trend_ms_per_lap == 260
+
+
+@dataclass(frozen=True)
+class Stop:
+    source: str
+    run: int | None
+    lap_number: int | None
+
+
+def test_stops_seen_in_telemetry_spoil_their_laps_like_tyre_changes():
+    sets = [Fitted(1, 1, 1, "RM"), Fitted(2, 1, 30, "RS")]
+    stops = [Stop("telemetry", 1, 30), Stop("telemetry", 1, 55), Stop("manual", None, None),
+             Stop("telemetry", 2, 1)]
+    assert stop_first_laps(sets, stops) == {(1, 30), (1, 55)}
+    assert spoiled_laps(sets, stops) == {(1, 29), (1, 30), (1, 54), (1, 55)}
+    laps = [Lap(1, 53, 84_000), Lap(1, 54, 99_000), Lap(1, 55, 95_000), Lap(1, 56, 83_000)]
+    assert [l.kind for l in pace_laps(laps, sets, stops)] == ["normal", "pit", "pit", "normal"]
+    assert [l.kind for l in pace_laps(laps, sets)] == ["normal"] * 4
