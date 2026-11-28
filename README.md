@@ -90,8 +90,25 @@ python -m gt7endurance.tools.watch 127.0.0.1
 The dashboard is a Claude artifact, [GT7 Endurance Tracker](https://claude.ai/artifact/MG47KrMyz2Uq4HzMTcsu43),
 installed as a Mac app from the Claude desktop app. Installed, it starts the tracker
 itself (`python -m gt7endurance.tools.serve` from this folder's `.venv`) and shows what
-it reports: laps to go, time remaining, live tyre temperatures, pace, the lap list
-with each lap's average tyre temperatures, and a pace calculator.
+it reports: laps to go, time remaining, live tyre temperatures, the stint delta, fuel
+to the flag, pit stops, pace, and the lap list.
+
+### Arranging the dashboard
+
+The dashboard is a grid of widgets, 12 columns across. **Layout** in the header lists
+every widget with a tick to show or hide it, arrows to move it earlier or later, − and
++ for its width, and for the tyre buttons and the lap list a **Condensed** tick. The
+choice is kept on the device, so the Mac app and a browser each have their own, and
+**Back to the default** undoes it.
+
+The default puts laps to go, the tyre surface temperatures and the time remaining on
+the first row, the tyre buttons beside the stint delta on the second, and everything
+else below. Hidden by default: current lap, rolling average, the pace calculator, the
+tyre sets table and the race rules tile. Whatever is hidden is still worked out and is
+one tick away.
+
+Tyres are coloured as the game marks them: soft red, medium yellow, hard white,
+intermediate green, heavy wet blue, the same for racing, sports and comfort tyres.
 
 Tyre compound is the one thing entered by hand, because the game does not report it.
 The **Tyres on the car** row has one large button per compound: tap the one going on
@@ -108,9 +125,39 @@ instead of adding a second set. After the tracker has been restarted, how far ro
 car is stays unknown until the next lap begins, and a tap counts from the lap in
 progress.
 
-Each lap then shows the compound it was run on, and the tyre sets table shows, for each
-set, the laps done on it, its average and fastest lap, its average temperatures and how
-far its recent laps have dropped from its best.
+Each lap then shows the compound it was run on. **Tyre stints** lists each set with its
+laps, the race time spent on it, its average lap and the stint lap its pace began to
+fade on, under a bar that splits the race so far by tyre. The fuller **Tyre sets, as
+entered** table, with fastest laps and average temperatures, is hidden by default.
+
+### Stint delta
+
+The game sends no sector times, so the tracker makes its own from the car's position.
+The first lap it sees whole becomes the racing line, and gates are placed along it so
+that each sector took the same time on that lap: about 30 seconds each, 8 sectors at
+Le Mans. Every later lap is timed through the same gates.
+
+Each row is a lap on the tyres now fitted and each cell a sector. The second lap of a
+stint is set against the first, and later laps against the average of up to three laps
+before them. A cell is green when time was gained, yellow when it is within 0.5% of the
+reference, red when time was lost, and holds the difference in seconds; the last
+column does the same for the lap with a 0.3% band. Sectors touched by the pit lane, the
+race start, or a slow excursion off the racing line are marked and left out, on both
+sides of the comparison, so an out lap is judged only on the sectors after the pits.
+
+The stint is called **fading** when three laps in a row have lost time, or when the
+average of the last three clean laps is more than 0.8% off the best three of the stint.
+From that the app suggests a stint length for the compound, as a **Use N** button in
+the tyre life tile: the laps before the fade began, or two more than you entered when
+the entered length was reached with no fade. It is never applied unasked. Damage is not
+in telemetry and cannot be left out; a lap you mark **Leave out** is.
+
+### Fuel to the flag
+
+Fuel needed to finish against fuel in the tank: the litres spare or short at the flag,
+the use per lap that would just make it with no more fuel when that is close, how much
+to add at a stop and how long that takes at the refuelling speed, and the same margin
+if the race runs one lap longer than projected.
 
 Once tyres are entered, three more things follow from them and from the fuel level.
 All of them are estimates and are shown as such.
@@ -133,7 +180,12 @@ to reach. **Stops to the flag** is the least number of stops for fuel or tyres.
 
 **Pit stops** are picked up from the game's data: with the car at a standstill, the
 fuel level climbing is a refuel, and all four tyre temperatures jumping to one identical
-value is a tyre change. Each stop is listed with the time in the box, the fuel added,
+value is a tyre change. The pit lane itself is found from the car's position: the game
+taking the car over (it halts in one packet, or jumps to its box), or the car following
+a road more than 12 m from the racing line at pit-limiter speed for 150 m. The header
+shows **IN THE PIT LANE** meanwhile. A pass with nothing done to the car counts as a
+stop only if it went past the finish line, so a slow trip through a run-off does not.
+Each stop is listed with the time in the pit lane, the time in the box, the fuel added,
 whether tyres were changed, and the time it cost: the two laps it touched less a normal
 lap each. Those two laps are left out of pace. If tyres are seen to change and no
 compound has been tapped for them, the tyre row asks which, and the tap goes on the lap
@@ -154,7 +206,7 @@ none of them, so they are copied in. All are optional.
 | Setting in the game | What the app does with it |
 | --- | --- |
 | Usable tyres | the tyre buttons show only these |
-| Required Tyre Type Change | lists each required tyre as used or still to use, marks its button "must use", and counts a stop for each one still to use |
+| Required Tyre Type Change | marks each required tyre's button "must use" or "used", says under the buttons which are still to use, and counts a stop for each |
 | Minimum No. of Pit Stops | counts stops made against it, and the ones still owed towards the stops needed |
 | Refuelling Speed | costs the refuelling at stops still to come, until a stop has been measured |
 | Tyre Wear Rate, Fuel Consumption Rate | kept with the session; they change no figure |
@@ -181,8 +233,9 @@ stdin and reporting JSON on stdout. The commands are listed at the top of that f
 While the app is tracking, the tracker also serves a page on the Mac's network
 address, port 8377 (the next free port if that one is taken). Press **Phone** in the
 app for the address and a QR code, and open it in the phone's browser. The phone must
-be on the same Wi-Fi as the Mac. The page shows laps to go, time remaining, pace, tyre
-temperatures and the latest laps, refreshed every second.
+be on the same Wi-Fi as the Mac. The page shows laps to go, time remaining, the tyre
+buttons, the stint delta for the last five laps, the next stop, fuel to the flag, tyre
+life, tyre temperatures and the latest laps, refreshed every second.
 
 It also has the tyre buttons, so the new tyres can be tapped on the phone in the pits.
 That is the only thing the phone can change: it cannot end the session, move the clock
@@ -208,14 +261,16 @@ src/gt7endurance/tracking/
     laps.py         lap detection
     session.py      clock + laps + storage for one session
     track.py        track recognition from position
+    line.py         the racing line of one lap: sector gates, distance from the line
     tyres.py        tyre temperatures over a lap; entered compounds and tyre sets
     progress.py     how far round the lap the car is, from speed
-    pits.py         pit stops, from what happens while the car stands still
+    pits.py         pit stops, from what happens while the car stands still, and the pit lane
     settings.py     the game's race settings, as entered
 src/gt7endurance/calc/
     pace.py         averages, fastest, which laps count
     prediction.py   remaining laps, required pace
     stops.py        fuel range, tyre life, next stop
+    stint.py        stint delta: sectors against earlier in the stint, fade, stint length
     scenarios.py    comparisons and what-ifs
 src/gt7endurance/storage/
     store.py        SQLite: sessions, laps, pit stops, tyre sets, audit log
@@ -230,7 +285,7 @@ src/gt7endurance/web/
     share.py        web server for the phone view
     phone.html      the phone page
 app/index.html      the dashboard artifact's page
-tests/              445 tests, fixtures (including a PS5 capture), and a fake console
+tests/              479 tests, fixtures (including a PS5 capture), and a fake console
 docs/
     assessment.md           architecture, feature mapping, gaps, plan
     calculations.md         pace and remaining-lap method, worked examples
@@ -239,11 +294,12 @@ docs/
 
 ## Next
 
-1. A race with two or more stops, to see the measured stop time carried into the
-   projection, and a stop in an online lobby, which may not look like the single-player
-   one the detector was built from.
-2. Tell the two Le Mans layouts apart; they share a finish line and an outline, so the
-   track is left unnamed there.
-3. Milestone 5: eight-hour reliability runs, history and export.
+1. A stop in an online lobby at Le Mans. There the car is expected to be driven down
+   the pit lane, which the tracker looks for by position but has never seen in a
+   recording.
+2. A race with two or more stops, to see the measured stop time carried into the
+   projection, and a stint long enough for the tyres to fade.
+3. Qualifying sessions in online lobbies.
+4. Milestone 5: eight-hour reliability runs, history and export.
 
 The full plan is in [docs/assessment.md](docs/assessment.md).

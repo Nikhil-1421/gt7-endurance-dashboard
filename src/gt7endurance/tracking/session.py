@@ -30,7 +30,9 @@ from gt7endurance.telemetry.pipeline import TelemetrySample
 from gt7endurance.tracking import clockrate
 from gt7endurance.tracking.clock import NOT_STARTED, RUNNING, SessionClock, wall_clock_ms
 from gt7endurance.tracking.laps import KIND_START, LapEvent, LapTracker, TrackerState
-from gt7endurance.tracking.pits import PitDetector, PitService
+from gt7endurance.calc.stint import StintDelta, StintLap, stint_delta, suggested_life
+from gt7endurance.tracking.line import RacingLine, SectorTimer
+from gt7endurance.tracking.pits import PitDetector, PitLane, PitService, PitVisit
 from gt7endurance.tracking.progress import LapProgress
 from gt7endurance.tracking.settings import RaceSettings, parse as parse_settings
 from gt7endurance.tracking.track import TrackDetector
@@ -114,6 +116,23 @@ def set_tyres(store: Store, session_id: int, compound: str, from_lap: int | None
 
 
 MAX_STOPS_ASSUMED = 40
+# further than this from the racing line, and slower than this share of the line's own
+# speed there, for this many packets, is an excursion and not just another line
+OFF_LINE_M = 8.0
+OFF_LINE_SPEED = 0.85
+OFF_LINE_PACKETS = 30
+
+
+@dataclass(frozen=True)
+class Stint:
+    """the laps run on one set of tyres, and how lap time has moved over them."""
+
+    run: int
+    from_lap: int
+    compound: str | None
+    tyre_set_id: int | None
+    current: bool
+    delta: StintDelta
 
 
 class SessionTracker:
@@ -135,6 +154,17 @@ class SessionTracker:
         self._tyres = TyreAccumulator()
         self._progress = LapProgress()
         self._pits = PitDetector()
+        self._lane = PitLane()
+        self._line = RacingLine.from_dict(session.racing_line) if session.racing_line else None
+        self._sectors = None
+        if self._line is not None:
+            self._sectors = SectorTimer(self._line)
+            self._sectors.lap_started(None)
+        # the packets of the lap in progress, kept until there is a racing line
+        self._trace: list | None = None
+        self._trace_start: int | None = None
+        self._line_index: int | None = None
+        self._off_run = 0
         # while armed, the last lap count seen is persisted so that a restart
         # between "on the grid" and "lap 1" still starts the clock
         self._armed_lap_count = session.tracker.lap_count if clock.status == NOT_STARTED else None
@@ -274,7 +304,9 @@ class SessionTracker:
             # tyre figures belong to a lap only when that one lap was the whole of what was seen
             tyres = self._tyres.take(complete=laps[-1].ticks is not None)
             tyre_temps = {laps[0].lap_number: tyres.as_dict()} if len(laps) == 1 and tyres else {}
-            rejected = self.store.record_laps(self.session_id, laps, elapsed_ms, after, tyre_temps)
+            sectors = self._finish_sectors(laps, sample, elapsed_ms)
+            rejected = self.store.record_laps(self.session_id, laps, elapsed_ms, after, tyre_temps,
+                                              sectors)
             if laps[-1].boundary_observed:
                 self._progress.lap_completed(whole=len(laps) == 1 and laps[0].ticks is not None)
             else:
@@ -288,16 +320,129 @@ class SessionTracker:
             self.store.save_tracker(self.session_id, after)
             self._tyres.reset()
             self._progress.lost()
+            self._trace = None
+            if self._sectors is not None:
+                self._sectors.lap_started(None)
         if sample.packet.lap_count >= 1 and not sample.packet.paused and not sample.packet.loading:
             self._tyres.add(sample.packet.tyre_temps)
             self._progress.add(sample.packet.speed_mps, 1 + sample.missed_before)
         service = self._pits.process(sample)
         if service is not None:
             self._record_stop(service, elapsed_ms)
+        self._follow_line(sample, elapsed_ms)
 
         if self._last_touch_ns is None or sample.received_ns - self._last_touch_ns >= TOUCH_INTERVAL_NS:
             self.store.touch(self.session_id)
             self._last_touch_ns = sample.received_ns
+
+    @property
+    def in_pit(self) -> bool:
+        """true from where the car leaves the track for the pits to where it rejoins."""
+        return self._lane.in_pit
+
+    @property
+    def racing_line(self) -> RacingLine | None:
+        return self._line
+
+    def _finish_sectors(self, laps: list[LapEvent], sample: TelemetrySample,
+                        elapsed_ms: int) -> dict:
+        """sector times for a lap that has just ended, keyed by lap number."""
+        packet_id = sample.packet.packet_id
+        whole = len(laps) == 1 and laps[0].boundary_observed
+        if self._sectors is not None:
+            if not whole:
+                self._sectors.lap_started(None)
+                return {}
+            timed = self._sectors.lap_completed(packet_id)
+            return {} if timed is None else {laps[0].lap_number: timed.as_dict()}
+
+        # no racing line yet: the first lap seen whole, with no visit to the pits, becomes it
+        trace, start = self._trace, self._trace_start
+        self._trace, self._trace_start = ([], packet_id) if laps[-1].boundary_observed else (None, None)
+        if not whole or laps[0].ticks is None or not trace or start is None:
+            return {}
+        try:
+            self._line = RacingLine.build([(x, z, v) for _, x, z, v in trace])
+        except ValueError:
+            return {}
+        self.store.set_racing_line(self.session_id, self._line.as_dict(), laps[0].lap_number,
+                                   elapsed_ms)
+        self._trace = None
+        self._sectors = SectorTimer(self._line)
+        # the lap the line came from is timed against its own gates
+        self._sectors.lap_started(start)
+        for traced_id, x, z, _ in trace:
+            self._sectors.feed(traced_id, x, z)
+        timed = self._sectors.lap_completed(packet_id)
+        self._notify(f"sectors: lap {laps[0].lap_number} is the racing line, "
+                     f"{self._line.sectors} sectors")
+        return {} if timed is None else {laps[0].lap_number: timed.as_dict()}
+
+    def _follow_line(self, sample: TelemetrySample, elapsed_ms: int) -> None:
+        """where the car is against the racing line: pit lane, off the line, sector gates."""
+        p = sample.packet
+        if p.lap_count < 1 or p.paused:
+            return
+        x, _, z = p.position
+        offset = index = None
+        if self._line is not None:
+            offset, index = self._line.locate(x, z, self._line_index)
+            self._line_index = index
+        was_in_pit = self._lane.in_pit
+        visit = self._lane.process(sample, offset, index)
+        flags = []
+        if self._lane.in_pit or was_in_pit:
+            flags.append("pit")
+            self._off_run = 0
+            # a lap with a visit to the pits is no racing line
+            self._trace, self._trace_start = None, None
+        elif offset is not None and offset > OFF_LINE_M \
+                and p.speed_mps < OFF_LINE_SPEED * self._line.speed_at(index):
+            self._off_run += 1 + sample.missed_before
+            if self._off_run >= OFF_LINE_PACKETS:
+                flags.append("off")
+        else:
+            self._off_run = 0
+        if self._sectors is not None:
+            self._sectors.feed(p.packet_id, x, z, flags)
+        elif self._trace is not None:
+            self._trace.append((p.packet_id, x, z, p.speed_mps))
+        if self._lane.in_pit and not was_in_pit:
+            self._notify("in the pit lane")
+        if visit is not None:
+            self._record_visit(visit, elapsed_ms)
+
+    def _record_visit(self, visit: PitVisit, elapsed_ms: int) -> None:
+        """a pass through the pit lane has ended: add it to its stop, or record a stop for it."""
+        lane_ms = round((visit.packet_id - visit.entered_packet_id) * 1001 / 60)
+        extra = {"lane_ms": lane_ms, "entered_packet_id": visit.entered_packet_id,
+                 "rejoined_packet_id": visit.packet_id, "seen_by": visit.seen_by}
+        if self._line is not None and visit.entered_index is not None and visit.index is not None:
+            # the same stretch of track on the racing line's own lap
+            racing = self._line.packets_between(visit.entered_index, visit.index)
+            extra["lane_loss_ms"] = lane_ms - round(racing * 1001 / 60)
+        run, current = lap_in_progress(self.store, self.session_id)
+        serviced = [s for s in self.store.pit_stops(self.session_id)
+                    if s.source == tyre_rules.TELEMETRY and s.run == run and s.detail
+                    and visit.entered_packet_id <= s.detail.get("packet_id", -1) <= visit.packet_id]
+        if serviced:
+            self.store.add_pit_stop_detail(serviced[-1].id, extra, elapsed_ms)
+        elif visit.seen_by == "position" and not visit.crossed_line:
+            # slow and well off the line, but no service and no finish line: run-off, not pits
+            if self._sectors is not None:
+                self._sectors.relabel("pit", "off")
+            self._notify(f"off the track for {lane_ms / 1000:.1f} s: not counted as a pit stop")
+            return
+        else:
+            first_lap = tyre_rules.lap_for_new_tyres(current, self.lap_fraction())
+            if not any(s.source == tyre_rules.TELEMETRY and (s.run, s.lap_number) == (run, first_lap)
+                       for s in self.store.pit_stops(self.session_id)):
+                self.store.add_pit_stop(
+                    self.session_id, lane_ms, tyre_rules.TELEMETRY,
+                    started_elapsed_ms=max(0, elapsed_ms - lane_ms), lap_number=first_lap, run=run,
+                    detail={"fuel_added": 0.0, "fuel_seconds": 0.0, "tyres_changed": False,
+                            "no_service": True, **extra})
+        self._notify(f"back on track: {lane_ms / 1000:.1f} s from leaving it to rejoining")
 
     def _record_stop(self, service: PitService, elapsed_ms: int) -> None:
         """store a pit stop seen in telemetry, against the first lap after it."""
@@ -364,6 +509,7 @@ class SessionTracker:
             self._tyres.reset()
             self._tyres.add(sample.packet.tyre_temps)
             self._progress.lap_started()
+            self._trace, self._trace_start = [], sample.packet.packet_id
             self._last_received_ns = sample.received_ns
             self._started(START_ON_LAP_COUNTER, sample.packet.packet_id, observed)
         elif lap_count != previous:
@@ -386,16 +532,31 @@ class SessionTracker:
         match = self._track_detector.process(sample)
         if match is None:
             return
-        track = catalog.tracks().get(match.track_id)
-        self.track_id = match.track_id
-        self._track_detector = None
-        self.store.set_track(self.session_id, match.track_id, track.name if track else None, {
+        self._set_track(match.track_id, {
             "overlap": round(match.overlap, 4),
             "runner_up_overlap": None if match.runner_up_overlap is None
             else round(match.runner_up_overlap, 4),
         }, elapsed_ms)
+
+    def _set_track(self, track_id: int, evidence: dict, elapsed_ms: int | None) -> None:
+        track = catalog.tracks().get(track_id)
+        self.track_id = track_id
+        self._track_detector = None
+        self.store.set_track(self.session_id, track_id, track.name if track else None, evidence,
+                             elapsed_ms)
         self.config = self.store.session(self.session_id).config
-        self._notify(f"track: {track.name if track else f'unknown (id {match.track_id})'}")
+        self._notify(f"track: {track.name if track else f'unknown (id {track_id})'}")
+
+    @property
+    def track_candidates(self) -> tuple[int, ...]:
+        """layouts that fit what was driven equally well, when no one of them could be picked."""
+        return () if self._track_detector is None else self._track_detector.candidates
+
+    def choose_track(self, track_id: int) -> None:
+        """the driver says which layout this is, when telemetry could not tell."""
+        if track_id not in catalog.tracks():
+            raise ValueError(f"no track with id {track_id}")
+        self._set_track(track_id, {"chosen_by": "driver"}, self.clock.real_elapsed_ms())
 
     def _calibrate_clock(self, laps: list[LapEvent], elapsed_ms: int) -> None:
         if self.clock_mode == clockrate.CONFLICT:
@@ -594,6 +755,107 @@ class SessionTracker:
         base = sum(bases) / len(bases) if bases else settings.stop_loss_ms
         rate = sum(rates) / len(rates) if rates else settings.refuel_lps
         return base, rate, bool(bases)
+
+    def stints(self) -> list[Stint]:
+        """each set of tyres in turn, with its stint delta. a new stint starts where tyres change.
+
+        with no tyres entered, a stint runs from the start or from a stop at
+        which telemetry saw the tyres change.
+        """
+        laps = self.store.laps(self.session_id)
+        sets = self.store.tyre_sets(self.session_id)
+        stops = self.store.pit_stops(self.session_id)
+        run, current = lap_in_progress(self.store, self.session_id)
+        spoiled = tyre_rules.spoiled_laps(sets, stops)
+        sector_count = self._line.sectors if self._line is not None else 0
+
+        starts = {(s.run, s.from_lap): s for s in sets}
+        for stop in stops:
+            if stop.source == tyre_rules.TELEMETRY and stop.detail \
+                    and stop.detail.get("tyres_changed") and stop.run is not None:
+                starts.setdefault((stop.run, stop.lap_number), None)
+        for lap_run in {lap.run for lap in laps} | {run}:
+            starts.setdefault((lap_run, 1), None)
+        ordered = sorted(starts)
+
+        out = []
+        for position, (stint_run, from_lap) in enumerate(ordered):
+            later = [lap for r, lap in ordered[position + 1:] if r == stint_run]
+            until = later[0] if later else None
+            mine = [lap for lap in laps if lap.run == stint_run and lap.lap_number >= from_lap
+                    and (until is None or lap.lap_number < until)]
+            tyre_set = tyre_rules.fitted(sets, stint_run, from_lap)
+            out.append(Stint(
+                stint_run, from_lap, None if tyre_set is None else tyre_set.compound,
+                None if tyre_set is None else tyre_set.id,
+                stint_run == run and from_lap <= current and (until is None or current < until),
+                stint_delta([self._stint_lap(lap, spoiled, sector_count) for lap in mine])))
+        return out
+
+    @staticmethod
+    def _stint_lap(lap, spoiled: set, sector_count: int) -> StintLap:
+        timed = lap.sectors or {}
+        ms = tuple(timed.get("ms") or (None,) * sector_count)
+        flags = timed.get("flags") or [()] * len(ms)
+        at_stop = (lap.run, lap.lap_number) in spoiled
+        pit_seen = any("pit" in f for f in flags)
+        reasons = []
+        for index, sector_flags in enumerate(flags):
+            if lap.excluded:
+                reasons.append("left out")
+            elif lap.kind == tyre_rules.PIT or "pit" in sector_flags or (at_stop and not pit_seen):
+                reasons.append("pit")
+            elif "off" in sector_flags:
+                reasons.append("off")
+            elif lap.kind == KIND_START and index == 0:
+                reasons.append("start")
+            else:
+                reasons.append("")
+        return StintLap(lap.lap_number, ms, tuple(reasons))
+
+    def suggested_tyre_life(self) -> tuple[int, str] | None:
+        """a stint length for the compound now fitted that the pace recorded on it points to."""
+        stints = self.stints()
+        now = next((s for s in stints if s.current), None)
+        if now is None or now.compound is None:
+            return None
+        entered = self.store.session(self.session_id).tyre_life.get(now.compound)
+        earlier = tuple(s.delta.fading_since for s in stints
+                        if s.run == now.run and s.from_lap < now.from_lap
+                        and s.compound == now.compound and s.delta.fading_since is not None)
+        return suggested_life(len(now.delta.laps), entered, now.delta.fading_since, earlier)
+
+    def set_times(self) -> dict[int, int | None]:
+        """race time spent on each set of tyres, on the session clock, by tyre set id.
+
+        a set runs from the end of the lap before its first to the end of its
+        last lap, or to now for the set on the car.
+        """
+        laps = self.store.laps(self.session_id)
+        sets = sorted(self.store.tyre_sets(self.session_id), key=lambda s: (s.run, s.from_lap))
+        run, current = lap_in_progress(self.store, self.session_id)
+        ended = {(lap.run, lap.lap_number): lap.completed_elapsed_ms for lap in laps}
+        now = self.clock.real_elapsed_ms()
+        times = {}
+        for position, tyre_set in enumerate(sets):
+            if tyre_set.run == run and tyre_set.from_lap > current:
+                # waiting for a lap that has not begun
+                times[tyre_set.id] = 0
+                continue
+            start = 0 if (tyre_set.run, tyre_set.from_lap) == (1, 1) \
+                else ended.get((tyre_set.run, tyre_set.from_lap - 1))
+            later = [s.from_lap for s in sets[position + 1:] if s.run == tyre_set.run]
+            if later:
+                end = ended.get((tyre_set.run, later[0] - 1))
+            elif tyre_set.run == run and self.clock.status == RUNNING:
+                end = now
+            else:
+                mine = [ms for (lap_run, number), ms in ended.items()
+                        if lap_run == tyre_set.run and number >= tyre_set.from_lap and ms is not None]
+                end = max(mine, default=None)
+            times[tyre_set.id] = None if start is None or end is None \
+                else max(0, self.clock.scale(end) - self.clock.scale(start))
+        return times
 
     def stint(self, outlook: Outlook, fuel_level: float | None,
               fuel_capacity: float | None) -> StintOutlook:

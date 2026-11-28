@@ -70,6 +70,10 @@ class FuelRange:
     short_by: float | None
     # refuelling stops needed at least, each taken as a full tank
     stops: int | None
+    # the use per lap that would just reach the flag on what is in the tank
+    target_per_lap: float | None = None
+    # what the flag needs if the race runs one lap longer than projected
+    needed_one_more: float | None = None
 
 
 def fuel_range(fuel_now: float, capacity: float, per_lap: float | None, lap_in_progress: int,
@@ -85,13 +89,16 @@ def fuel_range(fuel_now: float, capacity: float, per_lap: float | None, lap_in_p
     done = 0.0 if lap_fraction is None else min(max(lap_fraction, 0.0), 1.0)
     laps_in_tank = fuel_now / per_lap
     last_lap = lap_in_progress + math.floor(laps_in_tank - (1 - done))
-    needed = short_by = stops = None
+    needed = short_by = stops = target = one_more = None
     if laps_to_go is not None:
         needed = max(0.0, per_lap * (laps_to_go - done))
         short_by = max(0.0, needed - fuel_now)
+        one_more = max(0.0, per_lap * (laps_to_go + 1 - done))
+        if laps_to_go - done > 0:
+            target = fuel_now / (laps_to_go - done)
         if capacity > 0:
             stops = math.ceil(short_by / capacity)
-    return FuelRange(laps_in_tank, last_lap, needed, short_by, stops)
+    return FuelRange(laps_in_tank, last_lap, needed, short_by, stops, target, one_more)
 
 
 @dataclass(frozen=True)

@@ -238,6 +238,28 @@ def test_serve_runs_a_session_from_commands_and_reports_state(tmp_path):
         assert stop["loss_ms"] is not None and lived["stop_loss_ms"] is None
         assert lived["projection"]["stops_included"] == 0
         assert lived["tyres"]["unassigned_change_lap"] is None
+
+        # race time on each set, and the stint on the car now with how its pace has moved
+        medium, hard = lived["tyres"]["sets"]
+        assert medium["time_ms"] > 0 and hard["time_ms"] > 0
+        assert [(s["compound"], s["from_lap"], s["current"]) for s in lived["stints"]] == [
+            ("RM", 1, False), ("RH", 2, True)]
+        assert [s["time_ms"] for s in lived["stints"]] == [medium["time_ms"], hard["time_ms"]]
+        delta = lived["stint_delta"]
+        assert (delta["compound"], delta["from_lap"]) == ("RH", 2)
+        assert [lap["lap"] for lap in delta["laps"]] == list(range(2, len(lived["laps"]) + 1))
+        assert all(len(lap["cells"]) == delta["sectors"] for lap in delta["laps"] if lap["cells"])
+        assert set(lived["tyres"]) >= {"suggested_life"} and lived["live"]["in_pit"] is False
+        assert lived["session"]["track_candidates"] == []
+        # fuel to the flag: what one more lap would take is never less than what the flag takes
+        fuel = lived["fuel"]
+        assert fuel["target_per_lap"] is not None and fuel["needed_one_more"] >= fuel["needed_to_flag"]
+        serve.send(cmd="track", track_id=999_999)
+        assert "no track with id" in serve.read(lambda m: m["type"] == "error")["message"]
+        serve.send(cmd="track", track_id=454)
+        named = serve.read(lambda m: m["type"] == "state" and m["session"]["track"] is not None)
+        assert named["session"]["track"] == "24 Heures du Mans Racing Circuit"
+
         serve.send(cmd="tyre_life", compound="RH", laps=None)
         serve.read(lambda m: m["type"] == "state" and m["tyres"]["life"] == {})
         serve.send(cmd="tyre_life", compound="RH", laps=0)

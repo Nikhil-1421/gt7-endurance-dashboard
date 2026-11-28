@@ -252,7 +252,7 @@ def test_database_uses_write_ahead_logging_and_a_schema_version(tmp_path):
     Store(path).close()
     raw = sqlite3.connect(path)
     assert raw.execute("pragma journal_mode").fetchone()[0] == "wal"
-    assert raw.execute("pragma user_version").fetchone()[0] == 8
+    assert raw.execute("pragma user_version").fetchone()[0] == 9
     raw.execute("pragma user_version = 99")
     raw.commit()
     raw.close()
@@ -327,11 +327,12 @@ def test_version_1_database_is_upgraded_in_place(tmp_path):
     assert upgraded.tyre_sets(1) == []
     assert session.tyre_life == {}
     assert session.race_settings == {}
+    assert session.racing_line is None
     upgraded.set_tyres(1, 1, 1, "RM")
     upgraded.close()
 
     raw = sqlite3.connect(path)
-    assert raw.execute("pragma user_version").fetchone()[0] == 8
+    assert raw.execute("pragma user_version").fetchone()[0] == 9
     raw.close()
 
 

@@ -121,6 +121,13 @@ Summary; the full layout and sources are in [telemetry-protocol.md](telemetry-pr
 | Packet loss | calculated | gaps in `packet_id` (0x70) | implemented |
 | Pit stop | measured | while the car is at a standstill: fuel level rising (refuel), and all four tyre temperatures jumping to one identical value (tyre change). Time in the box, fuel added and whether tyres were changed are recorded (`tracking/pits.py`) | built from one stop in a single-player race at Le Mans; one false-positive-free 40-minute race. Online lobbies not yet seen. A stop with no fuel and no tyres is not detected |
 | Time lost at a stop | calculated | the two laps the stop touched, less a normal lap each | 36.8 s for the Le Mans stop |
+| Sector times | calculated | position (0x04) through gates placed on the racing line, the path of the first lap seen whole (`tracking/line.py`) | sector times add up to lap times over the recorded Le Mans race; gates are this application's, not the game's |
+| In the pit lane | inferred | the game taking the car over (instant halt or a jump in position), or position off the racing line at pit-limiter speed (`tracking/pits.py`) | the first is confirmed on the one recorded stop; the second has no recording yet |
+| Off the track | inferred | more than 8 m from the racing line and under 85% of its speed for half a second | flagged the two slow sectors of the recorded race and nothing else; thresholds are choices |
+| Stint delta, fade | calculated | each sector against the same sector earlier on the same tyres (`calc/stint.py`) | implemented; no stint long enough to fade has been recorded |
+| Suggested stint length | calculated | the laps before a fade, or two more than entered when none is seen | implemented; offered, never applied |
+| Fuel to the flag | estimated | fuel level against use per lap × laps to go; the use that would just reach the flag; the same for one lap more | implemented |
+| Race time per tyre set | calculated | lap end times on the session clock, by the laps each entered set covers | implemented |
 
 ### Race settings
 
@@ -153,7 +160,8 @@ Entered settings are kept with the session and every change is in the audit log
 | No pit flag or pit lane entry and exit | Inference with manual correction. Candidate signals: fuel level increasing while the car is slow, sustained standstill after racing speed, all four tyre temperatures resetting together. Each needs checking against a real pit stop before it is trusted. Pit-lane time, as opposed to stationary time, cannot be observed without per-track pit-lane geometry; until then pit duration is measured between inferred events or entered by hand, and is labelled accordingly. |
 | No session clock | The application keeps time. The clock starts on the packet in which the lap counter goes from 0 to 1, and can be shifted to sync with the in-game clock. That this is the moment a race starts is an assumption until a race start has been captured (question 2). |
 | No current lap time | Estimated, labelled as an estimate, and replaced by the measured time when the lap completes. |
-| Track | Recognised from position data at the first finish-line crossing. Twenty layouts have no reference data and stay unidentified. |
+| Track | Recognised from position data at the first finish-line crossing. Layouts whose outlines nearly coincide are told apart by which one the car stayed inside; if that does not settle it the driver is asked. Twenty layouts have no reference data and stay unidentified. |
+| No sector times | Timed from position through the application's own gates, about 30 s apart, and labelled as such. They are not the game's sectors and will not match its sector display. |
 | Tyre compound | Not in telemetry, and not inferred from temperatures. Entered by the driver as a compound and the lap it was fitted from (`tyre_sets` table), and always labelled as entered. A lap's compound is the latest one entered at or before it in the same run of the game session. |
 | Car name | From the bundled car list by `car_code`. An unknown code is stored as a code, with no name. |
 | One console only | Not a gap for this project: it is a single-driver tracker, pointed at that driver's console (decided 2026-11-27). |
@@ -188,7 +196,7 @@ the answers.
 
 ## 8. Automated tests
 
-445 tests so far.
+479 tests so far.
 
 | Area | What is tested |
 | --- | --- |
@@ -208,6 +216,9 @@ the answers.
 | Pace and prediction | Seven worked examples from calculations.md; averages exact; which laps count; pace choices and the expected-lap fallback; the current lap counted once; a lap ending exactly at expiry; expired session; overdue lap; pit stops; stated assumptions; input validation; determinism; properties over 3,000 random inputs (every millisecond accounted for, slower or more pit time never gives more laps, more time never gives fewer); required pace agrees with the prediction over 2,000 random inputs |
 | Track and car | The capture is recognised as the Red Bull Ring at the first finish-line crossing; the start of lap 1 is not a crossing; too little coverage, wrong direction, unknown line and two similar layouts give no match; layouts sharing a line are told apart; every bundled layout is consistent; car names |
 | Automatic start and outlook | The clock starts on the 0 to 1 packet; a session armed mid-race waits; off-track packets ignored; the projection at the end of the capture; expected-lap fallback; ranges; planned pit stops reduce as stops are recorded; excluding a lap changes the pace |
+| Racing line and sectors | A line is built from one lap and refused for a lap that does not close; gates split the lap into equal times; crossings are interpolated; sector times add up to the lap; distance from the line; a lap joined partway is not timed |
+| Stint delta | First lap is the reference for the second; rolling reference of three; bands; sectors left out on both sides of a comparison; fading by laps in a row and by drop; a lap with no sectors; suggested stint length in each case |
+| Pit lane and off-track (synthetic track) | Sectors timed from the first lap; a slow excursion flags its sector only; a pit road followed past the finish line is a stop seen by position, counts towards the minimum and keeps its laps out of pace; the same road away from the line is not a stop; race time per tyre set; the suggested stint length through a fade |
 | Game clock | Laps from the single-player race classify as game clock and the lobby lap as real time; the race's first lap and short laps are not decisive; the session clock, the current-lap estimate and the remaining time follow the result; it survives a restart; laps that disagree fall back to real time |
 | PS5 capture | Every datagram decodes; consecutive packet ids; packet rate; lap time arrives with the lap-count increment; reported lap times match elapsed time; documented constants; fuel only decreases; speed matches velocity; gear fields |
 
@@ -239,6 +250,14 @@ eight-hour tests belong to milestone 5.
   projected. Not yet seen in a recording.
 - Planned pit stops are modelled as time lost against a normal lap, and all of them
   are assumed to happen before the end of the session.
+- The racing line is one lap's path, whatever line was driven on it, so "off the line"
+  means away from that lap, not outside the track limits. A different but equally fast
+  line is not flagged, because the speed test fails.
+- A driven pit lane is assumed to run more than 12 m from the racing line, to be driven
+  at 95 km/h or less, to be at least 150 m long and to pass the finish line. These hold
+  for the pit lanes checked by eye but have not been tested on a recording.
+- The stint delta's bands (0.5% a sector, 0.3% a lap) and fade rules (three losing laps
+  in a row, or 0.8% off the best three) are starting values to be tuned on real stints.
 - After a restart the clock is rebuilt from the wall-clock time of the start, the only
   reference that survives a restart. While running it uses the monotonic clock, and
   the difference between the two is exposed rather than corrected.

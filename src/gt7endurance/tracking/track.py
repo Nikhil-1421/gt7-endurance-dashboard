@@ -52,10 +52,22 @@ def direction(p0, p1) -> str:
     return "PX" if p1[0] > p0[0] else "NX"
 
 
+# how far outside a layout's outline the car may have been and still be on that layout
+OUTSIDE_M = 2.0
+
+
+def inside(box, outline) -> bool:
+    """true when everywhere the car went lies within a layout's outline, give or take."""
+    return (box[0] >= outline[0] - OUTSIDE_M and box[1] >= outline[1] - OUTSIDE_M
+            and box[2] <= outline[2] + OUTSIDE_M and box[3] <= outline[3] + OUTSIDE_M)
+
+
 class TrackDetector:
     def __init__(self, bounds=None):
         self.bounds = catalog.track_bounds() if bounds is None else bounds
         self.match: TrackMatch | None = None
+        # layouts that fit equally well when no single one could be picked
+        self.candidates: tuple[int, ...] = ()
         self._lap_count: int | None = None
         self._recent: deque = deque(maxlen=RECENT_POSITIONS)
         self._box: list[float] | None = None
@@ -101,6 +113,17 @@ class TrackDetector:
         if not scored or scored[0][0] < MIN_OVERLAP:
             return None
         runner_up = scored[1][0] if len(scored) > 1 else None
-        if runner_up is not None and scored[0][0] - runner_up < MIN_MARGIN:
-            return None
-        return TrackMatch(scored[0][1], scored[0][0], runner_up)
+        if runner_up is None or scored[0][0] - runner_up >= MIN_MARGIN:
+            return TrackMatch(scored[0][1], scored[0][0], runner_up)
+
+        # layouts of one circuit can share a finish line and all but a few metres of outline.
+        # the one the car stayed inside is the one being driven, if only one qualifies
+        close = [(score, track_id) for score, track_id in scored
+                 if score >= MIN_OVERLAP and scored[0][0] - score < MIN_MARGIN]
+        outlines = {b.track_id: b.box for b in self.bounds}
+        fitting = [(score, track_id) for score, track_id in close
+                   if inside(self._box, outlines[track_id])]
+        if len(fitting) == 1:
+            return TrackMatch(fitting[0][1], fitting[0][0], runner_up)
+        self.candidates = tuple(track_id for _, track_id in close)
+        return None

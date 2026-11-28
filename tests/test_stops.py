@@ -72,6 +72,19 @@ def test_fuel_range_example_h():
     assert fuel.stops == 1
 
 
+def test_fuel_to_the_flag_without_stopping_and_for_one_lap_more():
+    fuel = fuel_range(21.0, 100.0, 2.0, lap_in_progress=40, lap_fraction=0.3, laps_to_go=12)
+    # 21 l over the 11.7 laps left
+    assert fuel.target_per_lap == pytest.approx(21 / 11.7)
+    assert fuel.needed_one_more == pytest.approx(25.4)
+    # nothing is known about the flag without a projection
+    unknown = fuel_range(21.0, 100.0, 2.0, lap_in_progress=40, lap_fraction=0.3, laps_to_go=None)
+    assert (unknown.target_per_lap, unknown.needed_one_more) == (None, None)
+    # on the last lap with all of it driven there is nothing left to share the fuel over
+    done = fuel_range(5.0, 100.0, 2.0, lap_in_progress=40, lap_fraction=1.0, laps_to_go=1)
+    assert done.target_per_lap is None and done.needed_to_flag == 0.0
+
+
 def test_enough_fuel_to_the_flag_needs_no_stop():
     fuel = fuel_range(30.0, 100.0, 2.0, lap_in_progress=40, lap_fraction=0.3, laps_to_go=12)
     assert (fuel.short_by, fuel.stops) == (0.0, 0)

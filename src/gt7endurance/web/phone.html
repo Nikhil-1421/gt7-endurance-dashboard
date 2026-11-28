@@ -12,7 +12,8 @@
 <style>
 :root {
   /* the mac dashboard's pit-wall look in one column: the two numbers that matter
-     first, then pace, then the latest laps. read-only. */
+     first, then the tyre buttons, the stint delta, pace and the latest laps. only
+     the tyres can be changed from here. */
   color-scheme: dark;
   --ground: #14161a;
   --panel: #1b1e24;
@@ -88,11 +89,33 @@ tr.fastest td.time { color: var(--fastest); }
 .pad-buttons { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 button { font: inherit; color: inherit; background: var(--ground); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; touch-action: manipulation; }
 .pad-buttons button { min-height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15; padding: 4px 2px; }
-.pad-buttons button b { font-family: var(--display); font-size: 26px; font-weight: 700; }
-.pad-buttons button b.long { font-size: 17px; line-height: 1.7; }
-.pad-buttons button span { font-size: 9px; color: var(--dim); text-align: center; }
-.pad-buttons button span.must { color: #f0c648; }
-.pad-buttons button.on { border-color: var(--ink); background: #2a2e38; }
+.pad-buttons button { position: relative; gap: 3px; }
+.pad-buttons button .name { font-size: 9px; color: var(--dim); text-align: center; }
+.pad-buttons button .rule { position: absolute; top: -7px; right: -2px; font-size: 9px; border-radius: 999px; padding: 0 5px; line-height: 1.5; background: var(--panel); border: 1px solid var(--line); color: var(--dim); }
+.pad-buttons button .rule.due { background: var(--ink); border-color: var(--ink); color: #14161a; font-weight: 600; }
+.pad-buttons button.on { border-color: var(--tyre); background: color-mix(in srgb, var(--tyre) 16%, var(--ground)); }
+/* tyre colours, as on the game's own tyre markings */
+[data-tyre="soft"] { --tyre: #f0514b; }
+[data-tyre="medium"] { --tyre: #ffd60a; }
+[data-tyre="hard"] { --tyre: #f4f4f1; }
+[data-tyre="inter"] { --tyre: #3ecf6e; }
+[data-tyre="wet"] { --tyre: #4a9bff; }
+[data-tyre="other"] { --tyre: #8d929c; }
+.ring { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: 34px; padding: 0 5px; border-radius: 999px; border: 3px solid var(--tyre); font-family: var(--display); font-weight: 700; font-size: 15px; line-height: 1; background: var(--ground); flex: none; vertical-align: middle; }
+.ring.small { min-width: 24px; height: 24px; border-width: 2px; font-size: 11px; padding: 0 3px; margin-right: 6px; }
+.pill.pit { border-color: var(--projection); color: var(--projection); font-weight: 600; letter-spacing: 0.06em; }
+.good-text { color: var(--good); }
+.bad-text { color: var(--bad); }
+.delta { border-collapse: separate; border-spacing: 2px; margin: 4px -2px 0; width: calc(100% + 4px); table-layout: fixed; }
+.delta td { border: 0; padding: 0; }
+.delta td.which { width: 26px; font-family: var(--display); font-size: 16px; font-weight: 600; }
+.delta td.cell { text-align: center; border-radius: 4px; padding: 5px 0; font-family: var(--display); font-weight: 600; font-size: 13px; background: var(--ground); color: var(--dim); overflow: hidden; }
+.delta td.lost { background: #c2413a; color: #fff; }
+.delta td.same { background: #d9b430; color: #1c1600; }
+.delta td.gained { background: #2e9f68; color: #fff; }
+.delta td.total { width: 52px; font-size: 14px; }
+#sd-status { font-weight: 600; margin-top: 2px; }
+#sd-status span { font-weight: 400; color: var(--dim); }
 .pad-buttons button.more { grid-column: 1 / -1; min-height: 36px; font-size: 13px; color: var(--dim); }
 button.small { padding: 8px 12px; font-size: 13px; }
 .pad .note { font-size: 11px; color: var(--dim); }
@@ -105,7 +128,10 @@ button.small { padding: 8px 12px; font-size: 13px; }
 <body>
 <header>
   <div class="subject"><span id="car">GT7 Endurance Tracker</span><span class="at" id="track"></span></div>
-  <span class="pill" id="link-pill"><span class="dot"></span><span id="link-text">connecting</span></span>
+  <span style="display: flex; gap: 6px; flex-wrap: wrap;">
+    <span class="pill pit hidden" id="pit-pill">IN THE PIT LANE</span>
+    <span class="pill" id="link-pill"><span class="dot"></span><span id="link-text">connecting</span></span>
+  </span>
 </header>
 <div id="notice" class="hidden"></div>
 
@@ -131,13 +157,19 @@ button.small { padding: 8px 12px; font-size: 13px; }
     <div class="pad-buttons" id="pad-buttons"></div>
     <div class="note" id="pad-hint"></div>
   </div>
+  <div class="panel">
+    <div class="eyebrow">Stint delta <span id="sd-from" style="text-transform: none; letter-spacing: 0;"></span></div>
+    <div id="sd-status"></div>
+    <table class="delta"><tbody id="sd-rows"></tbody></table>
+    <div class="note" style="font-size: 11px; color: var(--dim); margin-top: 4px;">Each sector against the same sector earlier on these tyres, in seconds. Green gained, yellow the same, red lost.</div>
+  </div>
   <div class="tiles">
     <div class="tile"><div class="eyebrow">Next stop</div><div class="value amber-value" id="s-stop">–</div><div class="note" id="s-stop-note"></div></div>
+    <div class="tile"><div class="eyebrow">Fuel to the flag</div><div class="value" id="ff-margin">–</div><div class="note" id="ff-note"></div></div>
     <div class="tile"><div class="eyebrow">Fuel in the tank</div><div class="value" id="s-fuel">–</div><div class="note" id="s-fuel-note"></div></div>
+    <div class="tile"><div class="eyebrow">Tyre life</div><div class="value" id="s-tyres">–</div><div class="note" id="s-tyres-note"></div></div>
     <div class="tile"><div class="eyebrow">Laps completed</div><div class="value" id="t-completed">–</div></div>
-    <div class="tile"><div class="eyebrow">Current lap</div><div class="value" id="t-current">–</div><div class="note" id="t-current-note">estimate</div></div>
     <div class="tile"><div class="eyebrow">Last lap</div><div class="value" id="t-last">–</div></div>
-    <div class="tile"><div class="eyebrow">Rolling average</div><div class="value" id="t-rolling">–</div><div class="note" id="t-rolling-note"></div></div>
     <div class="tile"><div class="eyebrow">Fastest lap</div><div class="value" id="t-fastest" style="color: var(--fastest);">–</div></div>
     <div class="tile"><div class="eyebrow">Fuel</div><div class="value" id="t-fuel">–</div><div class="note" id="t-fuel-note"></div></div>
     <div class="tile tyres">
@@ -148,7 +180,7 @@ button.small { padding: 8px 12px; font-size: 13px; }
         <div class="tyre" id="ty-rl"><span>RL</span><b>–</b></div>
         <div class="tyre" id="ty-rr"><span>RR</span><b>–</b></div>
       </div>
-      <div class="fitted"><b id="ty-fitted">compound not set</b> <span id="ty-age"></span></div>
+      <div class="fitted"><span id="ty-ring"></span><b id="ty-fitted">compound not set</b> <span id="ty-age"></span></div>
       <div class="note">measured: blue at 40 °C to red at 110 °C. the compound is as entered</div>
     </div>
   </div>
@@ -193,7 +225,23 @@ const COMPOUNDS = [
   ["CH", "Comfort Hard"], ["CM", "Comfort Medium"], ["CS", "Comfort Soft"], ["DIRT", "Dirt"], ["SNOW", "Snow"],
 ];
 const FAMILIES = { R: ["RH", "RM", "RS"], S: ["SH", "SM", "SS"], C: ["CH", "CM", "CS"] };
-const pad = { all: false, key: null, actionKey: null, error: "", errorUntil: 0, tyres: null, session: null, usable: [], due: [] };
+const NAMES = Object.fromEntries(COMPOUNDS);
+const pad = { all: false, key: null, actionKey: null, error: "", errorUntil: 0, tyres: null, session: null, usable: [], required: [] };
+function tyreKind(code) {
+  if (code === "IM") return "inter";
+  if (code === "W") return "wet";
+  if (!code || code.length !== 2) return "other";
+  return { S: "soft", M: "medium", H: "hard" }[code[1]] || "other";
+}
+function ring(code, size) {
+  const node = el("span", size ? `ring ${size}` : "ring", code || "?");
+  node.dataset.tyre = tyreKind(code);
+  return node;
+}
+function signed(ms) {
+  const hundredths = Math.round(ms / 10);
+  return `${hundredths > 0 ? "+" : hundredths < 0 ? "−" : ""}${(Math.abs(hundredths) / 100).toFixed(2)}`;
+}
 const saved = {
   get(key, fallback) { try { return localStorage.getItem("gt7." + key) || fallback; } catch (error) { return fallback; } },
   set(key, value) { try { localStorage.setItem("gt7." + key, value); } catch (error) {} },
@@ -223,19 +271,22 @@ function renderPad(tyres, session) {
   const latest = sets.filter((s) => s.run === tyres.run).sort((a, b) => b.from_lap - a.from_lap)[0];
   const current = sets.find((s) => s.id === tyres.current_set_id);
   const family = (latest && familyOf(latest.compound)) || saved.get("family", "R");
-  const due = new Set(pad.due);
-  const codes = pad.all ? COMPOUNDS.map(([code]) => code) : pad.usable.length ? pad.usable : [...FAMILIES[family], "IM", "W"];
+  const required = new Map(pad.required);
+  const base = pad.usable.length ? pad.usable : [...FAMILIES[family], "IM", "W"];
+  const codes = pad.all ? COMPOUNDS.map(([code]) => code) : [...base, ...[...required.keys()].filter((code) => !base.includes(code))];
 
   // buttons are only rebuilt when the choice changes, so a tap is never lost to a refresh
-  const key = codes.join() + "|" + pad.due.join();
+  const key = codes.join() + "|" + JSON.stringify(pad.required);
   if (key !== pad.key) {
     pad.key = key;
-    const names = Object.fromEntries(COMPOUNDS);
     const buttons = codes.map((code) => {
       const button = el("button");
       button.type = "button";
       button.dataset.code = code;
-      button.append(el("b", code.length > 2 ? "long" : "", code), el("span", due.has(code) ? "must" : "", due.has(code) ? "must use" : names[code]));
+      button.dataset.tyre = tyreKind(code);
+      const rule = required.get(code);
+      button.append(ring(code), el("span", "name", NAMES[code]));
+      if (rule) button.append(el("span", rule === "due" ? "rule due" : "rule", rule === "due" ? "must use" : rule === "used" ? "✓ used" : "required"));
       button.onclick = () => { if (familyOf(code)) saved.set("family", familyOf(code)); act({ cmd: "tyres", compound: code }); };
       return button;
     });
@@ -266,6 +317,35 @@ function renderPad(tyres, session) {
     : next == null ? "" : session.status !== "running" ? "Tap what is on the car. Before the start it counts from lap 1."
     : `Tap what goes on in the pits. A tap now counts from lap ${next}.`;
   $("pad-hint").classList.toggle("problem", Boolean(pad.error) && Date.now() < pad.errorUntil);
+}
+function renderDelta(delta) {
+  $("sd-from").textContent = delta ? `${delta.compound || "tyres not set"}, from lap ${delta.from_lap}` : "";
+  const status = $("sd-status");
+  if (!delta || !delta.laps.length) {
+    status.replaceChildren(el("span", "", "Starts with the first lap on these tyres."));
+    $("sd-rows").replaceChildren();
+    return;
+  }
+  if (delta.fading_since != null) status.replaceChildren(el("b", "bad-text", `Fading since lap ${delta.from_lap + delta.fading_since - 1}`), el("span", "", `, lap ${delta.fading_since} of the stint`));
+  else if (delta.laps.some((item) => item.verdict != null)) status.replaceChildren(el("b", "good-text", "No fade"), el("span", "", ` over ${plural(delta.laps.length, "lap")}`));
+  else status.replaceChildren(el("span", "", delta.sectors ? "The first lap on these tyres is the reference." : "Sector times start after one whole lap."));
+  const short = { pit: "pit", off: "off", start: "–", "left out": "out", untimed: "–" };
+  const rows = delta.laps.slice(-5).reverse().map((item) => {
+    const row = el("tr");
+    row.append(el("td", "which", String(item.lap)));
+    for (let sector = 0; sector < delta.sectors; sector++) {
+      const cell = item.cells[sector], node = el("td", "cell");
+      if (!cell) node.textContent = "–";
+      else if (cell.delta_ms != null) { node.classList.add(cell.verdict); node.textContent = Math.abs(cell.delta_ms) >= 995 ? `${cell.delta_ms > 0 ? "+" : "−"}${(Math.abs(cell.delta_ms) / 1000).toFixed(1)}` : signed(cell.delta_ms).replace(/^([+−]?)0\./, "$1."); }
+      else node.textContent = cell.verdict === "first" ? "·" : short[cell.verdict] || "–";
+      row.append(node);
+    }
+    const total = el("td", "cell total", item.delta_ms == null ? "–" : signed(item.delta_ms));
+    if (item.verdict) total.classList.add(item.verdict);
+    row.append(total);
+    return row;
+  });
+  $("sd-rows").replaceChildren(...rows);
 }
 function tyreTint(celsius) {
   // colour only places the reading on a 40 to 110 degree scale; it does not judge it
@@ -302,7 +382,10 @@ function render(state) {
   notice("");
   const { session, link, live, pace, projection, laps } = state;
   pad.usable = state.settings ? state.settings.usable_tyres : [];
-  pad.due = state.rules && state.rules.required_left ? state.rules.required_left : [];
+  const rules = state.rules;
+  const due = rules && rules.required_left ? rules.required_left : [];
+  pad.required = rules ? rules.required.map((tyre) => [tyre.compound, rules.required_left == null ? "?" : tyre.used ? "used" : "due"]) : [];
+  $("pit-pill").classList.toggle("hidden", !(live && live.in_pit));
   $("car").textContent = session.car || (session.car_code ? `Car ${session.car_code}` : "Car not identified yet");
   $("track").textContent = session.track || "track not identified yet";
   const words = { connected: "live", stale: "data stale", disconnected: "no data from the PS5", waiting: "waiting for the PS5", detached: "not connected" };
@@ -329,7 +412,7 @@ function render(state) {
     if (at.lap_in_progress_at_expiry) chips.push(`${at.laps_before_time_runs_out} before the time runs out, plus the lap in progress then`);
     if (projection.fewest.laps_to_go !== projection.most.laps_to_go) chips.push(`${projection.fewest.laps_to_go} to ${projection.most.laps_to_go} across recent lap times`);
     if (projection.stops_included) chips.push(`includes ${plural(projection.stops_included, "stop")} still to make, ${(at.pit_loss_ms / 1000).toFixed(0)} s in all`);
-    if (pad.due.length) chips.push(`still to use: ${pad.due.join(", ")}`);
+    if (due.length) chips.push(`still to use: ${due.join(", ")}`);
     if (state.rules && state.rules.min_stops_left) chips.push(`${plural(state.rules.min_stops_left, "required pit stop")} still to make`);
   } else if (projection.fewest) {
     big.textContent = `${projection.fewest.laps_to_go}–${projection.most.laps_to_go}`;
@@ -347,11 +430,7 @@ function render(state) {
     : `${clock(session.elapsed_ms)} elapsed of ${clock(session.duration_ms)}`;
 
   setValue("t-completed", String(laps.length));
-  setValue("t-current", live && live.current_lap_ms != null ? lap(live.current_lap_ms, 1) : "–", true);
-  $("t-current-note").textContent = live ? `on lap ${live.lap_count}, estimate` : "estimate";
   setValue("t-last", lap(pace.last_ms));
-  setValue("t-rolling", lap(pace.rolling_ms));
-  $("t-rolling-note").textContent = pace.rolling_laps ? `last ${plural(pace.rolling_laps, "lap")}` : "no counted laps yet";
   setValue("t-fastest", lap(pace.fastest_ms));
   setValue("t-fuel", live ? `${live.fuel_level.toFixed(1)} l` : "–");
   const racing = session.status === "running" && !session.finished;
@@ -366,10 +445,26 @@ function render(state) {
   $("t-fuel-note").textContent = live ? `of ${live.fuel_capacity.toFixed(0)} l` : "";
   showTyres(live ? live.tyre_temps : null);
   const fitted = state.tyres ? state.tyres.sets.find((s) => s.id === state.tyres.current_set_id) : null;
-  $("ty-fitted").textContent = fitted ? `${fitted.compound} ${fitted.name}` : "compound not set";
-  const lifeText = fitted && state.tyres.laps_after_this != null ? `, ${state.tyres.laps_after_this >= 0 ? `${state.tyres.laps_after_this} left` : `${-state.tyres.laps_after_this} over`} of ${state.tyres.life_laps}` : "";
-  $("ty-age").textContent = fitted ? `${plural(fitted.laps, "lap")} done, on since lap ${fitted.from_lap}${lifeText}` : "";
+  $("ty-ring").replaceChildren(...(fitted ? [ring(fitted.compound, "small")] : []));
+  $("ty-fitted").textContent = fitted ? fitted.name : "compound not set";
+  $("ty-age").textContent = fitted ? `${plural(fitted.laps, "lap")} done, on since lap ${fitted.from_lap}` : "";
+  const left = state.tyres ? state.tyres.laps_after_this : null, suggested = state.tyres ? state.tyres.suggested_life : null;
+  $("s-tyres").textContent = !fitted ? "–" : left == null ? "Not set" : left >= 0 ? `${left} left` : `${-left} over`;
+  $("s-tyres-note").textContent = !fitted ? "" : `${left == null ? "no stint length entered" : `after this lap, of ${state.tyres.life_laps}`}${suggested ? `; the pace points to ${suggested.laps}` : ""}`;
+  // fuel to the flag: what the rest of the race needs against what is in the tank
+  const need = racing && fuel ? fuel.needed_to_flag : null, margin = $("ff-margin");
+  margin.className = "value";
+  if (need == null || !live) {
+    margin.textContent = "–";
+    $("ff-note").textContent = racing && fuel && fuel.per_lap == null ? "needs two normal laps in a row" : "";
+  } else {
+    const spare = live.fuel_level - need;
+    margin.textContent = spare >= 0 ? `+${spare.toFixed(1)} l` : `${(-spare).toFixed(1)} l short`;
+    margin.classList.add("estimate", spare >= 0 ? "good-text" : "bad-text");
+    $("ff-note").textContent = `needs ${need.toFixed(1)} l${spare < 0 && fuel.target_per_lap != null ? `; no stop if under ${fuel.target_per_lap.toFixed(2)} l a lap` : ""}`;
+  }
   renderPad(state.tyres, session);
+  renderDelta(state.stint_delta);
 
   const rows = laps.slice(-8).reverse().map((item) => {
     const row = el("tr", item.counts_for_pace ? "" : "uncounted");
@@ -377,7 +472,7 @@ function render(state) {
     row.append(el("td", "", `Lap ${item.number}`));
     row.append(el("td", "time", item.duration_ms == null ? "no time" : lap(item.duration_ms)));
     const tags = el("td");
-    if (item.compound) tags.append(el("span", "tag", item.compound));
+    if (item.compound) tags.append(ring(item.compound, "small"));
     if (item.kind !== "normal") tags.append(el("span", `tag ${item.kind}`, `${item.kind} lap`));
     else if (item.at_stop) tags.append(el("span", "tag", "pit stop"));
     if (item.excluded) tags.append(el("span", "tag", "left out"));

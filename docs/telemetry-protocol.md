@@ -168,11 +168,27 @@ one mode at one track; an online lobby has not been recorded.
 
 **Fuel use** was 5.6 to 6.0 l a lap, on a 13.6 km lap.
 
-**The track was not recognised.** Both Le Mans layouts share a finish line, and their
-outlines differ by a few metres, so neither is clearly the better match and the tracker
-names neither. Lap distance does not separate them either: the laps measured 13,554 to
-13,567 m from speed, against 13,629 m listed for the layout driven and 13,567 m for the
-other.
+**The track.** Both Le Mans layouts share a finish line, and their outlines overlap by
+more than 99%, so the area covered does not separate them. Lap distance does not
+either: the laps measured 13,554 to 13,567 m from speed, against 13,629 m listed for
+the layout driven and 13,567 m for the other. What does is that the chicanes reach a
+few metres outside the other layout's outline: the first lap went 4.4 m beyond it on
+one side, and 0.7 m beyond the chicane layout's. When two layouts fit equally well,
+the tracker now picks the one the car stayed inside, allowing 2 m, and if both or
+neither hold it, offers the choice to the driver. Replayed, this race is named at the
+first crossing of the finish line.
+
+**Position as a signal.** Replayed, the tracker took lap 2 as the racing line, and:
+
+- eight sector gates gave sector times that add up to each lap time;
+- the pit stop was seen as the game taking the car over, 27.9 s before the lap counter
+  moved, and the car was back on the racing line 55.6 s after leaving it;
+- two slow excursions were flagged, on laps 7 and 9, each in the one sector where that
+  lap lost time (31.95 s against about 31.0 s, and 34.44 s against about 32.0 s), and
+  nowhere else in ten laps.
+
+The car's path in the pit lane is not in this recording, because the game holds the
+position still while it shows the drive down the pit lane.
 
 **Tyre temperatures.** In the lobby capture the four values sat at about 60 °C before
 the start. Over the two laps the fronts ranged from 53 to 82 °C and the rears from 58
@@ -286,7 +302,9 @@ All twelve bits come from S1. S2 independently reads bit 0 as "in race" and bit 
 
 | Missing | Evidence | Consequence |
 | --- | --- | --- |
-| Pit lane flag, pit entry or exit | Four independent projects state there is none (S6) | Pit stops must be inferred or entered by hand |
+| Pit lane flag, pit entry or exit | Four independent projects state there is none (S6) | Inferred: service from fuel and tyre temperatures at a standstill, the pit lane from position against the racing line |
+| Sector times | No such field in S1 or S2 | Timed by this application through gates placed on the racing line |
+| Off-track or track-limits flag | No such field | A slow excursion is inferred from distance to the racing line and speed |
 | Current lap time | S3; other tools derive it from packet counts | Any current-lap time is an estimate |
 | Race or session elapsed time | No such field in S1 or S2; day progression is time of day (S3) | Session time comes from this application's own clock |
 | Track identity | No such field in S1 or S2 | Recognised from position: finish-line crossing and area covered, against a table of known layouts (`data/track_bounds.csv`) |
@@ -330,7 +348,9 @@ do in the game while recording.
    "Learned from a recorded race with a pit stop"): the lap counter increases when the
    car is placed in its box, the loading flag is set for that one packet, tyre
    temperatures reset together and the fuel level climbs. Still open: whether an online
-   lobby looks the same, and what a stop with no service or with damage repair shows.
+   lobby looks the same, what a stop with no service or with damage repair shows, and
+   whether a pit lane driven by the player is found by position as intended. A lobby
+   race at Le Mans with one stop would answer the first and the last.
 5. **Pause.** Is the paused flag set in an online lobby? Does `packet_id` keep
    increasing while paused?
 6. **Packet id resets.** Does `packet_id` restart when a new session loads, or only

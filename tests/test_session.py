@@ -1,6 +1,8 @@
 from fractions import Fraction
 from pathlib import Path
 
+import math
+
 import pytest
 
 from builders import FakeTime, build_datagram, build_plain, build_sample
@@ -89,15 +91,25 @@ def test_armed_session_starts_itself_names_car_and_track_and_records_laps(tmp_pa
     assert (session.car, session.track) == ("AMG GT3 '20", "Red Bull Ring")
     assert messages == [
         "car: AMG GT3 '20", "session clock started", "track: Red Bull Ring",
+        "sectors: lap 2 is the racing line, 3 sectors",
         "clock: this session's timing follows real time",
     ]
     assert [l.ticks for l in laps] == [5029, 5455]
     assert stored.clock_mode == "real"
 
+    # lap 1 of a free run begins partway round, so the first whole lap, lap 2, is the line
+    first, second = laps
+    assert first.sectors is None
+    assert sum(second.sectors["ms"]) == pytest.approx(5455 * 1001 / 60, abs=2)
+    # gates are placed a third of the lap's time apart
+    assert max(second.sectors["ms"]) - min(second.sectors["ms"]) <= 20
+    assert second.sectors["flags"] == [[], [], []]
+    assert len(stored.racing_line["points"]) == -(-5455 // 6) and session.racing_line.sectors == 3
+
     events = store.events(session.session_id)
     assert [e.type for e in events] == [
         "session_created", "car_identified", "session_started", "track_identified",
-        "lap_recorded", "lap_recorded", "clock_calibrated",
+        "lap_recorded", "racing_line_set", "lap_recorded", "clock_calibrated",
     ]
     assert events[-1].payload == {
         "mode": "real", "run": 1, "lap_number": 2, "duration_ms": 91_000, "ticks": 5455}
@@ -413,7 +425,14 @@ def test_a_pit_stop_seen_in_telemetry_is_recorded_once(tmp_path, le_mans_stop):
     assert (stop.source, stop.run, stop.lap_number) == ("telemetry", 1, 4)
     assert stop.duration_ms == round(833 * 1001 / 60) == 13_897
     assert (stop.detail["fuel_added"], stop.detail["tyres_changed"]) == (16.96, True)
-    assert notices[-1] == "pit stop: 17.0 l of fuel and new tyres, 13.9 s in the box"
+    assert notices[-3:] == [
+        "in the pit lane", "pit stop: 17.0 l of fuel and new tyres, 13.9 s in the box",
+        "back on track: 47.2 s from leaving it to rejoining"]
+    # the game took the car over 1,672 packets before the lap counter moved; with no racing
+    # line to measure against, it counts as back on track once past 90 km/h
+    assert (stop.detail["seen_by"], stop.detail["lane_ms"]) == ("taken over", 47_231)
+    assert stop.detail["entered_packet_id"] == 232183 - 1672
+    assert "lane_loss_ms" not in stop.detail
     # lap 3 was recorded on the way; both laps at the stop are kept out of pace
     assert [lap.lap_number for lap in store.laps(session.session_id)] == [3]
     assert session.outlook(None).pace.eligible_laps == 0
@@ -1096,3 +1115,197 @@ def test_excluding_a_lap_changes_the_pace_used(tmp_path):
     store.set_lap_excluded(slow.id, True, "spin")
     assert session.outlook(1004).pace.rolling_ms == Fraction(90_000)
     assert session.outlook(1004).completed_laps == 3
+
+
+# a round track of 300 m radius, lapped in about a minute at 31.4 m/s
+
+RADIUS = 300.0
+PACE = 31.4
+
+
+class RoundTrack:
+    """drives a session round a circle, one packet at a time."""
+
+    def __init__(self, session, time):
+        self.session, self.time = session, time
+        self.packet_id = 5000
+        self.lap = 0
+        self.angle = 0.0
+        self.lap_started = self.packet_id
+        self.fuel = 100.0
+        self._send(0.0, 0.0, None)
+        self.lap = 1
+        self._send(0.0, PACE, None)
+
+    def _send(self, extra_radius, speed, last_lap):
+        self.packet_id += 1
+        radius = RADIUS + extra_radius
+        packet = decode(build_plain(
+            packet_id=self.packet_id, lap_count=self.lap, speed_mps=speed, fuel_level=self.fuel,
+            last_lap_raw=-1 if last_lap is None else last_lap, tyre_temps=(70.0, 71.0, 66.0, 67.0),
+            position=(radius * math.cos(self.angle), 0.0, radius * math.sin(self.angle))))
+        self.time.follow(self.packet_id * TICK_NS)
+        self.session.on_sample(TelemetrySample(packet, self.packet_id * TICK_NS, 0, False))
+
+    def lap_of(self, detour=None, speed=PACE):
+        """one lap. detour is (from, to, extra radius, speed) with from and to as shares of a lap.
+
+        a detour that runs to 1.0 is still under way on the packet that starts the next lap.
+        """
+        while True:
+            share = self.angle / (2 * math.pi)
+            away = detour is not None and detour[0] <= share < detour[1]
+            now = detour[3] if away else speed
+            self.angle += now * (1001 / 60000) / RADIUS
+            if self.angle >= 2 * math.pi:
+                self.angle -= 2 * math.pi
+                self.lap += 1
+                self.fuel -= 2.0
+                ticks = self.packet_id + 1 - self.lap_started
+                self.lap_started = self.packet_id + 1
+                still_away = detour is not None and detour[1] >= 1.0
+                self._send(detour[2] if still_away else 0.0, detour[3] if still_away else speed,
+                           round(ticks * 1001 / 60))
+                return
+            self._send(detour[2] if away else 0.0, now, None)
+
+
+def test_sectors_are_timed_once_a_lap_has_given_the_racing_line(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, config=THREE_HOURS)
+    notices = []
+    session.on_change = notices.append
+    track = RoundTrack(session, time)
+    track.lap_of()
+    track.lap_of()
+    # the third lap is slower in its middle third only
+    track.lap_of(detour=(1 / 3, 2 / 3, 0.0, PACE * 0.8))
+
+    assert "sectors: lap 1 is the racing line, 3 sectors" in notices
+    first, second, third = store.laps(session.session_id)
+    # 60 s a lap: three sectors of 20 s, on the lap the line came from and the one after
+    for lap in (first, second):
+        assert lap.sectors["ms"] == pytest.approx([20_010, 20_010, 20_010], abs=40)
+        assert lap.sectors["flags"] == [[], [], []]
+    assert third.sectors["ms"] == pytest.approx([20_010, 25_010, 20_010], abs=60)
+    assert sum(third.sectors["ms"]) == pytest.approx(third.duration_ms, abs=2)
+
+    (stint,) = session.stints()
+    assert (stint.run, stint.from_lap, stint.compound, stint.current) == (1, 1, None, True)
+    # the start lap's first sector is left out, so lap 2 has two sectors to compare
+    assert [cell.verdict for cell in stint.delta.laps[0].sectors] == ["start", "first", "first"]
+    assert [cell.verdict for cell in stint.delta.laps[1].sectors] == ["first", "same", "same"]
+    assert [cell.verdict for cell in stint.delta.laps[2].sectors] == ["same", "lost", "same"]
+    assert stint.delta.laps[2].verdict == "lost"
+
+
+def test_a_slow_excursion_off_the_line_marks_its_sector_and_nothing_else(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, config=THREE_HOURS)
+    track = RoundTrack(session, time)
+    track.lap_of()
+    # 12 m off the line at half speed for a twentieth of the lap, in the second sector
+    track.lap_of(detour=(0.45, 0.50, 12.0, PACE * 0.5))
+    # 12 m off the line at full speed is just another line
+    track.lap_of(detour=(0.45, 0.50, 12.0, PACE))
+    # 5 m off the line and slow is on the track
+    track.lap_of(detour=(0.45, 0.50, 5.0, PACE * 0.5))
+
+    flags = [lap.sectors["flags"] for lap in store.laps(session.session_id)]
+    assert flags == [[[], [], []], [[], ["off"], []], [[], [], []], [[], [], []]]
+    assert store.pit_stops(session.session_id) == [] and not session.in_pit
+    (stint,) = session.stints()
+    assert [cell.verdict for cell in stint.delta.laps[1].sectors] == ["first", "off", "same"]
+
+
+def test_a_pit_lane_followed_at_the_limiter_is_a_stop_seen_by_position(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, config=THREE_HOURS)
+    session.set_settings({"min_pit_stops": 2})
+    notices = []
+    session.on_change = notices.append
+    track = RoundTrack(session, time)
+    for _ in range(3):
+        track.lap_of()
+    # a road 20 m inside the track for the last tenth of the lap and the first twentieth
+    # of the next, driven at 20 m/s: 280 m of it
+    track.lap_of(detour=(0.9, 1.0, -20.0, 20.0))
+    assert session.in_pit
+    track.lap_of(detour=(0.0, 0.05, -20.0, 20.0))
+    assert not session.in_pit
+
+    (stop,) = store.pit_stops(session.session_id)
+    assert (stop.source, stop.run, stop.lap_number) == ("telemetry", 1, 5)
+    assert (stop.detail["seen_by"], stop.detail["no_service"]) == ("position", True)
+    # 0.15 of a 1885 m lap at 20 m/s is 14.1 s, against 9.0 s on the racing line
+    assert stop.detail["lane_ms"] == pytest.approx(14_100, abs=300)
+    assert stop.detail["lane_loss_ms"] == pytest.approx(5_100, abs=400)
+    assert notices[-2:] == ["in the pit lane", notices[-1]] and "back on track" in notices[-1]
+
+    laps = store.laps(session.session_id)
+    assert laps[3].sectors["flags"] == [[], [], ["pit"]]
+    assert laps[4].sectors["flags"] == [["pit"], [], []]
+    # the stop counts towards the race's minimum, and its two laps stay out of pace
+    stint = session.stint(session.outlook(track.packet_id), track.fuel, 100.0)
+    assert (stint.stops_made, stint.min_stops_left) == (1, 1)
+    assert session.outlook(track.packet_id).pace.eligible_laps == 2
+
+
+def test_a_long_slow_trip_through_the_run_off_is_not_a_pit_stop(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, config=THREE_HOURS)
+    notices = []
+    session.on_change = notices.append
+    track = RoundTrack(session, time)
+    for _ in range(2):
+        track.lap_of()
+    # 20 m off the line at 20 m/s for 280 m in the middle of the lap: it looks like a pit
+    # road, but nothing was done to the car and the finish line was not passed
+    track.lap_of(detour=(0.40, 0.55, 20.0, 20.0))
+    assert store.pit_stops(session.session_id) == [] and not session.in_pit
+    assert any("not counted as a pit stop" in n for n in notices)
+    # the sectors it touched are still left out of the stint delta
+    assert store.laps(session.session_id)[2].sectors["flags"] == [[], ["off"], []]
+
+
+def test_race_time_on_each_set_of_tyres(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, config=THREE_HOURS)
+    session.set_tyres("RM")
+    last = drive(session, time, [(0, None), (1, None)] + [(n, 80_000) for n in range(2, 8)])
+    session.set_tyres("RS", 4)
+    medium, soft = store.tyre_sets(session.session_id)
+    times = session.set_times()
+    # laps 1 to 3 on mediums: 240 s. softs from the end of lap 3 until now, three laps later
+    assert times == {medium.id: 240_000, soft.id: 240_000}
+    time.advance_ms(30_000)
+    assert session.set_times()[soft.id] == 270_000
+    # a set waiting for a later lap has no time yet
+    session.set_tyres("RH", 8)
+    assert session.set_times()[store.tyre_sets(session.session_id)[2].id] == 0
+    assert last
+
+
+def test_a_stint_length_is_suggested_from_the_pace_on_the_set(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, config=THREE_HOURS)
+    session.set_tyres("RM")
+    session.set_tyre_life("RM", 3)
+    track = RoundTrack(session, time)
+    for _ in range(4):
+        track.lap_of()
+    # past the entered three laps with nothing lost: good for longer
+    assert session.suggested_tyre_life() == (6, "no fade yet")
+
+    # then three laps each a good deal slower than the three before
+    for slower in (0.97, 0.94, 0.91):
+        track.lap_of(speed=PACE * slower)
+    (stint,) = session.stints()
+    assert (stint.delta.fading_since, stint.delta.fading_by) == (5, "laps")
+    assert session.suggested_tyre_life() == (4, "fading")
+
+    # a fresh set of the same compound takes its cue from the one that faded
+    session.set_tyres("RM", 8)
+    assert session.suggested_tyre_life() == (4, "earlier set")
+    session.set_tyre_life("RM", 4)
+    assert session.suggested_tyre_life() is None

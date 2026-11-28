@@ -212,6 +212,12 @@ already driven:
   in progress
 - short by = fuel needed − *F*, when positive
 - refuelling stops, at least = ⌈short by ÷ tank capacity⌉
+- use per lap that just reaches the flag with no more fuel = *F* ÷ (laps to go − *d*)
+- fuel needed if the race runs one lap longer = *u* × (laps to go + 1 − *d*)
+
+The dashboard's fuel to the flag is *F* less the fuel needed: spare when positive,
+short when negative. The one-lap-longer figure is there because an online timed race
+ends on the leader's lap, which can leave this car one more lap to run.
 
 *d* is the same estimate of how far round the lap the car is that decides which lap new
 tyres count from. When it is unknown it is taken as 0, the whole lap still to drive,
@@ -226,6 +232,8 @@ which errs towards stopping early.
 - finishing lap 40 takes 0.7 of a lap, leaving 9.8: laps 41 to 49. Last lap **49**
 - fuel needed = 2 × (12 − 0.3) = **23.4 l**
 - short by 23.4 − 21 = **2.4 l**, so **1** stop
+- to reach the flag with no stop: 21 ÷ 11.7 = **1.79 l a lap**, 0.21 less than now
+- one lap longer needs 2 × 12.7 = **25.4 l**, 4.4 l short
 
 ## Tyre life
 
@@ -262,6 +270,114 @@ A set fitted from lap 31 with a life of 22 laps, the car on lap 40, the flag on 
 
 - the set does laps 31 to **52**: 12 laps after this one
 - 96 − 52 = 44 laps remain after it: ⌈44 ÷ 22⌉ = **2** more changes
+
+## Sectors
+
+Telemetry has no sector times. The path of the first lap seen whole, with no visit to
+the pits, is kept as the racing line: one point every six packets, a tenth of a second
+apart, each with the speed there. A lap is whole when its last point comes back to
+within 15 m of its early part, which the first lap of a session joined partway round
+does not.
+
+The number of sectors is the lap time in seconds ÷ 30, rounded, and held between 3 and
+12. Gates are placed on the racing line where each *n*th share of that lap's time had
+passed, so every sector took the same time on the lap the line came from. A gate is a
+line across the track, 40 m either side of the racing line. A sector time is the time
+between two gate crossings, with the moment of crossing interpolated between the two
+packets either side of the gate, and the last sector ends at the lap event. The sector
+times of a lap add up to its lap time to within a millisecond of rounding.
+
+Sectors are of equal time, not equal length, so that a slow sector and a fast one carry
+the same weight in a comparison.
+
+## Stint delta
+
+A stint is the laps on one set of tyres. Within it, lap by lap in order:
+
+- a sector **does not count** if the car was in the pit lane during it, if it is the
+  first sector of the race, if the car was off the racing line in it (more than 8 m
+  from the line and under 85% of the line's speed there, for half a second or more),
+  or if the lap was left out by the driver;
+- a sector that counts is compared with the **reference**: the same sector on the
+  stint's first lap for the second lap, and after that the mean of that sector over up
+  to three laps before, taking only laps where it counted;
+- the difference is **gained** or **lost** when it is more than 0.5% of the reference,
+  and otherwise **the same**;
+- the lap's difference is the sum over the sectors that could be compared, judged
+  against the sum of their references with a band of 0.3%.
+
+The stint is **fading** from the first lap of a run of three or more laps in a row that
+lost time and reaches the latest lap, or from the lap at which the mean of the last
+three clean laps went more than 0.8% above the best three-lap mean of the stint and has
+stayed there, whichever is earlier. A clean lap is one where every sector counted.
+
+The bands and the fade rules are choices, not measurements. At Le Mans, with sectors of
+about 31 s, the sector band is 0.16 s and the lap band 0.76 s.
+
+### Example L: the Le Mans medium stint
+
+Sector times in seconds for laps 4 to 6, the first three on medium tyres. Lap 4 left
+the pits in its first sector.
+
+| Lap | S1 | S2 | S3 | S4 | S5 | S6 | S7 | S8 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 4 | pit | 32.37 | 31.02 | 31.54 | 31.87 | 32.02 | 31.97 | 33.17 |
+| 5 | 31.00 | 31.70 | 31.17 | 31.80 | 31.37 | 31.87 | 32.75 | 32.00 |
+| 6 | 30.29 | 31.31 | 30.72 | 31.75 | 31.50 | 31.59 | 32.80 | 32.59 |
+
+- lap 5, S2: 31.70 against 32.37 is −0.67 s, more than 0.5% of 32.37 (0.16 s): **gained**
+- lap 5, S1 has nothing to be compared with, since lap 4's S1 was in the pits
+- lap 5 over its seven comparable sectors: **−1.28 s**, gained
+- lap 6, S1: 30.29 against 31.00, the only earlier S1 that counts: −0.71 s, **gained**
+- lap 6, S7: 32.80 against the mean of 31.97 and 32.75 (32.36): +0.44 s, **lost**
+- lap 6 over all eight: **−1.76 s**, gained
+
+No fade was seen in the seven laps of that stint.
+
+## Suggested stint length
+
+For the compound on the car, in this order:
+
+- the stint is fading from its lap *f*: suggest *f* − 1, the laps before the fade;
+- the laps done have reached the length entered for the compound with no fade: suggest
+  the laps done + 2;
+- an earlier set of the same compound in this run faded from its lap *f*: suggest
+  *f* − 1.
+
+Nothing is suggested when the result equals the length already entered. The suggestion
+is offered as a button and changes nothing until it is pressed.
+
+## Race time on a set of tyres
+
+A set's time runs from the end of the lap before its first lap, or the race start for
+the starting set, to the end of its last lap, or to now for the set on the car. Lap
+ends are on the session clock, so the times add up to the elapsed time shown. Because a
+set is taken to change at a lap boundary, time in the pits falls to whichever set owns
+the lap it happened on.
+
+## Time in the pit lane
+
+The pit lane is not flagged in telemetry. The car is taken to be in it from either of:
+
+- **the game taking the car over**: its speed going from above 8 m/s to a standstill
+  within three packets, or its position jumping more than 30 m. This is what a
+  single-player stop looks like;
+- **position**: more than 12 m from the racing line at 95 km/h or less, for 150 m of
+  driving. This is what a driven pit lane should look like, and has not yet been seen
+  in a recording.
+
+It is back on the track when it is within 6 m of the racing line and moving. The time
+in the pit lane runs from where it left the racing line to there. The time that
+stretch of track takes on the racing line's own lap is subtracted to give what the pit
+lane cost, a second measure of the stop beside the lap-time one below.
+
+A pass seen by position alone, with no fuel added and no tyres changed, is recorded as
+a stop only if the lap counter went up on the way through, since a pit lane passes the
+finish line and a run-off does not.
+
+In the recorded Le Mans race the car left the racing line 55.6 s before it rejoined,
+and that stretch took 19.9 s on the racing line: **35.7 s** lost, against 36.8 s by lap
+times.
 
 ## Next stop
 

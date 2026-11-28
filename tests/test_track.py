@@ -118,6 +118,41 @@ def test_no_match_when_two_layouts_fit_about_equally():
     assert drive(TrackDetector([OVAL, twin]), laps=3) == []
 
 
+def test_layouts_a_few_metres_apart_are_told_apart_by_which_the_car_stayed_inside():
+    # two layouts of one circuit: the second bulges 4 m further out along one side, as a
+    # chicane does. their outlines overlap almost completely
+    plain = TrackBounds(8, OVAL.line, "PX", (0.0, 0.0, 1000.0, 600.0))
+    bulged = TrackBounds(9, OVAL.line, "PX", (0.0, 0.0, 1004.0, 600.0))
+
+    # driven out to x = 1003.5: outside the plain layout by more than the allowance
+    wide = [(0.0, 0.0), (1003.5, 0.0), (1003.5, 600.0), (0.0, 600.0)]
+    detector = TrackDetector([plain, bulged])
+    matches = drive(detector, 1, corners=wide)
+    assert [m.track_id for m, _ in matches] == [9]
+    assert detector.candidates == ()
+
+    # driven on the plain layout the car is inside both, so neither is picked: both are offered
+    detector = TrackDetector([plain, bulged])
+    assert drive(detector, 1) == []
+    assert set(detector.candidates) == {8, 9}
+
+    # outside both by more than the allowance: neither
+    detector = TrackDetector([plain, bulged])
+    too_wide = [(0.0, 0.0), (1007.0, 0.0), (1007.0, 600.0), (0.0, 600.0)]
+    assert drive(detector, 1, corners=too_wide) == []
+
+
+def test_le_mans_with_chicanes_is_told_from_the_layout_without():
+    bounds = {b.track_id: b for b in catalog.track_bounds()}
+    with_chicanes, without = bounds[454], bounds[854]
+    assert catalog.tracks()[454].name == "24 Heures du Mans Racing Circuit"
+    assert overlap(with_chicanes.box, without.box) > 0.99
+    # the extent of a lap driven on the chicane layout in the recorded race
+    driven = (-1350.7, -2573.0, 1374.1, 2808.7)
+    from gt7endurance.tracking.track import inside
+    assert inside(driven, with_chicanes.box) and not inside(driven, without.box)
+
+
 def test_every_bundled_layout_with_bounds_has_a_name_and_sane_geometry():
     tracks = catalog.tracks()
     bounds = catalog.track_bounds()

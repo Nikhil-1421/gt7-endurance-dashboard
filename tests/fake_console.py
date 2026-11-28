@@ -7,6 +7,7 @@ listens for heartbeats on 127.0.0.1:33739 and streams synthetic packets at
 made up; it exercises the receiver and says nothing about real telemetry.
 """
 
+import math
 import socket
 import sys
 import time
@@ -16,6 +17,7 @@ from gt7endurance.telemetry.protocol import HEARTBEAT_PORT, KINDS
 
 HEARTBEAT_TIMEOUT_S = 16.0
 TICK_S = 1001 / 60000
+SPEED_MPS = 55.0
 
 
 def main() -> None:
@@ -54,6 +56,10 @@ def main() -> None:
             lap_count += 1
             lap_started = now
 
+        # round a circle one lap long, so the tools have a racing line to find
+        radius = SPEED_MPS * lap_s / (2 * math.pi)
+        angle = 2 * math.pi * (now - lap_started) / lap_s
+
         if client is not None:
             sock.sendto(
                 build_datagram(
@@ -64,7 +70,8 @@ def main() -> None:
                     best_lap_raw=best_lap_ms,
                     last_lap_raw=last_lap_ms,
                     fuel_level=max(0.0, 100.0 - packet_id / 600),
-                    speed_mps=55.0,
+                    speed_mps=SPEED_MPS,
+                    position=(radius * math.cos(angle), 0.0, radius * math.sin(angle)),
                     car_code=3531,
                     tyre_temps=(60.0 + packet_id % 600 / 30, 61.0, 58.5, 59.0),
                 ),

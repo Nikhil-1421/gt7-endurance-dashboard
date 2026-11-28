@@ -25,6 +25,7 @@ commands (fields in brackets are optional):
     {"cmd": "tyres_remove", "tyre_set_id": ...}
     {"cmd": "tyre_life", "compound": ..., "laps": ... or null}
     {"cmd": "settings", "settings": {...}, ["tyre_life": {compound: laps or null}]}
+    {"cmd": "track", "track_id": ...}
 
 settings are the game's race settings, as tracking/settings.py lists them.
     {"cmd": "calc", "id": ..., ["pace_ms"], ["laps"], ["pit_losses_ms"]}
@@ -44,6 +45,7 @@ from gt7endurance.storage.store import SessionConfig, Store
 from gt7endurance.telemetry import TelemetryPipeline, TelemetryReceiver, data_age_ns
 from gt7endurance.telemetry.capture import CaptureWriter
 from gt7endurance.tracking.clock import RUNNING
+from gt7endurance import catalog
 from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.session import SessionTracker, lap_in_progress
 from gt7endurance.tracking.settings import parse as parse_settings
@@ -148,7 +150,13 @@ class Server:
             if self.session is not None:
                 if self.capture is not None:
                     self.capture.flush()
-                self.last_state = self.state()
+                # a failure to describe the session must not stop the dashboard updating
+                try:
+                    self.last_state = self.state()
+                except Exception as error:
+                    emit({"type": "error", "cmd": "state", "id": None,
+                          "message": f"could not work out the state: {error!r}"})
+                    continue
                 emit(self.last_state)
 
     async def attach(self, session: SessionTracker, ip: str) -> None:
@@ -294,6 +302,10 @@ class Server:
         laps = None if c.get("laps") is None else int(c["laps"])
         self.require_session().set_tyre_life(str(c["compound"]), laps)
 
+    async def cmd_track(self, c: dict) -> None:
+        """which layout this is, when two fit what was driven equally well."""
+        self.require_session().choose_track(int(c["track_id"]))
+
     async def cmd_calc(self, c: dict) -> None:
         """what-if answers from the same engine as the live projection."""
         session = self.require_session()
@@ -363,6 +375,14 @@ class Server:
         seen = {(p.run, p.lap_number): p for p in pit_stops if p.source == tyre_rules.TELEMETRY}
         losses = session.stop_losses()
         settings = session.settings
+        set_times = session.set_times()
+        stints = session.stints()
+        shown = next((s for s in stints if s.current), stints[-1] if stints else None)
+        suggestion = session.suggested_tyre_life()
+        tracks = catalog.tracks()
+
+        def share(value):
+            return None if value is None else round(float(value) * 100, 2)
         stop_base, refuel_lps, stop_measured = session.stop_model()
         fitted_so_far = {s.compound for s in tyre_sets
                          if s.run == run and s.from_lap <= current_lap}
@@ -421,6 +441,10 @@ class Server:
                 "car": session.car,
                 "car_code": session.car_code,
                 "track": session.track,
+                # layouts that fit what was driven equally well; the driver picks one
+                "track_candidates": [
+                    {"id": track_id, "name": tracks[track_id].name}
+                    for track_id in session.track_candidates if track_id in tracks],
                 "clock_mode": outlook.clock_mode,
                 "clock_adjust_ms": stored.clock.adjust_ms,
                 "armed_lap_count": session.armed_lap_count,
@@ -434,6 +458,8 @@ class Server:
                 "fuel_capacity": round(packet.fuel_capacity, 2),
                 "speed_kmh": round(packet.speed_kmh),
                 "paused": packet.paused,
+                # from where the car leaves the track for the pits to where it rejoins
+                "in_pit": session.in_pit,
                 # surface temperature, front left, front right, rear left, rear right
                 "tyre_temps": [round(t, 1) for t in packet.tyre_temps],
             },
@@ -463,6 +489,8 @@ class Server:
                      "average_temps": None if s.average_temps is None
                      else [round(t, 1) for t in s.average_temps],
                      "temp_laps": s.temp_laps,
+                     # race time on the set, on the session clock
+                     "time_ms": set_times.get(s.tyre_set.id),
                      # recent laps on the set against its best, and the slope over the set
                      "drop_ms": ms(s.pace.drop_ms),
                      "trend_ms_per_lap": ms(s.pace.trend_ms_per_lap)}
@@ -470,6 +498,9 @@ class Server:
                 ],
                 # tyres seen to go on at a stop, with no compound entered for them yet
                 "unassigned_change_lap": session.unassigned_tyre_change(),
+                # a stint length the pace recorded on these tyres points to, for one tap
+                "suggested_life": None if suggestion is None else {
+                    "laps": suggestion[0], "why": suggestion[1]},
                 # laps a set is meant to last, entered per compound
                 "life": stored.tyre_life,
                 "life_laps": stint.tyre_life_laps,
@@ -492,6 +523,35 @@ class Server:
                 else round(stint.fuel.needed_to_flag, 2),
                 "short_by": None if stint.fuel is None or stint.fuel.short_by is None
                 else round(stint.fuel.short_by, 2),
+                # the use per lap that would just reach the flag with no more fuel
+                "target_per_lap": None if stint.fuel is None or stint.fuel.target_per_lap is None
+                else round(stint.fuel.target_per_lap, 3),
+                "needed_one_more": None if stint.fuel is None
+                or stint.fuel.needed_one_more is None else round(stint.fuel.needed_one_more, 2),
+            },
+            # each set of tyres in turn: how lap time has moved over it
+            "stints": [
+                {"run": s.run, "from_lap": s.from_lap, "compound": s.compound,
+                 "tyre_set_id": s.tyre_set_id, "current": s.current, "laps": len(s.delta.laps),
+                 "time_ms": set_times.get(s.tyre_set_id),
+                 "fading_since": s.delta.fading_since, "fading_by": s.delta.fading_by,
+                 "drop_percent": share(s.delta.drop)}
+                for s in stints
+            ],
+            # the stint on the car now, sector by sector. each sector is set against the same
+            # sector earlier in the stint; left-out sectors carry the reason as their verdict
+            "stint_delta": None if shown is None else {
+                "run": shown.run, "from_lap": shown.from_lap, "compound": shown.compound,
+                "sectors": 0 if session.racing_line is None else session.racing_line.sectors,
+                "fading_since": shown.delta.fading_since, "fading_by": shown.delta.fading_by,
+                "drop_percent": share(shown.delta.drop),
+                "laps": [
+                    {"lap": lap.lap_number, "stint_lap": lap.stint_lap, "verdict": lap.verdict,
+                     "delta_ms": ms(lap.delta_ms), "compared": lap.compared,
+                     "cells": [{"ms": cell.ms, "delta_ms": ms(cell.delta_ms),
+                                "verdict": cell.verdict} for cell in lap.sectors]}
+                    for lap in shown.delta.laps
+                ],
             },
             "stint": {
                 "final_lap": stint.final_lap,
@@ -536,6 +596,12 @@ class Server:
                  if (run, lap) in seen else None,
                  "compound": next((s.compound for s in tyre_sets
                                    if (s.run, s.from_lap) == (run, lap)), None),
+                 # from leaving the track to rejoining it, and that against racing the stretch
+                 "lane_ms": seen[run, lap].detail.get("lane_ms") if (run, lap) in seen else None,
+                 "lane_loss_ms": seen[run, lap].detail.get("lane_loss_ms")
+                 if (run, lap) in seen else None,
+                 "serviced": not seen[run, lap].detail.get("no_service", False)
+                 if (run, lap) in seen else None,
                  "loss_ms": ms(loss)}
                 for (run, lap), loss in losses.items()
             ],

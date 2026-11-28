@@ -13,7 +13,7 @@ from pathlib import Path
 from gt7endurance.tracking.clock import ClockState, wall_clock_ms
 from gt7endurance.tracking.laps import LapEvent, TrackerState
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 MAX_DURATION_MS = 24 * 60 * 60 * 1000
 
 _SCHEMA = """
@@ -35,7 +35,8 @@ create table sessions (
     planned_pit_losses text not null default '[]',
     clock_mode text,
     tyre_life text not null default '{}',
-    race_settings text not null default '{}'
+    race_settings text not null default '{}',
+    racing_line text
 );
 create table laps (
     id integer primary key,
@@ -56,6 +57,7 @@ create table laps (
     fuel_level real,
     ticks integer,
     tyre_temps text,
+    sectors text,
     unique (session_id, run, lap_number)
 );
 create table pit_stops (
@@ -127,6 +129,10 @@ _MIGRATIONS = {
     7: """
         alter table sessions add column race_settings text not null default '{}';
     """,
+    8: """
+        alter table laps add column sectors text;
+        alter table sessions add column racing_line text;
+    """,
 }
 
 
@@ -166,6 +172,8 @@ class StoredSession:
     tyre_life: dict
     # the game's race settings as entered by the driver; see tracking/settings.py
     race_settings: dict
+    # the lap that sectors and distance from the line are measured against
+    racing_line: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -187,6 +195,8 @@ class StoredLap:
     fuel_level: float | None
     ticks: int | None
     tyre_temps: dict | None
+    # sector times and what happened in each sector; see tracking/line.py
+    sectors: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -335,6 +345,33 @@ class Store:
             self._event(session_id, elapsed_ms, "race_settings_set", {
                 "settings": settings, "before": before})
 
+    def set_racing_line(self, session_id: int, line: dict, from_lap: int, elapsed_ms=None) -> None:
+        with self._db:
+            self._db.execute("update sessions set racing_line = ? where id = ?",
+                             (json.dumps(line), session_id))
+            self._event(session_id, elapsed_ms, "racing_line_set", {
+                "from_lap": from_lap, "points": len(line["points"]),
+                "sectors": len(line["gates"]) + 1})
+
+    def set_lap_sectors(self, session_id: int, run: int, lap_number: int, sectors: dict) -> None:
+        """sector times for a lap already recorded: the lap the racing line was made from."""
+        with self._db:
+            self._db.execute(
+                "update laps set sectors = ? where session_id = ? and run = ? and lap_number = ?",
+                (json.dumps(sectors), session_id, run, lap_number))
+
+    def add_pit_stop_detail(self, pit_stop_id: int, extra: dict, elapsed_ms=None) -> None:
+        """more that became known about a stop after it was recorded, such as when it rejoined."""
+        row = self._db.execute("select * from pit_stops where id = ?", (pit_stop_id,)).fetchone()
+        if row is None:
+            raise KeyError(f"no pit stop {pit_stop_id}")
+        detail = {**(json.loads(row["detail"]) if row["detail"] else {}), **extra}
+        with self._db:
+            self._db.execute("update pit_stops set detail = ? where id = ?",
+                             (json.dumps(detail), pit_stop_id))
+            self._event(row["session_id"], elapsed_ms, "pit_stop_detail_added", {
+                "pit_stop_id": pit_stop_id, **extra})
+
     def touch(self, session_id: int) -> None:
         with self._db:
             self._db.execute(
@@ -345,13 +382,15 @@ class Store:
     # laps
 
     def record_laps(self, session_id, laps: list[LapEvent], completed_elapsed_ms,
-                    tracker: TrackerState, tyre_temps: dict | None = None) -> list[LapEvent]:
+                    tracker: TrackerState, tyre_temps: dict | None = None,
+                    sectors: dict | None = None) -> list[LapEvent]:
         """store newly detected laps and the tracker state that follows them, atomically.
 
         a lap that is already stored is not written again; it is returned so the
         caller can report it. tyre_temps maps a lap number to that lap's figures.
         """
         tyre_temps = tyre_temps or {}
+        sectors = sectors or {}
         rejected = []
         with self._db:
             for lap in laps:
@@ -371,13 +410,14 @@ class Store:
                     "insert into laps (session_id, run, lap_number, duration_ms,"
                     " original_duration_ms, source, kind, boundary_observed,"
                     " boundary_gap_packets, completed_elapsed_ms, recorded_wall_ms, packet_id,"
-                    " fuel_level, ticks, tyre_temps)"
-                    " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " fuel_level, ticks, tyre_temps, sectors)"
+                    " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (session_id, lap.run, lap.lap_number, lap.duration_ms, lap.duration_ms,
                      lap.source, lap.kind, lap.boundary_observed, lap.boundary_gap_packets,
                      elapsed, self._wall_ms(), lap.packet_id, lap.fuel_level, lap.ticks,
                      json.dumps(tyre_temps[lap.lap_number]) if lap.lap_number in tyre_temps
-                     else None),
+                     else None,
+                     json.dumps(sectors[lap.lap_number]) if lap.lap_number in sectors else None),
                 )
                 self._event(session_id, completed_elapsed_ms, "lap_recorded", {
                     "run": lap.run, "lap_number": lap.lap_number,
@@ -402,6 +442,7 @@ class Store:
                 recorded_wall_ms=r["recorded_wall_ms"], packet_id=r["packet_id"],
                 fuel_level=r["fuel_level"], ticks=r["ticks"],
                 tyre_temps=json.loads(r["tyre_temps"]) if r["tyre_temps"] else None,
+                sectors=json.loads(r["sectors"]) if r["sectors"] else None,
             )
             for r in rows
         ]
@@ -616,4 +657,5 @@ class Store:
             clock_mode=row["clock_mode"],
             tyre_life=json.loads(row["tyre_life"]),
             race_settings=json.loads(row["race_settings"]),
+            racing_line=json.loads(row["racing_line"]) if row["racing_line"] else None,
         )
