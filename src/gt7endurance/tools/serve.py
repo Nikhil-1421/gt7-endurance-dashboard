@@ -14,7 +14,7 @@ can see everything and change one thing, the tyres.
 
 commands (fields in brackets are optional):
     {"cmd": "new", "ip": ..., "minutes": ..., ["expected_lap_ms"], ["rolling_window"],
-     ["planned_pit_losses_ms"], ["start_now"], ["compound"]}
+     ["planned_pit_losses_ms"], ["start_now"], ["compound"], ["settings"], ["tyre_life"]}
     {"cmd": "resume", "ip": ...}
     {"cmd": "end"}
     {"cmd": "adjust", "delta_ms": ...}
@@ -24,6 +24,9 @@ commands (fields in brackets are optional):
     {"cmd": "tyres_move", "tyre_set_id": ..., "from_lap": ...}
     {"cmd": "tyres_remove", "tyre_set_id": ...}
     {"cmd": "tyre_life", "compound": ..., "laps": ... or null}
+    {"cmd": "settings", "settings": {...}, ["tyre_life": {compound: laps or null}]}
+
+settings are the game's race settings, as tracking/settings.py lists them.
     {"cmd": "calc", "id": ..., ["pace_ms"], ["laps"], ["pit_losses_ms"]}
 """
 
@@ -43,6 +46,7 @@ from gt7endurance.telemetry.capture import CaptureWriter
 from gt7endurance.tracking.clock import RUNNING
 from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.session import SessionTracker, lap_in_progress
+from gt7endurance.tracking.settings import parse as parse_settings
 from gt7endurance.web.share import ShareServer, lan_address
 
 DATABASE = Path("data") / "sessions.db"
@@ -197,7 +201,14 @@ class Server:
         )
         if c.get("compound") and c["compound"] not in tyre_rules.COMPOUNDS:
             raise ValueError(f"compound must be one of {', '.join(tyre_rules.COMPOUNDS)}")
+        # refused before anything is created, so a bad setting does not leave a session behind
+        settings = parse_settings(c.get("settings"))
+        tyre_life = self.checked_tyre_life(c.get("tyre_life"))
         session = SessionTracker.create(self.store, config)
+        session.set_settings(settings.as_dict())
+        for code, laps in tyre_life.items():
+            if laps is not None:
+                session.set_tyre_life(code, laps)
         if c.get("compound"):
             session.set_tyres(c["compound"], 1)
         if c.get("start_now"):
@@ -255,6 +266,28 @@ class Server:
 
     async def cmd_tyres_remove(self, c: dict) -> None:
         self.require_session().remove_tyres(int(c["tyre_set_id"]))
+
+    @staticmethod
+    def checked_tyre_life(entered: dict | None) -> dict:
+        life = {}
+        for code, laps in (entered or {}).items():
+            if code not in tyre_rules.COMPOUNDS:
+                raise ValueError(f"compound must be one of {', '.join(tyre_rules.COMPOUNDS)}")
+            life[code] = None if laps in (None, "") else int(laps)
+            if life[code] is not None and not 1 <= life[code] <= 999:
+                raise ValueError("tyre life must be between 1 and 999 laps")
+        return life
+
+    async def cmd_settings(self, c: dict) -> None:
+        """the game's race settings, entered or corrected while the session runs."""
+        session = self.require_session()
+        settings = parse_settings(c.get("settings"))
+        tyre_life = self.checked_tyre_life(c.get("tyre_life"))
+        session.set_settings(settings.as_dict())
+        current = self.store.session(session.session_id).tyre_life
+        for code, laps in tyre_life.items():
+            if current.get(code) != laps:
+                session.set_tyre_life(code, laps)
 
     async def cmd_tyre_life(self, c: dict) -> None:
         """how many laps the driver expects a set of this compound to last."""
@@ -329,6 +362,10 @@ class Server:
         at_stop = tyre_rules.spoiled_laps(tyre_sets, pit_stops)
         seen = {(p.run, p.lap_number): p for p in pit_stops if p.source == tyre_rules.TELEMETRY}
         losses = session.stop_losses()
+        settings = session.settings
+        stop_base, refuel_lps, stop_measured = session.stop_model()
+        fitted_so_far = {s.compound for s in tyre_sets
+                         if s.run == run and s.from_lap <= current_lap}
         stint = session.stint(outlook, None if packet is None else packet.fuel_level,
                               None if packet is None else packet.fuel_capacity)
         names = tyre_rules.COMPOUNDS
@@ -464,6 +501,26 @@ class Server:
                 "fuel_stops": None if stint.fuel is None else stint.fuel.stops,
                 "tyre_stops": None if stint.tyres is None else stint.tyres.stops,
             },
+            # the game's race settings as entered, and where the race stands against them
+            "settings": settings.as_dict(),
+            "rules": {
+                "required": [{"compound": code, "name": names[code],
+                              "used": code in fitted_so_far}
+                             for code in settings.required_tyres],
+                # None while no tyres have been entered, when it cannot be known
+                "required_left": None if stint.required_left is None
+                else list(stint.required_left),
+                "min_pit_stops": settings.min_pit_stops,
+                "stops_made": stint.stops_made,
+                "min_stops_left": stint.min_stops_left,
+            },
+            # what a stop still to come is taken to cost
+            "stop_model": {
+                "base_ms": ms(stop_base),
+                "measured": stop_measured,
+                "refuel_lps": None if refuel_lps is None else round(refuel_lps, 2),
+                "refuel_ms": outlook.refuel_ms,
+            },
             "pit_stops": [{"id": p.id, "duration_ms": p.duration_ms, "source": p.source}
                           for p in pit_stops],
             # every stop known of, by the first lap after it. seen in telemetry, or
@@ -473,6 +530,8 @@ class Server:
                  "box_ms": seen[run, lap].duration_ms if (run, lap) in seen else None,
                  "fuel_added": seen[run, lap].detail.get("fuel_added")
                  if (run, lap) in seen else None,
+                 "fuel_seconds": seen[run, lap].detail.get("fuel_seconds")
+                 if (run, lap) in seen else None,
                  "tyres_changed": seen[run, lap].detail.get("tyres_changed")
                  if (run, lap) in seen else None,
                  "compound": next((s.compound for s in tyre_sets
@@ -480,7 +539,7 @@ class Server:
                  "loss_ms": ms(loss)}
                 for (run, lap), loss in losses.items()
             ],
-            "stop_loss_ms": ms(outlook.stop_loss_ms),
+            "stop_loss_ms": ms(session.stop_loss_ms()),
             "planned_pit_losses_remaining_ms": list(outlook.pits),
             "pace": {
                 "eligible_laps": outlook.pace.eligible_laps,

@@ -13,7 +13,7 @@ from pathlib import Path
 from gt7endurance.tracking.clock import ClockState, wall_clock_ms
 from gt7endurance.tracking.laps import LapEvent, TrackerState
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 MAX_DURATION_MS = 24 * 60 * 60 * 1000
 
 _SCHEMA = """
@@ -34,7 +34,8 @@ create table sessions (
     track_id integer,
     planned_pit_losses text not null default '[]',
     clock_mode text,
-    tyre_life text not null default '{}'
+    tyre_life text not null default '{}',
+    race_settings text not null default '{}'
 );
 create table laps (
     id integer primary key,
@@ -123,6 +124,9 @@ _MIGRATIONS = {
         alter table pit_stops add column run integer;
         alter table pit_stops add column detail text;
     """,
+    7: """
+        alter table sessions add column race_settings text not null default '{}';
+    """,
 }
 
 
@@ -160,6 +164,8 @@ class StoredSession:
     clock_mode: str | None
     # laps a set of each compound is meant to last, as entered by the driver
     tyre_life: dict
+    # the game's race settings as entered by the driver; see tracking/settings.py
+    race_settings: dict
 
 
 @dataclass(frozen=True)
@@ -319,6 +325,15 @@ class Store:
                              (json.dumps(life), session_id))
             self._event(session_id, elapsed_ms, "tyre_life_set", {
                 "compound": compound, "laps": laps, "before": before})
+
+    def set_race_settings(self, session_id: int, settings: dict, elapsed_ms=None) -> None:
+        """replace the race settings; the caller has validated them."""
+        before = self.session(session_id).race_settings
+        with self._db:
+            self._db.execute("update sessions set race_settings = ? where id = ?",
+                             (json.dumps(settings), session_id))
+            self._event(session_id, elapsed_ms, "race_settings_set", {
+                "settings": settings, "before": before})
 
     def touch(self, session_id: int) -> None:
         with self._db:
@@ -600,4 +615,5 @@ class Store:
             track_id=row["track_id"],
             clock_mode=row["clock_mode"],
             tyre_life=json.loads(row["tyre_life"]),
+            race_settings=json.loads(row["race_settings"]),
         )

@@ -148,7 +148,7 @@ of lap 3. Packet numbers are relative to the packet on which the lap counter wen
 | 0 | | lap counter 3 → 4 and `last_lap` updated; position jumps 340 m to the pit box; loading flag set for this one packet |
 | +206 to +1,038 | 13.9 s | speed 0 in the box |
 | +585 | | all four tyre temperatures go from 69.3, 65.8, 64.7, 62.6 to 59.999 each, in one packet: the tyre change |
-| +661 to +1,000 | 5.7 s | fuel rises 0.051 l a packet, 3.06 l/s, from 83.04 to 100.00 |
+| +661 to +1,000 | 5.7 s | fuel rises from 83.04 to 100.00 in steps of 0.051, 0.051 and 0.048 l a packet: 16.96 l in 5.67 s, 2.99 l/s. The race's Refuelling Speed setting was presumably 3 litres/sec |
 | +1,034 | | in gear; moving from +1,039 |
 | +1,120 | | at 80 km/h the loading flag is set for one packet |
 

@@ -220,3 +220,16 @@ def test_stop_loss_uses_at_most_three_laps_each_side():
     recorded += [PaceLap(1, 6, 100_000, kind="pit"), PaceLap(1, 7, 96_000, kind="pit")]
     recorded += [PaceLap(1, n, 82_000) for n in (8, 9, 10)] + [PaceLap(1, 11, 70_000)]
     assert stop_loss(recorded, 1, 7) == 196_000 - 84_000 - 82_000
+
+
+def test_stops_the_rules_still_demand_set_a_last_lap_to_come_in():
+    # two stops owed, flag on lap 96: the first must end lap 94 at the latest
+    stop = next_stop(None, None, 96, rule_stops=2)
+    assert (stop.by_lap, stop.reason) == (94, "the race rules")
+    assert next_stop(120, None, 96, rule_stops=1).by_lap == 95
+    # fuel runs out first
+    assert next_stop(49, None, 96, rule_stops=2).reason == "fuel"
+    assert next_stop(94, 94, 96, rule_stops=2).reason == "fuel and tyres and the race rules"
+    # nothing can be said about the rules without a final lap
+    assert next_stop(None, None, None, rule_stops=2) is None
+    assert next_stop(None, None, 96, rule_stops=0) is None

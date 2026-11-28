@@ -27,6 +27,8 @@ class PitService:
     stationary_packets: int
     fuel_added: float
     tyres_changed: bool
+    # packets on which the fuel level went up: how long the refuelling took
+    fuel_packets: int = 0
 
 
 class PitDetector:
@@ -38,6 +40,8 @@ class PitDetector:
         self._started = None
         self._packets = 0
         self._low = self._added = 0.0
+        self._level = None
+        self._fuel_packets = 0
         self._tyres = False
         self._lap = None
 
@@ -56,6 +60,9 @@ class PitDetector:
                 self._started = p.packet_id
                 self._low = p.fuel_level
             self._packets += 1 + sample.missed_before
+            if self._level is not None and p.fuel_level > self._level:
+                self._fuel_packets += 1 + sample.missed_before
+            self._level = p.fuel_level
             self._low = min(self._low, p.fuel_level)
             if p.fuel_level - self._low > self._added:
                 self._added = p.fuel_level - self._low
@@ -66,9 +73,10 @@ class PitDetector:
                 self._lap = self._lap or p.lap_count
         elif self._started is not None:
             if self._tyres or self._added >= MIN_FUEL_ADDED:
+                refuelled = self._added >= MIN_FUEL_ADDED
                 service = PitService(self._lap, self._started, p.packet_id, self._packets,
-                                     self._added if self._added >= MIN_FUEL_ADDED else 0.0,
-                                     self._tyres)
+                                     self._added if refuelled else 0.0, self._tyres,
+                                     self._fuel_packets if refuelled else 0)
             self._reset()
         self._previous_temps = p.tyre_temps
         return service

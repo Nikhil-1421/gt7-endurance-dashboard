@@ -289,18 +289,56 @@ Lap 2 was 251.008 s. The stop touched lap 3, 271.132 s, and lap 4, 269.975 s. La
 - the two laps: 541.107 s
 - less 251.008 before and 253.348 after: **36.751 s**
 
+## What a stop still to come costs
+
+A stop costs a fixed part, the pit lane and any tyre change, plus the time to put the
+fuel in.
+
+- **The fixed part.** For each stop measured in the session, its time lost less the
+  time its refuelling took, when the stop was seen in telemetry. The mean of those is
+  used. Until a stop has been measured, the time a stop costs before refuelling from
+  the race settings is used; with neither, stops are not costed. A stop known only from
+  a tyre entry has no refuelling time to take off, so its whole cost is used.
+- **The refuelling.** The fuel still to go in before the flag (the shortfall in the
+  Fuel section) divided by the refuelling rate, in total across the stops. The rate is
+  the mean of fuel added ÷ refuelling time over the stops seen in telemetry, or the
+  Refuelling Speed from the race settings before there is one. With no rate the
+  refuelling is left out, and the display says so.
+
+At Le Mans: 36.751 s lost, of which 5.67 s was 16.96 l going in at 2.99 l/s, so the
+fixed part is **31.081 s**. A later stop for 60 l would be costed at
+31.1 + 60 ÷ 2.99 = 51.1 s.
+
+## Stops the race rules demand
+
+Two race settings add stops that fuel and tyres would not: every tyre in Required Tyre
+Type Change has to be used, and a Minimum No. of Pit Stops has to be made.
+
+- A required tyre counts as used once a set of it has been entered as fitted from a lap
+  that has begun. Each one not yet used needs a stop. While no tyre has been entered at
+  all, nothing is said about the required ones.
+- Stops made are the pit stops known of in this run of the game session, whether seen
+  in telemetry or known from a tyre entry.
+- Stops needed is the largest of: refuelling stops, tyre changes by tyre life, required
+  tyres still to use, and stops still owed to the minimum.
+- If *k* stops are still owed to the rules, the first must come by the end of lap
+  (final lap − *k*), since each needs a lap to end on. That lap joins the fuel and tyre
+  limits in deciding the next stop.
+
 ## Stops still to come in the projection
 
-Once a stop has been measured, the projection takes off the stops still needed, at that
-cost each. How many are needed depends on how many laps are left, which depends on the
-time the stops take, so the count is found by trial: with 0 stops taken off, work out
-the laps to go and the stops that many laps need; if more are needed than were taken
-off, try one more. The first count that is enough is used. Stops for fuel can only be
-counted when the fuel in the tank is known.
+The projection takes off the stops still needed, each at the cost above. How many are
+needed depends on how many laps are left, which depends on the time the stops take, so
+the count is found by trial: with 0 stops taken off, work out the laps to go and the
+stops that many laps need; if more are needed than were taken off, try one more. The
+first count that is enough is used. Within each trial the refuelling time is settled
+the same way, since the fuel still to go in depends on the laps left. Stops for fuel
+can only be counted when the fuel in the tank is known.
 
 This is not done when pit stops were planned as the session was set up; those are used
-as given. Before the first stop of a session has been measured nothing is taken off.
-The calculator uses the same stops unless it is given its own.
+as given. When stops cannot be costed, because none has been measured and the race
+settings give no stop time, nothing is taken off. The calculator uses the same stops
+unless it is given its own.
 
 ## Which lap new tyres count from
 

@@ -252,7 +252,7 @@ def test_database_uses_write_ahead_logging_and_a_schema_version(tmp_path):
     Store(path).close()
     raw = sqlite3.connect(path)
     assert raw.execute("pragma journal_mode").fetchone()[0] == "wal"
-    assert raw.execute("pragma user_version").fetchone()[0] == 7
+    assert raw.execute("pragma user_version").fetchone()[0] == 8
     raw.execute("pragma user_version = 99")
     raw.commit()
     raw.close()
@@ -326,11 +326,12 @@ def test_version_1_database_is_upgraded_in_place(tmp_path):
     assert session.clock_mode is None
     assert upgraded.tyre_sets(1) == []
     assert session.tyre_life == {}
+    assert session.race_settings == {}
     upgraded.set_tyres(1, 1, 1, "RM")
     upgraded.close()
 
     raw = sqlite3.connect(path)
-    assert raw.execute("pragma user_version").fetchone()[0] == 7
+    assert raw.execute("pragma user_version").fetchone()[0] == 8
     raw.close()
 
 
@@ -433,3 +434,16 @@ def test_a_stop_seen_in_telemetry_keeps_what_was_seen(store):
     assert (entered.run, entered.detail) == (None, None)
     recorded = [e for e in store.events(session_id) if e.type == "pit_stop_recorded"][0]
     assert (recorded.payload["fuel_added"], recorded.payload["run"]) == (16.96, 1)
+
+
+def test_race_settings_are_kept_and_each_change_is_audited(store):
+    session_id = store.create_session(CONFIG)
+    assert store.session(session_id).race_settings == {}
+    first = {"required_tyres": ["RH", "RM"], "refuel_lps": 3.0}
+    store.set_race_settings(session_id, first)
+    store.set_race_settings(session_id, {"required_tyres": ["RH"]}, elapsed_ms=5_000)
+
+    assert store.session(session_id).race_settings == {"required_tyres": ["RH"]}
+    changes = [e for e in store.events(session_id) if e.type == "race_settings_set"]
+    assert [c.payload["before"] for c in changes] == [{}, first]
+    assert changes[1].elapsed_ms == 5_000

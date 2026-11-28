@@ -157,12 +157,17 @@ class NextStop:
 
 
 def next_stop(fuel_last_lap: int | None, tyre_last_lap: int | None,
-              final_lap: int | None) -> NextStop | None:
+              final_lap: int | None, rule_stops: int = 0) -> NextStop | None:
     """the lap by which the car has to stop, and what for. None when nothing forces a stop.
 
-    with no projected final lap, any known limit is reported.
+    with no projected final lap, any known limit is reported. rule_stops is
+    how many stops the race's rules still demand: each needs a lap of its own
+    to end on, so the first of them can wait no longer than that many laps
+    before the last.
     """
     limits = {"fuel": fuel_last_lap, "tyres": tyre_last_lap}
+    if rule_stops > 0 and final_lap is not None:
+        limits["the race rules"] = final_lap - rule_stops
     known = {reason: lap for reason, lap in limits.items() if lap is not None}
     if final_lap is not None:
         known = {reason: lap for reason, lap in known.items() if lap < final_lap}

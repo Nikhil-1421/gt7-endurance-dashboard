@@ -492,6 +492,102 @@ def test_planned_pit_stops_are_used_as_given(tmp_path):
     assert (outlook.stops_included, outlook.pits) == (0, (55_000,))
 
 
+def test_required_tyres_and_minimum_stops_count_towards_the_stops_needed(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, config=THREE_HOURS)
+    session.set_settings({"required_tyres": ["RH", "RM", "RS"], "min_pit_stops": 4})
+    last = drive(session, time, [(0, None), (1, None), (2, 90_000)]
+                 + [(n, 84_000) for n in range(3, 8)])
+
+    # nothing is known about the tyres on the car, so nothing is said about the required ones
+    stint = session.stint(session.outlook(last), None, None)
+    assert (stint.required_left, stint.stops_made, stint.min_stops_left) == (None, 0, 4)
+    assert stint.stops_needed == 4
+
+    session.set_tyres("RM", 1)
+    stint = session.stint(session.outlook(last), None, None)
+    assert stint.required_left == ("RH", "RS")
+    # four stops still owed: the first of them by the end of the fourth lap from the last
+    assert (stint.next_stop.by_lap, stint.next_stop.reason) == (
+        stint.final_lap - 4, "the race rules")
+
+    # a stop for softs: one compound and one stop fewer to go
+    session.set_tyres("RS", 6)
+    stint = session.stint(session.outlook(last), None, None)
+    assert (stint.required_left, stint.stops_made, stint.min_stops_left) == (("RH",), 1, 3)
+    assert stint.stops_needed == 3
+
+    # with no minimum, the one compound left decides
+    session.set_settings({"required_tyres": ["RH", "RM", "RS"]})
+    stint = session.stint(session.outlook(last), None, None)
+    assert (stint.stops_needed, stint.next_stop.by_lap) == (1, stint.final_lap - 1)
+
+    # a compound waiting for a later lap has not been used yet
+    session.set_tyres("RH", 8)
+    assert session.stint(session.outlook(last), None, None).required_left == ("RH",)
+    with pytest.raises(ValueError):
+        session.set_settings({"required_tyres": ["XX"]})
+    assert session.settings.required_tyres == ("RH", "RM", "RS")
+
+
+def test_without_rules_nothing_is_demanded(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, config=THREE_HOURS)
+    last = drive(session, time, [(0, None), (1, None), (2, 90_000), (3, 84_000)])
+    stint = session.stint(session.outlook(last), None, None)
+    assert (stint.required_left, stint.min_stops_left, stint.stops_needed, stint.next_stop) == (
+        (), 0, None, None)
+
+
+def test_entered_stop_time_and_refuelling_speed_stand_in_until_a_stop_is_measured(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, config=THREE_HOURS)
+    session.set_tyres("RM")
+    last = drive(session, time, [(0, None), (1, None), (2, 90_000)]
+                 + [(n, 84_000) for n in range(3, 11)])
+
+    # nothing entered and nothing measured: stops are needed but cannot be costed
+    assert session.stop_model() == (None, None, False)
+    assert session.outlook(last, fuel_level=82.0, fuel_capacity=100.0).stops_included == 0
+
+    session.set_settings({"stop_loss_ms": 30_000, "refuel_lps": 4})
+    assert session.stop_model() == (30_000, 4.0, False)
+    outlook = session.outlook(last, fuel_level=82.0, fuel_capacity=100.0)
+    stint = session.stint(outlook, 82.0, 100.0)
+    # about 117 laps to go at 2 l a lap, against 82 l: two refuelling stops
+    assert outlook.stops_included == stint.stops_needed == 2
+    # the fuel still to go in, at 4 l a second, is time in the pits too
+    assert outlook.refuel_ms == round(stint.fuel.short_by / 4 * 1000) > 30_000
+    assert outlook.pits == (30_000 + outlook.refuel_ms // 2,) * 2
+    assert outlook.prediction.pit_loss_ms == sum(outlook.pits)
+
+    # with no refuelling speed only the fixed part is taken off
+    session.set_settings({"stop_loss_ms": 30_000})
+    slow = session.outlook(last, fuel_level=82.0, fuel_capacity=100.0)
+    assert (slow.pits, slow.refuel_ms) == ((30_000, 30_000), 0)
+    assert slow.prediction.race_additional_laps >= outlook.prediction.race_additional_laps
+
+
+def test_a_measured_stop_replaces_the_entered_figures(tmp_path, le_mans_stop):
+    time, store, session = joined_before_the_stop(tmp_path, le_mans_stop)
+    session.set_settings({"stop_loss_ms": 45_000, "refuel_lps": 10})
+    replay(session, time, le_mans_stop)
+    (stop,) = store.pit_stops(session.session_id)
+    assert stop.detail["fuel_seconds"] == 5.67
+
+    # the refuelling rate is known as soon as the stop is seen: 16.96 l in 5.67 s
+    base, rate, measured = session.stop_model()
+    assert (base, measured) == (45_000, False)
+    assert rate == pytest.approx(2.991, abs=0.001)
+
+    # once laps around the stop are timed, its cost less the refuelling is the base
+    lap = le_mans_stop[-1][0]
+    session.on_sample(build_sample(240_000, 5, 269_975, received_ns=lap))
+    session.on_sample(build_sample(260_000, 6, 253_417, received_ns=lap))
+    base, rate, measured = session.stop_model()
+    assert measured and base == 271_132 + 269_975 - 2 * 253_417 - 5_670
+
+
 def test_tyre_sets_are_still_there_after_a_restart(tmp_path):
     time = FakeTime()
     store, session = new_session(tmp_path, time)

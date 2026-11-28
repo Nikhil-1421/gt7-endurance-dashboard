@@ -131,6 +131,7 @@ main { flex: 1; min-height: 0; overflow: auto; padding: 16px 18px 18px; display:
 .pad-buttons button b { font-family: var(--display); font-size: 26px; font-weight: 700; }
 .pad-buttons button b.long { font-size: 17px; line-height: 1.7; }
 .pad-buttons button span { font-size: 11px; color: var(--dim); }
+.pad-buttons button span.must { color: var(--warn); }
 .pad-buttons button.on { border-color: var(--ink); background: #2a2e38; }
 .pad-buttons button.more { font-size: 13px; color: var(--dim); }
 .pad-buttons button:disabled { cursor: default; opacity: 0.7; }
@@ -141,6 +142,20 @@ main { flex: 1; min-height: 0; overflow: auto; padding: 16px 18px 18px; display:
 .life-row input { width: 56px; padding: 3px 6px; text-align: center; color: var(--ink); }
 .stint button.small { align-self: flex-start; margin-top: 6px; }
 .life-row button.small { margin-top: 0; }
+dialog { background: var(--panel, #1b1e25); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; padding: 22px; width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; }
+dialog::backdrop { background: rgb(0 0 0 / 0.6); }
+dialog h2 { margin: 0 0 4px; font-size: 20px; }
+dialog form { display: flex; flex-direction: column; gap: 14px; }
+.hint { font-size: 12px; color: var(--dim); margin: 0; }
+.picks { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+button.pick { min-width: 46px; padding: 6px 8px; font-family: var(--display); font-weight: 700; background: var(--ground); }
+button.pick[aria-pressed="true"] { background: var(--ink); color: #14161b; border-color: var(--ink); }
+button.pick:disabled { opacity: 0.3; cursor: default; }
+#set-problem { color: #ffb3ad; font-size: 13px; }
+.tag.met { color: var(--dim); }
+.tag.due { color: var(--warn); border-color: #6a5a1f; }
+#rules-required { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+#rules-required .tag { font-size: 14px; padding: 2px 8px; }
 .stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; min-height: 0; }
 .estimate::before { content: "~"; color: var(--dim); margin-right: 1px; }
 .stale-data .tile .value, .stale-data #time-left, .stale-data .tyre b { opacity: 0.55; }
@@ -189,6 +204,7 @@ td.actions { text-align: right; }
   <span class="spacer"></span>
   <span class="pill" id="clock-pill" title="Which clock the game is timing this session on"><span id="clock-text">clock not checked yet</span></span>
   <span class="pill waiting" id="link-pill"><span class="dot"></span><span id="link-text">not connected</span></span>
+  <button id="settings-button" class="hidden" type="button">Race settings</button>
   <button id="phone-button" class="hidden" type="button" aria-expanded="false">Phone</button>
   <button id="end-button" class="danger hidden" type="button">End session</button>
 </header>
@@ -200,6 +216,39 @@ td.actions { text-align: right; }
     <p>Scan the code or type the address into the phone's browser. The phone has to be on the same Wi-Fi as this Mac. It shows the race and has the tyre buttons, so you can tap the new tyres in the pits; nothing else can be changed from it. Set the phone's screen not to lock while you race.</p>
   </div>
 </div>
+<dialog id="settings-dialog">
+  <form id="settings-form">
+    <div>
+      <h2>Race settings</h2>
+      <p class="hint">Copy these from the race settings in the game. Everything here is optional and can be changed during the race. The game does not report any of it.</p>
+    </div>
+    <div>
+      <div class="eyebrow">Usable tyres</div>
+      <div class="picks" id="set-usable"></div>
+      <p class="hint">Leave all off if any tyre is allowed. The tyre buttons show only the ones picked.</p>
+    </div>
+    <div>
+      <div class="eyebrow">Required tyre type change</div>
+      <div class="picks" id="set-required"></div>
+      <p class="hint">Every tyre picked has to be used during the race. The app shows which are still to use and counts a stop for each.</p>
+    </div>
+    <div class="fields">
+      <label>Minimum no. of pit stops<input id="set-min-stops" inputmode="numeric" placeholder="none" autocomplete="off"></label>
+      <label>Refuelling speed, litres/sec<input id="set-refuel" inputmode="decimal" placeholder="not given" autocomplete="off"></label>
+      <label>Time a stop costs before refuelling, s<input id="set-loss" inputmode="decimal" placeholder="not given" autocomplete="off"></label>
+      <label>Tyre wear rate<select id="set-wear"></select></label>
+      <label>Fuel consumption rate<select id="set-fuel"></select></label>
+    </div>
+    <p class="hint">Refuelling speed and the time a stop costs are used to take stops still to come off the laps to go. Once a stop has been made, what was measured replaces them. The two rates are kept with the session and change no figure: fuel use is measured lap by lap, and tyre wear cannot be measured.</p>
+    <div>
+      <div class="eyebrow">Laps a set lasts</div>
+      <div class="fields" id="set-life" style="margin-top: 8px;"></div>
+      <p class="hint" style="margin-top: 6px;">Your own estimate at this tyre wear rate. The app counts down from it.</p>
+    </div>
+    <p class="hint">Not asked for: Initial Fuel, because the fuel in the tank is read from the car.</p>
+    <div class="row" style="align-items: center;"><button class="primary" type="submit">Save</button><button type="button" id="settings-cancel">Cancel</button><span id="set-problem"></span></div>
+  </form>
+</dialog>
 <div id="banner" class="hidden"><span id="banner-text"></span><span class="row" id="banner-actions"></span></div>
 
 <main>
@@ -215,6 +264,10 @@ td.actions { text-align: right; }
         <label>Starting tyres, optional<select id="compound"></select></label>
         <label class="wide">Project folder<input id="folder" value="~/gt7-endurance-dashboard" autocomplete="off"></label>
       </div>
+    </div>
+    <div class="panel">
+      <div class="row" style="align-items: center;"><span class="eyebrow">Race settings</span><button class="small" type="button" id="settings-open">Enter the race's settings</button></div>
+      <p class="hint" id="settings-summary" style="margin-top: 8px;"></p>
     </div>
     <div class="row">
       <button id="start-button" class="primary" type="button">Start tracking</button>
@@ -282,6 +335,7 @@ td.actions { text-align: right; }
           <span class="row" id="life-suggest"></span>
         </div>
       </div>
+      <div class="tile hidden" id="rules-tile"><div class="eyebrow">Race rules</div><div id="rules-required"></div><div class="note" id="rules-note"></div></div>
       <div class="tile"><div class="eyebrow">Stops to the flag</div><div class="value projection-text" id="s-stops">–</div><div class="note" id="s-stops-note"></div><button class="small hidden" type="button" id="s-stops-use">Put them in the calculator</button></div>
     </div>
 
@@ -425,10 +479,12 @@ function latestSet(tyres) {
 function renderPad(tyres, session) {
   const latest = latestSet(tyres), current = tyres?.sets.find((s) => s.id === tyres.current_set_id);
   const family = (latest && familyOf(latest.compound)) || store.get("family", "R");
-  const codes = app.padAll ? COMPOUNDS.map(([code]) => code) : [...FAMILIES[family], "IM", "W"];
+  const usable = app.state?.settings?.usable_tyres || [];
+  const due = new Set(app.state?.rules?.required_left || []);
+  const codes = app.padAll ? COMPOUNDS.map(([code]) => code) : usable.length ? usable : [...FAMILIES[family], "IM", "W"];
 
   // buttons are only rebuilt when the choice changes, so a press is never lost to a refresh
-  const key = codes.join() + app.sample;
+  const key = codes.join() + app.sample + [...due].join();
   if (key !== app.padKey) {
     app.padKey = key;
     const names = Object.fromEntries(COMPOUNDS);
@@ -437,7 +493,7 @@ function renderPad(tyres, session) {
       button.type = "button";
       button.dataset.code = code;
       button.disabled = app.sample;
-      button.append(el("b", code.length > 2 ? "long" : "", code), el("span", "", names[code]));
+      button.append(el("b", code.length > 2 ? "long" : "", code), el("span", due.has(code) ? "must" : "", due.has(code) ? `${names[code]} · must use` : names[code]));
       button.onclick = () => { if (familyOf(code)) store.set("family", familyOf(code)); send({ cmd: "tyres", compound: code }); };
       return button;
     });
@@ -526,19 +582,163 @@ function renderStint(state) {
   const parts = [];
   if (racing && stint?.fuel_stops != null) parts.push(`fuel ${stint.fuel_stops}`);
   if (racing && stint?.tyre_stops != null) parts.push(`tyres ${stint.tyre_stops}`);
-  const counted = state.projection.stops_included, cost = state.stop_loss_ms;
-  $("s-stops-note").textContent = needed == null ? "" : `at least, ${parts.join(", ")}; one stop can do both. ${
-    needed === 0 ? "" : counted ? `Already taken off the laps to go, at the ${(cost / 1000).toFixed(0)} s your stops have cost.`
-    : cost != null ? "Not taken off the laps to go: stops were planned when the session was set up."
-    : "Not taken off the laps to go yet: no stop has been measured in this session."}`;
+  const rulesOwed = Math.max(state.rules?.required_left?.length || 0, state.rules?.min_stops_left || 0);
+  if (racing && rulesOwed) parts.push(`the race rules ${rulesOwed}`);
+  const counted = state.projection.stops_included, model = state.stop_model || {};
+  const each = model.base_ms == null ? "" : `${(model.base_ms / 1000).toFixed(0)} s each ${model.measured ? "as measured" : "as entered"}`;
+  const refuelling = model.refuel_ms ? `, plus ${(model.refuel_ms / 1000).toFixed(0)} s of refuelling in all at ${model.refuel_lps} l/s`
+    : stint?.fuel_stops && model.refuel_lps == null ? "; refuelling time is not counted, no refuelling speed is known" : "";
+  $("s-stops-note").textContent = needed == null ? "" : `at least, ${parts.join(", ")}; one stop can do several. ${
+    needed === 0 ? "" : counted ? `Taken off the laps to go: ${each}${refuelling}.`
+    : model.base_ms != null ? "Not taken off the laps to go: stops were planned when the session was set up."
+    : "Not taken off the laps to go: no stop has been measured yet, and no stop time is in the race settings."}`;
   $("s-stops-use").classList.toggle("hidden", !needed || Boolean(counted) || app.sample);
+}
+// race settings: the game's own settings, copied in by hand because the game does not report them
+const EMPTY_SETTINGS = { usable_tyres: [], required_tyres: [], min_pit_stops: 0, refuel_lps: null, stop_loss_ms: null, tyre_wear: null, fuel_use: null };
+function savedSettings() {
+  try { return { ...EMPTY_SETTINGS, ...JSON.parse(store.get("settings", "{}")) }; } catch (error) { return { ...EMPTY_SETTINGS }; }
+}
+function savedLife() {
+  try { return JSON.parse(store.get("life", "{}")) || {}; } catch (error) { return {}; }
+}
+const form = { usable: new Set(), required: new Set(), life: {} };
+function lifeCodes() {
+  if (form.usable.size) return COMPOUNDS.map(([code]) => code).filter((code) => form.usable.has(code));
+  const some = new Set([...form.required, $("compound").value, ...Object.keys(form.life).filter((code) => form.life[code])].filter(Boolean));
+  return some.size ? COMPOUNDS.map(([code]) => code).filter((code) => some.has(code)) : ["RH", "RM", "RS"];
+}
+function drawSettingsForm() {
+  const chip = (code, name, chosen, toggle, disabled) => {
+    const button = el("button", "pick", code);
+    button.type = "button";
+    button.title = name;
+    button.disabled = disabled;
+    button.setAttribute("aria-pressed", String(chosen));
+    button.onclick = () => { toggle(); drawSettingsForm(); };
+    return button;
+  };
+  $("set-usable").replaceChildren(...COMPOUNDS.map(([code, name]) => chip(code, name, form.usable.has(code), () => {
+    form.usable.has(code) ? form.usable.delete(code) : form.usable.add(code);
+    if (form.usable.size) for (const required of [...form.required]) if (!form.usable.has(required)) form.required.delete(required);
+  }, false)));
+  $("set-required").replaceChildren(...COMPOUNDS.map(([code, name]) => chip(code, name, form.required.has(code), () => {
+    form.required.has(code) ? form.required.delete(code) : form.required.add(code);
+  }, form.usable.size > 0 && !form.usable.has(code))));
+  const names = Object.fromEntries(COMPOUNDS);
+  $("set-life").replaceChildren(...lifeCodes().map((code) => {
+    const label = el("label", "", `${names[code]}, laps`);
+    const input = el("input");
+    input.inputMode = "numeric";
+    input.autocomplete = "off";
+    input.placeholder = "not set";
+    input.value = form.life[code] ?? "";
+    input.oninput = () => { form.life[code] = input.value.trim() === "" ? null : parseInt(input.value, 10); };
+    label.append(input);
+    return label;
+  }));
+}
+function rateOptions(select) {
+  select.replaceChildren(new Option("Not given", ""), new Option("Off", "0"), ...Array.from({ length: 50 }, (_, i) => new Option(`${i + 1}x`, String(i + 1))));
+}
+function openSettings() {
+  const live = app.state && !app.sample;
+  const settings = live ? app.state.settings : savedSettings();
+  form.usable = new Set(settings.usable_tyres);
+  form.required = new Set(settings.required_tyres);
+  form.life = { ...(live ? app.state.tyres.life : savedLife()) };
+  $("set-min-stops").value = settings.min_pit_stops || "";
+  $("set-refuel").value = settings.refuel_lps ?? "";
+  $("set-loss").value = settings.stop_loss_ms == null ? "" : String(settings.stop_loss_ms / 1000);
+  $("set-wear").value = settings.tyre_wear ?? "";
+  $("set-fuel").value = settings.fuel_use ?? "";
+  $("set-problem").textContent = "";
+  drawSettingsForm();
+  $("settings-dialog").showModal();
+}
+function readSettings() {
+  const number = (id, label, low, high) => {
+    const text = $(id).value.trim();
+    if (text === "") return null;
+    const value = Number(text);
+    if (!Number.isFinite(value) || value < low || value > high) throw new Error(`${label} must be from ${low} to ${high}.`);
+    return value;
+  };
+  const order = COMPOUNDS.map(([code]) => code);
+  const minStops = number("set-min-stops", "Minimum pit stops", 0, 99);
+  const loss = number("set-loss", "Time a stop costs", 1, 600);
+  const life = {};
+  for (const code of lifeCodes()) {
+    const laps = form.life[code];
+    if (laps != null && !(laps >= 1 && laps <= 999)) throw new Error("Laps a set lasts must be from 1 to 999.");
+    life[code] = laps ?? null;
+  }
+  return {
+    settings: {
+      usable_tyres: order.filter((code) => form.usable.has(code)),
+      required_tyres: order.filter((code) => form.required.has(code)),
+      min_pit_stops: minStops == null ? 0 : Math.round(minStops),
+      refuel_lps: number("set-refuel", "Refuelling speed", 0.1, 100),
+      stop_loss_ms: loss == null ? null : Math.round(loss * 1000),
+      tyre_wear: $("set-wear").value === "" ? null : Number($("set-wear").value),
+      fuel_use: $("set-fuel").value === "" ? null : Number($("set-fuel").value),
+    },
+    life,
+  };
+}
+function saveSettings(event) {
+  event.preventDefault();
+  let entered;
+  try { entered = readSettings(); } catch (error) { $("set-problem").textContent = error.message; return; }
+  store.set("settings", JSON.stringify(entered.settings));
+  store.set("life", JSON.stringify(entered.life));
+  if (app.state && !app.sample) send({ cmd: "settings", settings: entered.settings, tyre_life: entered.life });
+  $("settings-dialog").close();
+  showSettingsSummary();
+}
+function settingsSummary(settings, life) {
+  const parts = [];
+  if (settings.usable_tyres.length) parts.push(`usable ${settings.usable_tyres.join(" ")}`);
+  if (settings.required_tyres.length) parts.push(`must use ${settings.required_tyres.join(" ")}`);
+  if (settings.min_pit_stops) parts.push(`${plural(settings.min_pit_stops, "pit stop")} at least`);
+  if (settings.refuel_lps != null) parts.push(`refuelling ${settings.refuel_lps} l/s`);
+  if (settings.stop_loss_ms != null) parts.push(`a stop costs ${settings.stop_loss_ms / 1000} s`);
+  if (settings.tyre_wear != null) parts.push(`tyre wear ${settings.tyre_wear ? `${settings.tyre_wear}x` : "off"}`);
+  if (settings.fuel_use != null) parts.push(`fuel ${settings.fuel_use ? `${settings.fuel_use}x` : "off"}`);
+  const lives = Object.entries(life || {}).filter(([, laps]) => laps).map(([code, laps]) => `${code} ${laps}`);
+  if (lives.length) parts.push(`laps a set lasts: ${lives.join(", ")}`);
+  return parts.length ? parts.join(" · ") : "None entered. The tracker works without them, but cannot know the race's tyre and pit rules or cost a stop before one has been made.";
+}
+function showSettingsSummary() { $("settings-summary").textContent = settingsSummary(savedSettings(), savedLife()); }
+function renderRules(state) {
+  const rules = state.rules, settings = state.settings;
+  const any = rules && (rules.required.length || rules.min_pit_stops);
+  $("rules-tile").classList.toggle("hidden", !any);
+  if (!any) return;
+  const key = JSON.stringify(rules.required) + rules.required_left;
+  if (key !== app.rulesKey) {
+    app.rulesKey = key;
+    $("rules-required").replaceChildren(...rules.required.map((tyre) => {
+      const tag = el("span", `tag compound ${tyre.used ? "met" : "due"}`, `${tyre.compound} ${rules.required_left == null ? "?" : tyre.used ? "used" : "to use"}`);
+      tag.title = tyre.name;
+      return tag;
+    }));
+  }
+  const notes = [];
+  if (rules.required.length && rules.required_left == null) notes.push("tap the tyres on the car to check the required ones");
+  else if (rules.required_left?.length) notes.push(`${plural(rules.required_left.length, "required tyre")} still to use, a stop each`);
+  else if (rules.required.length) notes.push("every required tyre has been used");
+  if (rules.min_pit_stops) notes.push(`${rules.stops_made} of ${plural(rules.min_pit_stops, "required pit stop")} made`);
+  $("rules-note").textContent = notes.join("; ");
 }
 function renderStops(state) {
   const rows = (state.stops || []).map((stop) => {
     const row = el("tr");
     row.append(el("td", "num", stop.run > 1 ? `${stop.lap - 1} and ${stop.lap} (run ${stop.run})` : `${stop.lap - 1} and ${stop.lap}`));
     row.append(el("td", "num", stop.box_ms == null ? "–" : `${(stop.box_ms / 1000).toFixed(1)} s`));
-    row.append(el("td", "num", stop.fuel_added == null ? "–" : stop.fuel_added ? `${stop.fuel_added.toFixed(1)} l` : "none"));
+    const fuel = el("td", "num", stop.fuel_added == null ? "–" : stop.fuel_added ? `${stop.fuel_added.toFixed(1)} l` : "none");
+    if (stop.fuel_added && stop.fuel_seconds) fuel.title = `in ${stop.fuel_seconds.toFixed(1)} s: ${(stop.fuel_added / stop.fuel_seconds).toFixed(2)} l/s`;
+    row.append(fuel);
     const tyres = el("td");
     if (stop.compound) tyres.append(el("span", "tag compound", stop.compound));
     tyres.append(document.createTextNode(stop.tyres_changed ? (stop.compound ? "changed" : "changed, not entered") : stop.seen ? "kept" : "entered by you"));
@@ -633,6 +833,7 @@ function render() {
   $("setup").classList.toggle("hidden", Boolean(state) || !app.desktop?.fs);
   $("dash").classList.toggle("hidden", !state);
   $("end-button").classList.toggle("hidden", !state || app.sample);
+  $("settings-button").classList.toggle("hidden", !state);
   const shareUrl = state && !app.sample ? state.share?.url : null;
   $("phone-button").classList.toggle("hidden", !shareUrl);
   if (!shareUrl) $("phone-panel").classList.add("hidden");
@@ -673,7 +874,7 @@ function render() {
     if (at.lap_in_progress_at_expiry) chips.push([`${at.laps_before_time_runs_out} before the time runs out, plus the lap in progress then`, true]);
     if (at.overrun_ms != null) chips.push([`last lap ends about ${Math.round(at.overrun_ms / 1000)} s after time is up`, true]);
     if (projection.fewest.laps_to_go !== projection.most.laps_to_go) chips.push([`${projection.fewest.laps_to_go} to ${projection.most.laps_to_go} across recent lap times`, true]);
-    if (projection.stops_included) chips.push([`includes ${plural(projection.stops_included, "stop")} still to make, ${(state.stop_loss_ms / 1000).toFixed(0)} s each as measured`, true]);
+    if (projection.stops_included) chips.push([`includes ${plural(projection.stops_included, "stop")} still to make, ${(at.pit_loss_ms / 1000).toFixed(0)} s in all`, true]);
     else if (at.pit_loss_ms) chips.push([`includes ${Math.round(at.pit_loss_ms / 1000)} s of planned pit stops`, false]);
   } else if (projection.fewest) {
     label.textContent = "Laps to go";
@@ -711,6 +912,7 @@ function render() {
   renderPad(state.tyres, session);
   renderStint(state);
   renderStops(state);
+  renderRules(state);
   renderSets(state.tyres);
 
   renderLaps(laps, pace.fastest_ms);
@@ -860,6 +1062,8 @@ function sessionRequest() {
   const request = { cmd: "new", ip: $("ip").value.trim(), minutes, start_now: $("start-now").checked };
   if (expected && !Number.isNaN(expected)) request.expected_lap_ms = expected;
   if ($("compound").value) request.compound = $("compound").value;
+  request.settings = savedSettings();
+  request.tyre_life = savedLife();
   return request;
 }
 function onHello(hello) {
@@ -1007,8 +1211,11 @@ const SAMPLE = {
   fuel: { per_lap: 0.208, laps_used: 5, lowest: 0.208, highest: 0.208, laps_in_tank: 431.52, last_lap: 478, needed_to_flag: 10.12, short_by: 0 },
   stint: { final_lap: 96, next_stop: { by_lap: 73, reason: "tyres" }, stops_needed: 1, fuel_stops: 0, tyre_stops: 1 },
   // the tyre stop on laps 43 and 44: 164.269 s, against 74.603 s before and 74.375 s after
-  stops: [{ run: 1, lap: 44, seen: true, box_ms: 6300, fuel_added: 0, tyres_changed: true, compound: "RH", loss_ms: 15291 }],
+  stops: [{ run: 1, lap: 44, seen: true, box_ms: 6300, fuel_added: 0, fuel_seconds: 0, tyres_changed: true, compound: "RH", loss_ms: 15291 }],
   stop_loss_ms: 15291,
+  settings: { usable_tyres: ["RH", "RM", "RS", "IM", "W"], required_tyres: ["RH", "RM"], min_pit_stops: 2, refuel_lps: 3, stop_loss_ms: null, tyre_wear: 8, fuel_use: 1 },
+  rules: { required: [{ compound: "RH", name: "Racing Hard", used: true }, { compound: "RM", name: "Racing Medium", used: true }], required_left: [], min_pit_stops: 2, stops_made: 1, min_stops_left: 1 },
+  stop_model: { base_ms: 15291, measured: true, refuel_lps: 3, refuel_ms: 0 },
   pace: { eligible_laps: 44, overall_ms: 74699, rolling_ms: 74503, rolling_laps: 5, rolling_window: 5, last_ms: 74190, fastest_ms: 74190, slowest_ms: 74988 },
   projection: {
     pace_source: "rolling", pace_laps: 3, pace_ms: 74375, compound: "RH", pace_on_compound: true, stops_included: 1, lap_progress_known: true,
@@ -1028,6 +1235,13 @@ const SAMPLE = {
 // start
 
 fillCompounds($("compound"), "Not set");
+rateOptions($("set-wear"));
+rateOptions($("set-fuel"));
+$("settings-open").onclick = openSettings;
+$("settings-button").onclick = openSettings;
+$("settings-cancel").onclick = () => $("settings-dialog").close();
+$("settings-form").onsubmit = saveSettings;
+showSettingsSummary();
 $("life-down").onclick = () => nudgeLife(-1);
 $("life-up").onclick = () => nudgeLife(1);
 $("life-input").onchange = () => { const laps = parseInt($("life-input").value, 10); setLife(laps >= 1 ? laps : null); $("life-input").blur(); };

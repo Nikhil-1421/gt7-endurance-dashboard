@@ -139,9 +139,34 @@ lap each. Those two laps are left out of pace. If tyres are seen to change and n
 compound has been tapped for them, the tyre row asks which, and the tap goes on the lap
 the change was seen on.
 
-Once one stop has been measured, the stops still needed are taken off the laps to go at
-that cost, and the headline says how many. Before the first stop of a session there is
-nothing to go on, so they are not; put a number in the calculator instead.
+The stops still needed are taken off the laps to go, and the headline says how many and
+how much time. A stop is costed as a fixed part plus the refuelling: the fuel still to
+go in, divided by the refuelling speed. Both come from the stops already made in the
+session once there is one; before that they come from the race settings, and if those
+are empty nothing is taken off.
+
+### Race settings
+
+**Enter the race's settings** on the start screen, or **Race settings** in the header
+during a race, opens a form for the settings of the race in the game. The game reports
+none of them, so they are copied in. All are optional.
+
+| Setting in the game | What the app does with it |
+| --- | --- |
+| Usable tyres | the tyre buttons show only these |
+| Required Tyre Type Change | lists each required tyre as used or still to use, marks its button "must use", and counts a stop for each one still to use |
+| Minimum No. of Pit Stops | counts stops made against it, and the ones still owed towards the stops needed |
+| Refuelling Speed | costs the refuelling at stops still to come, until a stop has been measured |
+| Tyre Wear Rate, Fuel Consumption Rate | kept with the session; they change no figure |
+
+Two more fields are not game settings: the time a stop costs before refuelling, used
+until a stop has been measured, and the laps a set of each tyre lasts, which is the same
+tyre life that can be set during the race.
+
+Initial Fuel is not asked for, because the fuel in the tank is read from the car. The
+fuel consumption rate needs no entry either: it shows in the fuel used per lap. Tyre
+wear cannot be measured at all, so the rate is only a note; the laps a set lasts is the
+figure the app uses.
 Its source is `app/index.html`.
 
 It needs this project folder with its `.venv` set up as above, and it only works as the
@@ -186,6 +211,7 @@ src/gt7endurance/tracking/
     tyres.py        tyre temperatures over a lap; entered compounds and tyre sets
     progress.py     how far round the lap the car is, from speed
     pits.py         pit stops, from what happens while the car stands still
+    settings.py     the game's race settings, as entered
 src/gt7endurance/calc/
     pace.py         averages, fastest, which laps count
     prediction.py   remaining laps, required pace
@@ -204,7 +230,7 @@ src/gt7endurance/web/
     share.py        web server for the phone view
     phone.html      the phone page
 app/index.html      the dashboard artifact's page
-tests/              423 tests, fixtures (including a PS5 capture), and a fake console
+tests/              445 tests, fixtures (including a PS5 capture), and a fake console
 docs/
     assessment.md           architecture, feature mapping, gaps, plan
     calculations.md         pace and remaining-lap method, worked examples

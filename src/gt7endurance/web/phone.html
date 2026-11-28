@@ -91,6 +91,7 @@ button { font: inherit; color: inherit; background: var(--ground); border: 1px s
 .pad-buttons button b { font-family: var(--display); font-size: 26px; font-weight: 700; }
 .pad-buttons button b.long { font-size: 17px; line-height: 1.7; }
 .pad-buttons button span { font-size: 9px; color: var(--dim); text-align: center; }
+.pad-buttons button span.must { color: #f0c648; }
 .pad-buttons button.on { border-color: var(--ink); background: #2a2e38; }
 .pad-buttons button.more { grid-column: 1 / -1; min-height: 36px; font-size: 13px; color: var(--dim); }
 button.small { padding: 8px 12px; font-size: 13px; }
@@ -192,7 +193,7 @@ const COMPOUNDS = [
   ["CH", "Comfort Hard"], ["CM", "Comfort Medium"], ["CS", "Comfort Soft"], ["DIRT", "Dirt"], ["SNOW", "Snow"],
 ];
 const FAMILIES = { R: ["RH", "RM", "RS"], S: ["SH", "SM", "SS"], C: ["CH", "CM", "CS"] };
-const pad = { all: false, key: null, actionKey: null, error: "", errorUntil: 0, tyres: null, session: null };
+const pad = { all: false, key: null, actionKey: null, error: "", errorUntil: 0, tyres: null, session: null, usable: [], due: [] };
 const saved = {
   get(key, fallback) { try { return localStorage.getItem("gt7." + key) || fallback; } catch (error) { return fallback; } },
   set(key, value) { try { localStorage.setItem("gt7." + key, value); } catch (error) {} },
@@ -222,10 +223,11 @@ function renderPad(tyres, session) {
   const latest = sets.filter((s) => s.run === tyres.run).sort((a, b) => b.from_lap - a.from_lap)[0];
   const current = sets.find((s) => s.id === tyres.current_set_id);
   const family = (latest && familyOf(latest.compound)) || saved.get("family", "R");
-  const codes = pad.all ? COMPOUNDS.map(([code]) => code) : [...FAMILIES[family], "IM", "W"];
+  const due = new Set(pad.due);
+  const codes = pad.all ? COMPOUNDS.map(([code]) => code) : pad.usable.length ? pad.usable : [...FAMILIES[family], "IM", "W"];
 
   // buttons are only rebuilt when the choice changes, so a tap is never lost to a refresh
-  const key = codes.join();
+  const key = codes.join() + "|" + pad.due.join();
   if (key !== pad.key) {
     pad.key = key;
     const names = Object.fromEntries(COMPOUNDS);
@@ -233,7 +235,7 @@ function renderPad(tyres, session) {
       const button = el("button");
       button.type = "button";
       button.dataset.code = code;
-      button.append(el("b", code.length > 2 ? "long" : "", code), el("span", "", names[code]));
+      button.append(el("b", code.length > 2 ? "long" : "", code), el("span", due.has(code) ? "must" : "", due.has(code) ? "must use" : names[code]));
       button.onclick = () => { if (familyOf(code)) saved.set("family", familyOf(code)); act({ cmd: "tyres", compound: code }); };
       return button;
     });
@@ -299,6 +301,8 @@ function render(state) {
   }
   notice("");
   const { session, link, live, pace, projection, laps } = state;
+  pad.usable = state.settings ? state.settings.usable_tyres : [];
+  pad.due = state.rules && state.rules.required_left ? state.rules.required_left : [];
   $("car").textContent = session.car || (session.car_code ? `Car ${session.car_code}` : "Car not identified yet");
   $("track").textContent = session.track || "track not identified yet";
   const words = { connected: "live", stale: "data stale", disconnected: "no data from the PS5", waiting: "waiting for the PS5", detached: "not connected" };
@@ -324,7 +328,9 @@ function render(state) {
     sub.replaceChildren(el("strong", "", `${at.total_at_flag} at the flag`), document.createTextNode(` ${paceText}`));
     if (at.lap_in_progress_at_expiry) chips.push(`${at.laps_before_time_runs_out} before the time runs out, plus the lap in progress then`);
     if (projection.fewest.laps_to_go !== projection.most.laps_to_go) chips.push(`${projection.fewest.laps_to_go} to ${projection.most.laps_to_go} across recent lap times`);
-    if (projection.stops_included) chips.push(`includes ${plural(projection.stops_included, "stop")} still to make, ${(state.stop_loss_ms / 1000).toFixed(0)} s each`);
+    if (projection.stops_included) chips.push(`includes ${plural(projection.stops_included, "stop")} still to make, ${(at.pit_loss_ms / 1000).toFixed(0)} s in all`);
+    if (pad.due.length) chips.push(`still to use: ${pad.due.join(", ")}`);
+    if (state.rules && state.rules.min_stops_left) chips.push(`${plural(state.rules.min_stops_left, "required pit stop")} still to make`);
   } else if (projection.fewest) {
     big.textContent = `${projection.fewest.laps_to_go}–${projection.most.laps_to_go}`;
     sub.textContent = `${paceText}. A range until the next lap starts.`;

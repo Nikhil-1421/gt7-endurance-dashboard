@@ -122,6 +122,30 @@ Summary; the full layout and sources are in [telemetry-protocol.md](telemetry-pr
 | Pit stop | measured | while the car is at a standstill: fuel level rising (refuel), and all four tyre temperatures jumping to one identical value (tyre change). Time in the box, fuel added and whether tyres were changed are recorded (`tracking/pits.py`) | built from one stop in a single-player race at Le Mans; one false-positive-free 40-minute race. Online lobbies not yet seen. A stop with no fuel and no tyres is not detected |
 | Time lost at a stop | calculated | the two laps the stop touched, less a normal lap each | 36.8 s for the Le Mans stop |
 
+### Race settings
+
+The game's race settings are not in telemetry. The settings below are the ones named in
+the Gran Turismo 7 online manual (Custom Race; How to Create a Room) and in the update
+notes that added Minimum No. of Pit Stops and Required Tyre Type Change. Each was
+checked against one question: does it change what the tracker should show?
+
+| Setting | Used? | Why |
+| --- | --- | --- |
+| Race Type, Time Limit | entered already | the race length. Only Endurance (timed) races are supported; a Lap race is not |
+| Usable tyres | entered | limits the tyre buttons |
+| Required Tyre Type Change | entered | every listed tyre has to be used: shown as used or still to use, and a stop is counted for each still to use. A tyre counts as used once it has been entered as fitted; the game's own test is not documented |
+| Minimum No. of Pit Stops | entered | stops made are counted against it |
+| Refuelling Speed (litres/sec) | entered, then measured | costs the refuelling at stops still to come. A stop seen in telemetry gives the real rate: 2.99 l/s at Le Mans |
+| Initial Fuel | not asked | the fuel level is read from the car before the start |
+| Fuel Consumption Rate (off, 1x to 50x) | recorded only | the multiplier is already in the fuel used per lap, which is measured |
+| Tyre Wear Rate (off, 1x to 50x) | recorded only | wear is not in telemetry and no base wear per car and track is known, so the multiplier cannot be turned into laps. The driver enters the laps a set lasts instead |
+| Start Type | not asked | the clock starts from the lap counter whatever the start |
+| Race Finish Delay | not asked | see the assumption on timed races and the leader below |
+| Mechanical Damage, Boost, Slipstream, penalties, weather, time of day, BoP, grip reduction | not asked | none changes a figure the tracker shows |
+
+Entered settings are kept with the session and every change is in the audit log
+(`tracking/settings.py`).
+
 ## 5. Telemetry gaps
 
 | Gap | Handling |
@@ -164,7 +188,7 @@ the answers.
 
 ## 8. Automated tests
 
-423 tests so far.
+445 tests so far.
 
 | Area | What is tested |
 | --- | --- |
@@ -208,6 +232,11 @@ eight-hour tests belong to milestone 5.
 - The session clock starts on the packet in which the lap counter goes from 0 to 1.
   This has not been checked against a captured race start. A tracker launched after
   the race has started cannot see that packet and waits; it can be told to start now.
+- In an online timed race the race ends when the leader finishes the lap they were on
+  when the time ran out, not when this car does. The tracker assumes this car finishes
+  the lap it is on when the time runs out. A car close ahead of the leader on the road
+  can cross the line once more before the leader does and so run one lap more than
+  projected. Not yet seen in a recording.
 - Planned pit stops are modelled as time lost against a normal lap, and all of them
   are assumed to happen before the end of the session.
 - After a restart the clock is rebuilt from the wall-clock time of the start, the only

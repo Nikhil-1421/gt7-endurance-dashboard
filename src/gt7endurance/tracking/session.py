@@ -32,6 +32,7 @@ from gt7endurance.tracking.clock import NOT_STARTED, RUNNING, SessionClock, wall
 from gt7endurance.tracking.laps import KIND_START, LapEvent, LapTracker, TrackerState
 from gt7endurance.tracking.pits import PitDetector, PitService
 from gt7endurance.tracking.progress import LapProgress
+from gt7endurance.tracking.settings import RaceSettings, parse as parse_settings
 from gt7endurance.tracking.track import TrackDetector
 from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.tyres import TyreAccumulator
@@ -65,9 +66,11 @@ class Outlook:
     pace_on_compound: bool = False
     # time taken off the projection for pit stops still to come
     pits: tuple[int, ...] = ()
-    # how many of those are stops the tracker worked out are needed, at the measured cost
+    # how many of those are stops the tracker worked out are needed
     stops_included: int = 0
+    # what one of them is taken to cost before refuelling, and the refuelling on top in all
     stop_loss_ms: Fraction | None = None
+    refuel_ms: int = 0
 
 
 @dataclass(frozen=True)
@@ -84,8 +87,13 @@ class StintOutlook:
     # laps done on earlier sets of the compound now fitted
     previous_sets: tuple[int, ...]
     next_stop: NextStop | None
-    # stops needed before the flag at least, for fuel or tyres
+    # stops needed before the flag at least, for fuel, tyres or the race's rules
     stops_needed: int | None
+    # required compounds not used yet; None while no compound has been entered at all
+    required_left: tuple[str, ...] | None = None
+    stops_made: int = 0
+    # stops still owed to the race's minimum
+    min_stops_left: int = 0
 
 
 def lap_in_progress(store: Store, session_id: int) -> tuple[int, int]:
@@ -303,6 +311,7 @@ class SessionTracker:
             self.session_id, stopped_ms, tyre_rules.TELEMETRY,
             started_elapsed_ms=max(0, elapsed_ms - stopped_ms), lap_number=first_lap, run=run,
             detail={"fuel_added": round(service.fuel_added, 2),
+                    "fuel_seconds": round(service.fuel_packets * 1001 / 60000, 2),
                     "tyres_changed": service.tyres_changed,
                     "lap_count": service.lap_count,
                     "started_packet_id": service.started_packet_id,
@@ -480,8 +489,8 @@ class SessionTracker:
                        and self.clock.scale(l.completed_elapsed_ms) >= duration for l in stored)
 
         prediction = fewest = most = None
-        pits, stops_included = (), 0
-        loss = self.stop_loss_ms()
+        pits, stops_included, refuel_ms = (), 0, 0
+        loss, refuel_lps, _ = self.stop_model()
         if remaining is not None and choice.pace_ms is not None and not finished:
             pits = self.config.planned_pit_losses_ms[len(stops):]
             if current is not None:
@@ -490,11 +499,23 @@ class SessionTracker:
                 if not self.config.planned_pit_losses_ms and loss is not None:
                     # the fewest stops that are still enough once their own cost is counted
                     for stops_included in range(MAX_STOPS_ASSUMED + 1):
-                        pits = (round(loss),) * stops_included
-                        prediction = predict(state, choice.pace_ms, pits)
-                        needed = self._stint(True, prediction.race_additional_laps,
-                                             fuel_level, fuel_capacity).stops_needed
-                        if needed is None or needed <= stops_included:
+                        refuel_ms = 0
+                        # the fuel still to go in depends on the laps left, and so on the
+                        # time the refuelling takes; a few rounds settle it
+                        for _ in range(4):
+                            each = round(loss) + (refuel_ms // stops_included
+                                                  if stops_included else 0)
+                            pits = (each,) * stops_included
+                            prediction = predict(state, choice.pace_ms, pits)
+                            stint = self._stint(True, prediction.race_additional_laps,
+                                                fuel_level, fuel_capacity)
+                            short = stint.fuel.short_by if stint.fuel is not None else None
+                            settled = refuel_ms
+                            refuel_ms = (round(short / refuel_lps * 1000)
+                                         if stops_included and refuel_lps and short else 0)
+                            if refuel_ms == settled:
+                                break
+                        if stint.stops_needed is None or stint.stops_needed <= stops_included:
                             break
                 slow, fast = choice.pace_ms, choice.pace_ms
                 if choice.source == pace_calc.ROLLING:
@@ -524,6 +545,7 @@ class SessionTracker:
             pits=tuple(pits),
             stops_included=stops_included,
             stop_loss_ms=loss,
+            refuel_ms=refuel_ms if stops_included else 0,
         )
 
     def stop_losses(self) -> dict[tuple[int, int], Fraction | None]:
@@ -538,6 +560,40 @@ class SessionTracker:
         """what a stop has cost on average in this session; None until one has been measured."""
         measured = [loss for loss in self.stop_losses().values() if loss is not None and loss > 0]
         return sum(measured) / len(measured) if measured else None
+
+    @property
+    def settings(self) -> RaceSettings:
+        return parse_settings(self.store.session(self.session_id).race_settings)
+
+    def set_settings(self, entered: dict) -> RaceSettings:
+        settings = parse_settings(entered)
+        self.store.set_race_settings(self.session_id, settings.as_dict(),
+                                     self.clock.real_elapsed_ms())
+        return settings
+
+    def stop_model(self) -> tuple[Fraction | None, float | None, bool]:
+        """what a stop costs before refuelling, the refuelling rate, and whether the cost is measured.
+
+        a stop seen in telemetry gives the time its refuelling took, which is
+        taken off its cost to leave the part every stop has. a stop known only
+        from a tyre entry cannot be split, so its whole cost is used. until a
+        stop has been measured, the figures entered as race settings stand in.
+        """
+        seen = {(s.run, s.lap_number): s.detail or {}
+                for s in self.store.pit_stops(self.session_id)
+                if s.source == tyre_rules.TELEMETRY}
+        bases, rates = [], []
+        for stop, loss in self.stop_losses().items():
+            detail = seen.get(stop, {})
+            fuel_seconds = detail.get("fuel_seconds") or 0
+            if detail.get("fuel_added") and fuel_seconds:
+                rates.append(detail["fuel_added"] / fuel_seconds)
+            if loss is not None and loss - round(fuel_seconds * 1000) > 0:
+                bases.append(loss - round(fuel_seconds * 1000))
+        settings = self.settings
+        base = sum(bases) / len(bases) if bases else settings.stop_loss_ms
+        rate = sum(rates) / len(rates) if rates else settings.refuel_lps
+        return base, rate, bool(bases)
 
     def stint(self, outlook: Outlook, fuel_level: float | None,
               fuel_capacity: float | None) -> StintOutlook:
@@ -576,11 +632,27 @@ class SessionTracker:
             if life is not None and racing:
                 tyres = tyre_range(on_now.from_lap, life, current, final_lap)
 
+        # the race's own rules: compounds that have to be used, and a minimum of stops
+        settings = self.settings
+        fitted_so_far = {s.compound for s in sets if s.run == run and s.from_lap <= current}
+        required_left = None
+        if fitted_so_far or not settings.required_tyres:
+            required_left = tuple(c for c in settings.required_tyres if c not in fitted_so_far)
+        made = len({lap for stop_run, lap in tyre_rules.stop_first_laps(sets, stops)
+                    if stop_run == run and lap <= current})
+        min_left = max(0, settings.min_pit_stops - made)
+
         stop = None
         if racing:
             stop = next_stop(None if fuel is None else fuel.last_lap,
-                             None if tyres is None else tyres.last_lap, final_lap)
+                             None if tyres is None else tyres.last_lap, final_lap,
+                             max(len(required_left or ()), min_left))
+
         needed = [n for n in (None if fuel is None else fuel.stops,
                               None if tyres is None else tyres.stops) if n is not None]
+        if racing and required_left:
+            needed.append(len(required_left))
+        if racing and settings.min_pit_stops:
+            needed.append(min_left)
         return StintOutlook(current, final_lap, use, fuel, life, tyres, previous, stop,
-                            max(needed) if needed else None)
+                            max(needed) if needed else None, required_left, made, min_left)

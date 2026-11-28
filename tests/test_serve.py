@@ -67,13 +67,29 @@ def test_serve_runs_a_session_from_commands_and_reports_state(tmp_path):
 
         serve.send(cmd="new", ip="127.0.0.1", minutes=1, compound="soft")
         assert "compound must be one of" in serve.read(lambda m: m["type"] == "error")["message"]
+        serve.send(cmd="new", ip="127.0.0.1", minutes=1, settings={"refuel_lps": 0})
+        assert "refuelling speed must be" in serve.read(lambda m: m["type"] == "error")["message"]
         serve.send(cmd="new", ip="127.0.0.1", minutes=1, planned_pit_losses_ms=[2000],
-                   compound="RM")
+                   compound="RM", tyre_life={"RM": 25},
+                   settings={"usable_tyres": ["RH", "RM", "RS"], "required_tyres": ["RH", "RM"],
+                             "min_pit_stops": 1, "refuel_lps": 3, "tyre_wear": 8})
         armed = serve.read(lambda m: m["type"] == "state")
         assert armed["session"]["status"] == "not_started"
         assert [(s["compound"], s["name"], s["from_lap"], s["laps"])
                 for s in armed["tyres"]["sets"]] == [("RM", "Racing Medium", 1, 0)]
         assert armed["tyres"]["current_set_id"] == armed["tyres"]["sets"][0]["id"]
+        # the race settings come back as entered, with where the race stands against them
+        assert armed["settings"] == {
+            "usable_tyres": ["RH", "RM", "RS"], "required_tyres": ["RH", "RM"],
+            "min_pit_stops": 1, "refuel_lps": 3.0, "stop_loss_ms": None, "tyre_wear": 8,
+            "fuel_use": None}
+        assert armed["rules"] == {
+            "required": [{"compound": "RH", "name": "Racing Hard", "used": False},
+                         {"compound": "RM", "name": "Racing Medium", "used": True}],
+            "required_left": ["RH"], "min_pit_stops": 1, "stops_made": 0, "min_stops_left": 1}
+        assert armed["tyres"]["life"] == {"RM": 25}
+        assert armed["stop_model"] == {"base_ms": None, "measured": False, "refuel_lps": 3.0,
+                                       "refuel_ms": 0}
         assert armed["session"]["remaining_ms"] is None
 
         state = serve.read(lambda m: m["type"] == "state" and len(m["laps"]) >= 3)
@@ -105,8 +121,12 @@ def test_serve_runs_a_session_from_commands_and_reports_state(tmp_path):
         assert 0 < fuel["lowest"] <= fuel["per_lap"] <= fuel["highest"] < 1
         assert fuel["laps_in_tank"] > 100 and fuel["short_by"] == 0
         assert fuel["last_lap"] > state["stint"]["final_lap"]
-        assert state["stint"] == {"final_lap": state["stint"]["final_lap"], "next_stop": None,
-                                  "stops_needed": 0, "fuel_stops": 0, "tyre_stops": None}
+        # no fuel stop is needed, but the hards and one stop are still owed
+        final_lap = state["stint"]["final_lap"]
+        assert state["stint"]["fuel_stops"] == 0
+        # a 25-lap tyre life asks for stops as well
+        assert state["stint"]["stops_needed"] == max(1, state["stint"]["tyre_stops"])
+        assert state["stint"]["next_stop"]["by_lap"] <= final_lap - 1
         assert state["session"]["capture_file"].endswith(".gt7cap")
 
         # the same state is served, read-only, for a phone on the network
@@ -136,6 +156,15 @@ def test_serve_runs_a_session_from_commands_and_reports_state(tmp_path):
         serve.send(cmd="pit", duration_ms=1900)
         after_pit = serve.read(lambda m: m["type"] == "state" and m["pit_stops"])
         assert after_pit["planned_pit_losses_remaining_ms"] == []
+
+        # settings can be corrected while the session runs
+        serve.send(cmd="settings", settings={"required_tyres": ["RH", "RM"], "refuel_lps": 5},
+                   tyre_life={"RM": None, "RH": 30})
+        corrected = serve.read(lambda m: m["type"] == "state" and m["settings"]["refuel_lps"] == 5)
+        assert corrected["settings"]["usable_tyres"] == [] and corrected["tyres"]["life"] == {"RH": 30}
+        assert corrected["rules"]["min_pit_stops"] == 0
+        serve.send(cmd="settings", settings={"required_tyres": ["nope"]})
+        assert "is not one of" in serve.read(lambda m: m["type"] == "error")["message"]
 
         # the compound is what the driver says it is, from the lap they say
         assert {lap["compound"] for lap in state["laps"]} == {"RM"}

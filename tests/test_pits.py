@@ -60,6 +60,9 @@ def test_the_le_mans_stop_is_seen_once_with_what_was_done():
     # 833 packets at a standstill in the box: 13.9 s
     assert stop.stationary_packets == 833
     assert (stop.started_packet_id, stop.packet_id) == (232389, 233222)
+    # the level rose on 340 packets: 5.67 s, which makes 2.99 l/s
+    assert stop.fuel_packets == 340
+    assert stop.fuel_added / (stop.fuel_packets * 1001 / 60000) == pytest.approx(2.989, abs=0.001)
 
 
 def test_the_wait_before_the_box_is_not_a_stop():
@@ -77,7 +80,7 @@ def test_fuel_only():
     assert feed.found == []
     feed.run(5, speed=20.0, fuel=40.0)
     (stop,) = feed.found
-    assert (stop.tyres_changed, stop.stationary_packets) == (False, 330)
+    assert (stop.tyres_changed, stop.stationary_packets, stop.fuel_packets) == (False, 330, 200)
     assert stop.fuel_added == pytest.approx(10.0, abs=0.01)
 
 
@@ -85,7 +88,7 @@ def test_tyres_only():
     feed = Feed().run(60, speed=40.0).run(100)
     feed.run(100, temps=(60.0, 60.0, 60.0, 60.0)).run(5, speed=20.0, temps=(60.1, 60.0, 60.2, 60.1))
     (stop,) = feed.found
-    assert (stop.tyres_changed, stop.fuel_added) == (True, 0.0)
+    assert (stop.tyres_changed, stop.fuel_added, stop.fuel_packets) == (True, 0.0, 0)
 
 
 def test_standing_still_with_nothing_done_is_not_a_stop():
