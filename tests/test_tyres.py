@@ -4,7 +4,8 @@ from fractions import Fraction
 import pytest
 
 from gt7endurance.tracking.tyres import (
-    COMPOUNDS, POSITIONS, TyreAccumulator, check_change, fitted, summarise_sets,
+    COMPOUNDS, POSITIONS, TyreAccumulator, check_change, fitted, lap_for_new_tyres,
+    summarise_sets,
 )
 
 
@@ -128,3 +129,18 @@ def test_a_set_with_no_laps_yet_has_no_figures():
     (summary,) = summarise_sets([Fitted(1, 1, 3, "RH")], [Lap(1, 1, 90_000), Lap(1, 2, 84_000)])
     assert (summary.laps, summary.counted_laps, summary.average_ms, summary.fastest_ms,
             summary.average_temps) == (0, 0, None, None, None)
+
+
+def test_tyres_picked_late_in_a_lap_count_from_the_next_one():
+    # coming into the pits, with the finish line still ahead
+    assert lap_for_new_tyres(31, 0.97) == 32
+    assert lap_for_new_tyres(31, 0.5) == 32
+    # stopped just after the finish line, or already on the way out
+    assert lap_for_new_tyres(32, 0.04) == 32
+    assert lap_for_new_tyres(32, 0.49) == 32
+    # a slow lap can cover more than the measured distance
+    assert lap_for_new_tyres(31, 1.02) == 32
+
+
+def test_tyres_count_from_the_lap_in_progress_when_the_position_is_unknown():
+    assert lap_for_new_tyres(31, None) == 31

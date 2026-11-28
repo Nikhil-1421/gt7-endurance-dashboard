@@ -6,6 +6,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -135,10 +136,41 @@ def test_serve_runs_a_session_from_commands_and_reports_state(tmp_path):
         assert changed["tyres"]["current_set_id"] == hard["id"]
         assert changed["tyres"]["lap_in_progress"] >= len(changed["laps"])
 
+        # with no lap given it counts from this lap or the next, by how far round the car is
+        assert changed["tyres"]["next_from_lap"] - changed["tyres"]["lap_in_progress"] in (0, 1)
         serve.send(cmd="tyres", compound="RS")
         fitted_now = serve.read(lambda m: m["type"] == "state" and len(m["tyres"]["sets"]) == 3)
         soft = fitted_now["tyres"]["sets"][2]
         assert soft["compound"] == "RS" and soft["from_lap"] > 3
+
+        # the phone page can change the tyres and nothing else
+        def phone(command):
+            request = urllib.request.Request(
+                share["url"] + "/action", json.dumps(command).encode(),
+                {"Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(request, timeout=5) as response:
+                    return json.loads(response.read())
+            except urllib.error.HTTPError as refused:
+                return json.loads(refused.read())
+
+        assert phone({"cmd": "end"}) == {
+            "ok": False, "error": "only the tyres can be changed from a phone"}
+        assert phone({"cmd": "tyres", "compound": "soft"})["ok"] is False
+        assert phone({"cmd": "tyres", "compound": "IM", "from_lap": 2}) == {"ok": True, "error": None}
+        wet = serve.read(lambda m: m["type"] == "state"
+                         and any(s["compound"] == "IM" for s in m["tyres"]["sets"]))
+        inter = next(s for s in wet["tyres"]["sets"] if s["compound"] == "IM")
+        assert phone({"cmd": "tyres_remove", "tyre_set_id": inter["id"]})["ok"] is True
+        serve.read(lambda m: m["type"] == "state"
+                   and not any(s["compound"] == "IM" for s in m["tyres"]["sets"]))
+
+        serve.send(cmd="tyres_move", tyre_set_id=hard["id"], from_lap=2)
+        moved = serve.read(lambda m: m["type"] == "state" and any(
+            s["id"] == hard["id"] and s["from_lap"] == 2 for s in m["tyres"]["sets"]))
+        assert [lap["compound"] for lap in moved["laps"][:3]] == ["RM", "RH", "RH"]
+        serve.send(cmd="tyres_move", tyre_set_id=hard["id"], from_lap=1)
+        assert "already entered from lap 1" in serve.read(lambda m: m["type"] == "error")["message"]
         serve.send(cmd="tyres_remove", tyre_set_id=soft["id"])
         removed = serve.read(lambda m: m["type"] == "state" and len(m["tyres"]["sets"]) == 2)
         assert removed["tyres"]["current_set_id"] == hard["id"]

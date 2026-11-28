@@ -472,6 +472,26 @@ class Store:
             })
         return tyre_set_id
 
+    def move_tyre_set(self, tyre_set_id: int, from_lap: int, elapsed_ms=None) -> None:
+        if from_lap < 1:
+            raise ValueError("tyres are fitted from lap 1 or later")
+        row = self._db.execute("select * from tyre_sets where id = ?", (tyre_set_id,)).fetchone()
+        if row is None:
+            raise KeyError(f"no tyre set {tyre_set_id}")
+        taken = self._db.execute(
+            "select 1 from tyre_sets where session_id = ? and run = ? and from_lap = ? and id != ?",
+            (row["session_id"], row["run"], from_lap, tyre_set_id),
+        ).fetchone()
+        if taken is not None:
+            raise ValueError(f"another set of tyres is already entered from lap {from_lap}")
+        with self._db:
+            self._db.execute("update tyre_sets set from_lap = ? where id = ?",
+                             (from_lap, tyre_set_id))
+            self._event(row["session_id"], elapsed_ms, "tyre_set_moved", {
+                "tyre_set_id": tyre_set_id, "run": row["run"], "compound": row["compound"],
+                "from": row["from_lap"], "to": from_lap,
+            })
+
     def remove_tyre_set(self, tyre_set_id: int, elapsed_ms=None) -> None:
         row = self._db.execute("select * from tyre_sets where id = ?", (tyre_set_id,)).fetchone()
         if row is None:

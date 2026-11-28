@@ -1,19 +1,26 @@
-"""read-only view of the tracker for other devices on the same network.
+"""view of the tracker for other devices on the same network.
 
 a very small http server: GET / is the phone page, GET /state is the latest
-state as json. there is nothing to post and no way to change the session
-from here, so anyone on the network can look but not touch.
+state as json, and POST /action passes one json command to the tracker,
+which decides what it accepts from a phone (only tyre changes). there is no
+password: anyone on the network who has the address can look, and can do
+whatever the tracker accepts.
+
+a POST must be json sent by the page itself. a form or a script on another
+website cannot send one, because a browser asks first before sending json
+across sites and this server never says yes.
 """
 
 import asyncio
 import json
 import socket
 from importlib.resources import files
-from typing import Callable
+from typing import Awaitable, Callable
 
 DEFAULT_PORT = 8377
 PORT_ATTEMPTS = 10
 REQUEST_LIMIT = 8192
+BODY_LIMIT = 1024
 REQUEST_TIMEOUT_S = 5.0
 
 
@@ -32,8 +39,10 @@ def phone_page() -> bytes:
 
 
 class ShareServer:
-    def __init__(self, state: Callable[[], dict], host: str = "0.0.0.0", port: int = DEFAULT_PORT):
+    def __init__(self, state: Callable[[], dict], host: str = "0.0.0.0", port: int = DEFAULT_PORT,
+                 action: Callable[[dict], Awaitable[None]] | None = None):
         self._state = state
+        self._action = action
         self._host = host
         self._first_port = port
         self._server: asyncio.AbstractServer | None = None
@@ -60,7 +69,7 @@ class ShareServer:
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
             head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), REQUEST_TIMEOUT_S)
-            status, content_type, body = self._respond(head)
+            status, content_type, body = await self._respond(head, reader)
         except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError,
                 ConnectionError):
             status, content_type, body = "400 Bad Request", "text/plain", b"bad request"
@@ -75,18 +84,56 @@ class ShareServer:
         finally:
             writer.close()
 
-    def _respond(self, head: bytes) -> tuple[str, str, bytes]:
+    async def _respond(self, head: bytes, reader: asyncio.StreamReader) -> tuple[str, str, bytes]:
         self.requests += 1
         if len(head) > REQUEST_LIMIT:
             return "400 Bad Request", "text/plain", b"bad request"
-        parts = head.split(b"\r\n", 1)[0].split(b" ")
+        lines = head.split(b"\r\n")
+        parts = lines[0].split(b" ")
         if len(parts) != 3:
             return "400 Bad Request", "text/plain", b"bad request"
         method, target = parts[0], parts[1].split(b"?", 1)[0]
+        if method == b"POST" and target == b"/action" and self._action is not None:
+            return await self._act(_headers(lines[1:]), reader)
         if method != b"GET":
-            return "405 Method Not Allowed", "text/plain", b"this view is read-only"
+            return "405 Method Not Allowed", "text/plain", b"not allowed"
         if target == b"/":
             return "200 OK", "text/html; charset=utf-8", phone_page()
         if target == b"/state":
             return "200 OK", "application/json", json.dumps(self._state()).encode()
         return "404 Not Found", "text/plain", b"not found"
+
+    async def _act(self, headers: dict, reader: asyncio.StreamReader) -> tuple[str, str, bytes]:
+        def answer(status: str, error: str | None = None) -> tuple[str, str, bytes]:
+            return status, "application/json", json.dumps({"ok": error is None, "error": error}).encode()
+
+        origin = headers.get("origin")
+        if origin is not None and origin.split("://", 1)[-1] != headers.get("host"):
+            return answer("403 Forbidden", "not from this page")
+        if not headers.get("content-type", "").startswith("application/json"):
+            return answer("415 Unsupported Media Type", "send json")
+        try:
+            length = int(headers.get("content-length", ""))
+        except ValueError:
+            return answer("411 Length Required", "no length")
+        if not 0 < length <= BODY_LIMIT:
+            return answer("413 Content Too Large", "too long")
+        try:
+            command = json.loads(await asyncio.wait_for(reader.readexactly(length), REQUEST_TIMEOUT_S))
+            if not isinstance(command, dict):
+                raise ValueError("send one json object")
+            await self._action(command)
+        except (asyncio.IncompleteReadError, asyncio.TimeoutError, ConnectionError):
+            raise
+        except Exception as error:
+            return answer("400 Bad Request", str(error) or error.__class__.__name__)
+        return answer("200 OK")
+
+
+def _headers(lines: list[bytes]) -> dict[str, str]:
+    headers = {}
+    for line in lines:
+        name, separator, value = line.partition(b":")
+        if separator:
+            headers[name.strip().lower().decode("latin-1")] = value.strip().decode("latin-1")
+    return headers

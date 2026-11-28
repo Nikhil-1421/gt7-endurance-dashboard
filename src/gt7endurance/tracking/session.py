@@ -26,6 +26,7 @@ from gt7endurance.telemetry.pipeline import TelemetrySample
 from gt7endurance.tracking import clockrate
 from gt7endurance.tracking.clock import NOT_STARTED, RUNNING, SessionClock, wall_clock_ms
 from gt7endurance.tracking.laps import KIND_START, LapEvent, LapTracker, TrackerState
+from gt7endurance.tracking.progress import LapProgress
 from gt7endurance.tracking.track import TrackDetector
 from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.tyres import TyreAccumulator
@@ -90,6 +91,7 @@ class SessionTracker:
         self.clock.rate = clockrate.rate(session.clock_mode)
         self._track_detector = TrackDetector() if session.track_id is None else None
         self._tyres = TyreAccumulator()
+        self._progress = LapProgress()
         # while armed, the last lap count seen is persisted so that a restart
         # between "on the grid" and "lap 1" still starts the clock
         self._armed_lap_count = session.tracker.lap_count if clock.status == NOT_STARTED else None
@@ -133,6 +135,7 @@ class SessionTracker:
         """start the clock by hand. normally the lap counter starts it."""
         self.clock.start()
         self.laps = LapTracker()
+        self._progress.lost()
         self._started(START_MANUAL, None, True)
 
     def adjust_clock(self, delta_ms: int) -> None:
@@ -142,9 +145,41 @@ class SessionTracker:
 
     # tyres
 
+    def lap_fraction(self) -> float | None:
+        """how far round the lap in progress the car is; None when that cannot be known."""
+        if self.clock.status != RUNNING:
+            return None
+        track = catalog.tracks().get(self.track_id)
+        return self._progress.fraction(None if track is None else track.length_m)
+
+    def lap_for_new_tyres(self) -> int:
+        """the lap that tyres picked at this moment would count from.
+
+        a pick already waiting for the next lap is the one a new pick replaces,
+        so that tapping again corrects it and does not add a second set.
+        """
+        run, current = lap_in_progress(self.store, self.session_id)
+        lap = tyre_rules.lap_for_new_tyres(current, self.lap_fraction())
+        waiting = [s.from_lap for s in self.store.tyre_sets(self.session_id)
+                   if s.run == run and s.from_lap > lap]
+        return max(waiting, default=lap)
+
     def set_tyres(self, compound: str, from_lap: int | None = None) -> int:
+        """enter the tyres on the car, from the lap a pit stop now would put them on."""
+        if from_lap is None:
+            from_lap = self.lap_for_new_tyres()
         return set_tyres(self.store, self.session_id, compound, from_lap,
                          self.clock.real_elapsed_ms())
+
+    def move_tyres(self, tyre_set_id: int, from_lap: int) -> None:
+        mine = {s.id: s for s in self.store.tyre_sets(self.session_id)}
+        if tyre_set_id not in mine:
+            raise ValueError(f"tyre set {tyre_set_id} is not in this session")
+        run, current = lap_in_progress(self.store, self.session_id)
+        if mine[tyre_set_id].run != run:
+            raise ValueError("that set is from before the game session restarted")
+        tyre_rules.check_change(mine[tyre_set_id].compound, from_lap, current)
+        self.store.move_tyre_set(tyre_set_id, from_lap, self.clock.real_elapsed_ms())
 
     def remove_tyres(self, tyre_set_id: int) -> None:
         if tyre_set_id not in {s.id for s in self.store.tyre_sets(self.session_id)}:
@@ -187,6 +222,10 @@ class SessionTracker:
             tyres = self._tyres.take(complete=laps[-1].ticks is not None)
             tyre_temps = {laps[0].lap_number: tyres.as_dict()} if len(laps) == 1 and tyres else {}
             rejected = self.store.record_laps(self.session_id, laps, elapsed_ms, after, tyre_temps)
+            if laps[-1].boundary_observed:
+                self._progress.lap_completed(whole=len(laps) == 1 and laps[0].ticks is not None)
+            else:
+                self._progress.lost()
             self._calibrate_clock(laps, elapsed_ms)
             if self.on_lap is not None:
                 for lap in laps:
@@ -195,8 +234,10 @@ class SessionTracker:
         elif after != before:
             self.store.save_tracker(self.session_id, after)
             self._tyres.reset()
+            self._progress.lost()
         if sample.packet.lap_count >= 1 and not sample.packet.paused and not sample.packet.loading:
             self._tyres.add(sample.packet.tyre_temps)
+            self._progress.add(sample.packet.speed_mps, 1 + sample.missed_before)
 
         if self._last_touch_ns is None or sample.received_ns - self._last_touch_ns >= TOUCH_INTERVAL_NS:
             self.store.touch(self.session_id)
@@ -217,6 +258,7 @@ class SessionTracker:
             self.laps = LapTracker.started_at(sample)
             self._tyres.reset()
             self._tyres.add(sample.packet.tyre_temps)
+            self._progress.lap_started()
             self._last_received_ns = sample.received_ns
             self._started(START_ON_LAP_COUNTER, sample.packet.packet_id, observed)
         elif lap_count != previous:

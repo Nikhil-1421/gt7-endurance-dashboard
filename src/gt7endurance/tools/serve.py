@@ -8,8 +8,9 @@ second while a session is attached, plus "notice", "reply" and "error"
 messages. this is what the dashboard app talks to. closing stdin stops the
 process and leaves a running session running, to be resumed later.
 
-while it runs it also serves a read-only page for a phone on the same network
-(web/share.py). the address is in each state message under "share".
+while it runs it also serves a page for a phone on the same network
+(web/share.py). the address is in each state message under "share". the phone
+can see everything and change one thing, the tyres.
 
 commands (fields in brackets are optional):
     {"cmd": "new", "ip": ..., "minutes": ..., ["expected_lap_ms"], ["rolling_window"],
@@ -20,6 +21,7 @@ commands (fields in brackets are optional):
     {"cmd": "mark", "lap_id": ..., ["kind"], ["excluded"], ["reason"]}
     {"cmd": "pit", "duration_ms": ...}
     {"cmd": "tyres", "compound": ..., ["from_lap"]}
+    {"cmd": "tyres_move", "tyre_set_id": ..., "from_lap": ...}
     {"cmd": "tyres_remove", "tyre_set_id": ...}
     {"cmd": "calc", "id": ..., ["pace_ms"], ["laps"], ["pit_losses_ms"]}
 """
@@ -46,6 +48,7 @@ DATABASE = Path("data") / "sessions.db"
 CAPTURES = Path("data") / "captures"
 STATE_INTERVAL_S = 1.0
 LAP_KINDS = ("normal", "pit", "start")
+PHONE_COMMANDS = ("tyres", "tyres_move", "tyres_remove")
 
 
 def emit(message: dict) -> None:
@@ -83,7 +86,8 @@ class Server:
         self.receiver_task: asyncio.Task | None = None
         self.capture: CaptureWriter | None = None
         self.dirty = asyncio.Event()
-        self.share = ShareServer(lambda: {"seq": self.seq, "state": self.last_state})
+        self.share = ShareServer(lambda: {"seq": self.seq, "state": self.last_state},
+                                 action=self.phone_action)
         self.share_url: str | None = None
         self.last_state: dict | None = None
         self.seq = 0
@@ -174,6 +178,12 @@ class Server:
             raise ValueError(f"unknown command: {name}")
         await handler(command)
 
+    async def phone_action(self, command: dict) -> None:
+        if command.get("cmd") not in PHONE_COMMANDS:
+            raise ValueError("only the tyres can be changed from a phone")
+        await self.handle(command)
+        self.dirty.set()
+
     async def cmd_new(self, c: dict) -> None:
         running = self.store.running_session()
         if running is not None:
@@ -231,9 +241,16 @@ class Server:
                                 started_elapsed_ms=session.clock.real_elapsed_ms())
 
     async def cmd_tyres(self, c: dict) -> None:
-        """the compound the driver says is fitted, from the lap in progress unless told."""
+        """the compound the driver says is fitted.
+
+        without a lap it counts from the lap a pit stop now would put it on:
+        the next lap when the car is past halfway round, otherwise this one.
+        """
         from_lap = int(c["from_lap"]) if c.get("from_lap") is not None else None
         self.require_session().set_tyres(str(c["compound"]), from_lap)
+
+    async def cmd_tyres_move(self, c: dict) -> None:
+        self.require_session().move_tyres(int(c["tyre_set_id"]), int(c["from_lap"]))
 
     async def cmd_tyres_remove(self, c: dict) -> None:
         self.require_session().remove_tyres(int(c["tyre_set_id"]))
@@ -295,6 +312,7 @@ class Server:
         tyre_sets = self.store.tyre_sets(session.session_id)
         run, current_lap = lap_in_progress(self.store, session.session_id)
         current_set = tyre_rules.fitted(tyre_sets, run, current_lap)
+        lap_fraction = session.lap_fraction()
 
         def compound(lap) -> str | None:
             tyre_set = tyre_rules.fitted(tyre_sets, lap.run, lap.lap_number)
@@ -366,6 +384,9 @@ class Server:
             "tyres": {
                 "run": run,
                 "lap_in_progress": current_lap,
+                # estimate from speed: how far round the lap the car is
+                "lap_fraction": None if lap_fraction is None else round(lap_fraction, 3),
+                "next_from_lap": session.lap_for_new_tyres(),
                 "current_set_id": None if current_set is None else current_set.id,
                 "sets": [
                     {"id": s.tyre_set.id, "run": s.tyre_set.run, "from_lap": s.tyre_set.from_lap,

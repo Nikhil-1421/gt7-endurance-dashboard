@@ -15,6 +15,15 @@ async def request(port, raw):
     return head.split(b"\r\n")[0].decode(), head.decode(), body
 
 
+def post(port, command, content_type="application/json", origin=None, target=b"/action"):
+    body = command if isinstance(command, bytes) else json.dumps(command).encode()
+    head = (b"POST " + target + b" HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Type: %s\r\n"
+            b"Content-Length: %d\r\n" % (port, content_type.encode(), len(body)))
+    if origin is not None:
+        head += b"Origin: " + origin.encode() + b"\r\n"
+    return head + b"\r\n" + body
+
+
 def run(scenario):
     asyncio.run(scenario())
 
@@ -50,7 +59,7 @@ def test_serves_the_phone_page_and_the_current_state():
     run(scenario)
 
 
-def test_is_read_only_and_refuses_everything_else():
+def test_without_an_action_handler_nothing_can_be_changed():
     async def scenario():
         server = ShareServer(lambda: {"seq": 0, "state": None}, host="127.0.0.1", port=free_port())
         port = await server.start()
@@ -58,7 +67,9 @@ def test_is_read_only_and_refuses_everything_else():
             for method in (b"POST", b"PUT", b"DELETE"):
                 status, _, body = await request(port, method + b" /state HTTP/1.1\r\n\r\n")
                 assert status == "HTTP/1.1 405 Method Not Allowed"
-                assert body == b"this view is read-only"
+                assert body == b"not allowed"
+            status, _, _ = await request(port, post(port, {"cmd": "tyres", "compound": "RM"}))
+            assert status == "HTTP/1.1 405 Method Not Allowed"
             for target in (b"/end", b"/../../etc/passwd", b"/data/sessions.db", b"/state/x"):
                 status, _, _ = await request(port, b"GET " + target + b" HTTP/1.1\r\n\r\n")
                 assert status == "HTTP/1.1 404 Not Found"
@@ -69,6 +80,55 @@ def test_is_read_only_and_refuses_everything_else():
             # still serving after all of that
             status, _, _ = await request(port, b"GET /state HTTP/1.1\r\n\r\n")
             assert status == "HTTP/1.1 200 OK"
+        finally:
+            await server.stop()
+
+    run(scenario)
+
+
+def test_a_json_command_from_the_page_reaches_the_tracker():
+    async def scenario():
+        received = []
+
+        async def action(command):
+            if command.get("cmd") != "tyres":
+                raise ValueError("only the tyres can be changed from a phone")
+            received.append(command)
+
+        server = ShareServer(lambda: {"seq": 0, "state": None}, host="127.0.0.1",
+                             port=free_port(), action=action)
+        port = await server.start()
+        try:
+            own = f"http://127.0.0.1:{port}"
+            status, _, body = await request(port, post(port, {"cmd": "tyres", "compound": "RS"}, origin=own))
+            assert (status, json.loads(body)) == ("HTTP/1.1 200 OK", {"ok": True, "error": None})
+            assert received == [{"cmd": "tyres", "compound": "RS"}]
+
+            # what the tracker refuses comes back as the reason
+            status, _, body = await request(port, post(port, {"cmd": "end"}))
+            assert status == "HTTP/1.1 400 Bad Request"
+            assert json.loads(body) == {"ok": False, "error": "only the tyres can be changed from a phone"}
+
+            # a form or a script on another website
+            status, _, _ = await request(port, post(port, b"cmd=tyres", "application/x-www-form-urlencoded"))
+            assert status == "HTTP/1.1 415 Unsupported Media Type"
+            status, _, _ = await request(port, post(port, {"cmd": "tyres"}, "text/plain"))
+            assert status == "HTTP/1.1 415 Unsupported Media Type"
+            status, _, _ = await request(port, post(port, {"cmd": "tyres"}, origin="http://example.com"))
+            assert status == "HTTP/1.1 403 Forbidden"
+
+            status, _, _ = await request(port, post(port, b"not json"))
+            assert status == "HTTP/1.1 400 Bad Request"
+            status, _, _ = await request(port, post(port, b"[1, 2]"))
+            assert status == "HTTP/1.1 400 Bad Request"
+            status, _, _ = await request(port, post(port, {"cmd": "tyres", "pad": "x" * 2000}))
+            assert status == "HTTP/1.1 413 Content Too Large"
+            status, _, _ = await request(
+                port, b"POST /action HTTP/1.1\r\nContent-Type: application/json\r\n\r\n{}")
+            assert status == "HTTP/1.1 411 Length Required"
+            status, _, _ = await request(port, post(port, {"cmd": "tyres"}, target=b"/state"))
+            assert status == "HTTP/1.1 405 Method Not Allowed"
+            assert received == [{"cmd": "tyres", "compound": "RS"}]
         finally:
             await server.stop()
 

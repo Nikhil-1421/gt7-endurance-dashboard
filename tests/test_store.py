@@ -379,3 +379,25 @@ def test_tyre_sets_come_back_in_the_order_they_were_fitted(store):
     store.set_tyres(other, 1, 1, "IM")
     assert [(s.run, s.from_lap, s.compound) for s in store.tyre_sets(session_id)] == [
         (1, 1, "RM"), (1, 20, "RS"), (2, 1, "RH")]
+
+
+def test_a_tyre_set_can_be_moved_to_another_lap_and_the_move_is_audited(store):
+    session_id = store.create_session(CONFIG)
+    first = store.set_tyres(session_id, 1, 1, "RM")
+    second = store.set_tyres(session_id, 1, 31, "RS")
+    store.move_tyre_set(second, 32, elapsed_ms=3_300_000)
+
+    assert [(s.from_lap, s.compound) for s in store.tyre_sets(session_id)] == [
+        (1, "RM"), (32, "RS")]
+    moved = store.events(session_id)[-1]
+    assert (moved.type, moved.payload["from"], moved.payload["to"], moved.elapsed_ms) == (
+        "tyre_set_moved", 31, 32, 3_300_000)
+
+    with pytest.raises(ValueError):
+        store.move_tyre_set(second, 1)
+    with pytest.raises(ValueError):
+        store.move_tyre_set(second, 0)
+    with pytest.raises(KeyError):
+        store.move_tyre_set(999, 5)
+    assert [s.from_lap for s in store.tyre_sets(session_id)] == [1, 32]
+    assert first != second

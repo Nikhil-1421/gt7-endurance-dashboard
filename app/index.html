@@ -123,8 +123,18 @@ main { flex: 1; min-height: 0; overflow: auto; padding: 16px 18px 18px; display:
 .fitted-text { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.25; }
 .fitted-text b { font-weight: 600; }
 .fitted-text span { font-size: 11px; color: var(--dim); }
-.fitted-form { display: grid; grid-template-columns: minmax(0, 1fr) 76px; gap: 8px; }
-.fitted-form .row { grid-column: 1 / -1; }
+.pad { display: flex; flex-direction: column; gap: 10px; }
+.pad-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.pad-head #pad-status { font-weight: 600; }
+.pad-buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 8px; }
+.pad-buttons button { min-height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15; padding: 6px 8px; background: var(--ground); }
+.pad-buttons button b { font-family: var(--display); font-size: 26px; font-weight: 700; }
+.pad-buttons button b.long { font-size: 17px; line-height: 1.7; }
+.pad-buttons button span { font-size: 11px; color: var(--dim); }
+.pad-buttons button.on { border-color: var(--ink); background: #2a2e38; }
+.pad-buttons button.more { font-size: 13px; color: var(--dim); }
+.pad-buttons button:disabled { cursor: default; opacity: 0.7; }
+.pad .note { font-size: 11px; color: var(--dim); }
 .stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; min-height: 0; }
 .estimate::before { content: "~"; color: var(--dim); margin-right: 1px; }
 .stale-data .tile .value, .stale-data #time-left, .stale-data .tyre b { opacity: 0.55; }
@@ -180,7 +190,7 @@ td.actions { text-align: right; }
   <div>
     <div class="eyebrow">Watch on your phone</div>
     <div class="phone-url" id="phone-url"></div>
-    <p>Scan the code or type the address into the phone's browser. The phone has to be on the same Wi-Fi as this Mac. It only shows the race: nothing can be changed from it. Set the phone's screen not to lock while you race.</p>
+    <p>Scan the code or type the address into the phone's browser. The phone has to be on the same Wi-Fi as this Mac. It shows the race and has the tyre buttons, so you can tap the new tyres in the pits; nothing else can be changed from it. Set the phone's screen not to lock while you race.</p>
   </div>
 </div>
 <div id="banner" class="hidden"><span id="banner-text"></span><span class="row" id="banner-actions"></span></div>
@@ -236,15 +246,19 @@ td.actions { text-align: right; }
         <div class="fitted" id="ty-fitted">
           <span class="code" id="ty-code">?</span>
           <span class="fitted-text"><b id="ty-name">Compound not set</b><span id="ty-age"></span></span>
-          <button class="small" type="button" id="ty-change">Set</button>
         </div>
-        <form class="fitted-form hidden" id="ty-form">
-          <label>Tyres fitted<select id="ty-compound"></select></label>
-          <label>From lap<input id="ty-from" inputmode="numeric" autocomplete="off"></label>
-          <div class="row"><button class="small primary" type="submit">Save</button><button class="small" type="button" id="ty-cancel">Cancel</button></div>
-        </form>
         <div class="note">Measured: blue 40 °C to red 110 °C. Compound as entered.</div>
       </div>
+    </div>
+
+    <div class="panel pad">
+      <div class="pad-head">
+        <span class="eyebrow">Tyres on the car</span>
+        <span id="pad-status"></span>
+        <span class="row" id="pad-actions"></span>
+      </div>
+      <div class="pad-buttons" id="pad-buttons"></div>
+      <div class="note" id="pad-hint"></div>
     </div>
 
     <div class="tiles" id="tiles">
@@ -370,31 +384,60 @@ const COMPOUNDS = [
 function fillCompounds(select, blank) {
   select.replaceChildren(new Option(blank, ""), ...COMPOUNDS.map(([code, name]) => new Option(`${name} (${code})`, code)));
 }
+const FAMILIES = { R: ["RH", "RM", "RS"], S: ["SH", "SM", "SS"], C: ["CH", "CM", "CS"] };
+function familyOf(code) { return Object.keys(FAMILIES).find((key) => FAMILIES[key].includes(code)); }
+function latestSet(tyres) {
+  return (tyres?.sets || []).filter((s) => s.run === tyres.run).sort((a, b) => b.from_lap - a.from_lap)[0];
+}
+function renderPad(tyres, session) {
+  const latest = latestSet(tyres), current = tyres?.sets.find((s) => s.id === tyres.current_set_id);
+  const family = (latest && familyOf(latest.compound)) || store.get("family", "R");
+  const codes = app.padAll ? COMPOUNDS.map(([code]) => code) : [...FAMILIES[family], "IM", "W"];
+
+  // buttons are only rebuilt when the choice changes, so a press is never lost to a refresh
+  const key = codes.join() + app.sample;
+  if (key !== app.padKey) {
+    app.padKey = key;
+    const names = Object.fromEntries(COMPOUNDS);
+    const buttons = codes.map((code) => {
+      const button = el("button");
+      button.type = "button";
+      button.dataset.code = code;
+      button.disabled = app.sample;
+      button.append(el("b", code.length > 2 ? "long" : "", code), el("span", "", names[code]));
+      button.onclick = () => { if (familyOf(code)) store.set("family", familyOf(code)); send({ cmd: "tyres", compound: code }); };
+      return button;
+    });
+    const more = actionButton(app.padAll ? "Fewer" : "All tyres", () => { app.padAll = !app.padAll; renderPad(app.state?.tyres, app.state?.session); }, "more");
+    $("pad-buttons").replaceChildren(...buttons, more);
+  }
+  for (const button of $("pad-buttons").querySelectorAll("button[data-code]")) button.classList.toggle("on", button.dataset.code === latest?.compound);
+
+  const lapNow = tyres?.lap_in_progress, fresh = latest && latest.from_lap >= lapNow;
+  $("pad-status").textContent = fresh ? `${latest.name} from lap ${latest.from_lap}, ${latest.from_lap > lapNow ? "the next lap" : "this lap"}`
+    : current ? `${current.name}, ${plural(current.laps, "lap")} done since lap ${current.from_lap}` : "Not set";
+  const actionKey = fresh && !app.sample ? `${latest.id}:${latest.from_lap}:${lapNow}:${session.status}` : "";
+  if (actionKey !== app.padActionKey) {
+    app.padActionKey = actionKey;
+    const actions = [];
+    if (actionKey) {
+      const other = latest.from_lap > lapNow ? lapNow : lapNow + 1;
+      if (session.status === "running") actions.push(actionButton(`Lap ${other} instead`, () => send({ cmd: "tyres_move", tyre_set_id: latest.id, from_lap: other }), "small"));
+      actions.push(actionButton("Undo", () => send({ cmd: "tyres_remove", tyre_set_id: latest.id }), "small"));
+    }
+    $("pad-actions").replaceChildren(...actions);
+  }
+  const next = tyres?.next_from_lap;
+  $("pad-hint").textContent = next == null ? "" : session.status !== "running" ? "Tap what is on the car. Before the start it counts from lap 1."
+    : tyres.lap_fraction == null ? `Tap what goes on in the pits. A tap now counts from lap ${next}, the lap in progress: how far round the car is will not be known until the next lap.`
+    : next > lapNow ? `Tap what goes on in the pits. A tap now counts from lap ${next}: the car is past halfway round lap ${lapNow}.`
+    : `Tap what goes on in the pits. A tap now counts from lap ${next}: the car is in the first half of it.`;
+}
 function renderFitted(tyres) {
   const current = tyres?.sets.find((s) => s.id === tyres.current_set_id);
   $("ty-code").textContent = current ? current.compound : "?";
   $("ty-name").textContent = current ? current.name : "Compound not set";
   $("ty-age").textContent = current ? `${plural(current.laps, "lap")} done, on since lap ${current.from_lap}` : "the game does not report it";
-  $("ty-change").textContent = current ? "Change" : "Set";
-  $("ty-change").classList.toggle("hidden", app.sample);
-}
-function openTyreForm(open) {
-  const tyres = app.state?.tyres;
-  if (open && tyres) {
-    $("ty-compound").value = "";
-    $("ty-from").value = String(tyres.lap_in_progress);
-  }
-  $("ty-form").classList.toggle("hidden", !open);
-  $("ty-fitted").classList.toggle("hidden", open);
-  if (open) $("ty-compound").focus();
-}
-function saveTyres(event) {
-  event.preventDefault();
-  const compound = $("ty-compound").value, from_lap = parseInt($("ty-from").value, 10);
-  if (!compound) { $("ty-compound").focus(); return; }
-  if (!(from_lap >= 1)) { $("ty-from").focus(); return; }
-  send({ cmd: "tyres", compound, from_lap });
-  openTyreForm(false);
 }
 function renderSets(tyres) {
   const rows = (tyres?.sets || []).map((set) => {
@@ -415,7 +458,7 @@ function renderSets(tyres) {
   });
   if (!rows.length) {
     const empty = el("tr");
-    const cell = el("td", "", "No tyres entered yet. Set them in the tyre panel above, and again at each tyre change.");
+    const cell = el("td", "", "No tyres entered yet. Tap them above, and again at each tyre change.");
     cell.colSpan = 7;
     cell.style.color = "var(--dim)";
     cell.style.whiteSpace = "normal";
@@ -532,6 +575,7 @@ function render() {
   $("t-fuel-note").textContent = live ? `of ${live.fuel_capacity.toFixed(0)} l${live.is_live ? "" : ", last known"}` : "";
   showTyres(live?.tyre_temps);
   renderFitted(state.tyres);
+  renderPad(state.tyres, session);
   renderSets(state.tyres);
 
   renderLaps(laps, pace.fastest_ms);
@@ -807,7 +851,7 @@ function sampleTyres(laps) {
     set.average_temps = [0, 1, 2, 3].map((i) => mine.reduce((sum, l) => sum + l.tyre_temps.average[i], 0) / mine.length);
     set.temp_laps = mine.length;
   }
-  return { run: 1, lap_in_progress: 48, current_set_id: 2, sets };
+  return { run: 1, lap_in_progress: 48, lap_fraction: 0.42, next_from_lap: 48, current_set_id: 2, sets };
 }
 const SAMPLE = {
   type: "state",
@@ -833,10 +877,6 @@ const SAMPLE = {
 // start
 
 fillCompounds($("compound"), "Not set");
-fillCompounds($("ty-compound"), "Choose");
-$("ty-change").onclick = () => openTyreForm(true);
-$("ty-cancel").onclick = () => openTyreForm(false);
-$("ty-form").onsubmit = saveTyres;
 for (const id of ["ip", "hours", "minutes", "expected", "folder", "compound"]) $(id).value = store.get(id, $(id).value);
 $("start-button").onclick = () => startTracker(false);
 $("phone-button").onclick = () => {

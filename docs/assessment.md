@@ -107,6 +107,7 @@ Summary; the full layout and sources are in [telemetry-protocol.md](telemetry-pr
 | Tyre temperatures, live | measured | 0x60–0x6C, surface temperature in °C, front left, front right, rear left, rear right | plausible values in the PS5 capture; not checked against the in-game display |
 | Tyre temperatures per lap | calculated | average, lowest and highest of the readings received during the lap, leaving out packets flagged paused or loading (`tracking/tyres.py`). Marked incomplete when the lap was not watched from start to finish; absent when laps were missed | implemented |
 | Tyre compound | entered | chosen by the driver at the start and at each tyre change; telemetry has no compound field | implemented; never inferred |
+| Lap a tyre change counts from | estimated | distance covered on the lap in progress (speed added up over packets) against the last lap seen whole, or the listed track length; past halfway means the next lap. Shown before the tap and correctable after it | measured lap distance is within 0.6% of the listed length in the PS5 capture; not yet tried at a real pit stop |
 | Vehicle | measured | `car_code` (0x124), named from the bundled car list | confirmed by capture |
 | Track | inferred | position (0x04): finish-line crossing and area covered, matched against bundled layout data | confirmed by capture for one track; 102 of 122 layouts have data |
 | On track, paused, loading | measured | flags bits 0, 1, 2 | bits 0–1 corroborated, bit 2 single source |
@@ -157,7 +158,7 @@ the answers.
 
 ## 8. Automated tests
 
-356 tests so far.
+370 tests so far.
 
 | Area | What is tested |
 | --- | --- |

@@ -205,6 +205,88 @@ def test_a_tyre_change_applies_from_the_lap_in_progress_unless_told(tmp_path):
     assert [s.compound for s in store.tyre_sets(session.session_id)] == ["RM", "RH"]
 
 
+def test_tyres_picked_in_the_pits_count_from_the_right_lap(tmp_path, capture):
+    time = FakeTime(mono_ns=capture[0][0])
+    store, session = new_session(tmp_path, time)
+
+    # before the start, and early on lap 1 with nothing yet to measure against
+    replay(session, time, capture[:START])
+    assert (session.lap_fraction(), session.lap_for_new_tyres()) == (None, 1)
+    session.set_tyres("RM")
+
+    # near the end of lap 2: the finish line is still ahead, so new tyres start with lap 3
+    replay(session, time, capture[START:LAP_2_DONE - 300])
+    # lap 1 of the capture was not a full lap, which is why this is over 1
+    assert 1.05 < session.lap_fraction() < 1.15
+    assert session.lap_for_new_tyres() == 3
+    soft = session.set_tyres("RS")
+
+    # just after the line on lap 3: tyres picked now are on for this lap
+    replay(session, time, capture[LAP_2_DONE - 300:])
+    assert session.lap_fraction() == pytest.approx(352 / 4291, abs=0.002)
+    assert session.lap_for_new_tyres() == 3
+    assert session.set_tyres("RH") == soft
+
+    assert [(s.from_lap, s.compound) for s in store.tyre_sets(session.session_id)] == [
+        (1, "RM"), (3, "RH")]
+
+
+def test_position_on_the_lap_is_unknown_after_a_restart_until_the_next_lap(tmp_path, capture):
+    time = FakeTime(mono_ns=capture[0][0])
+    store, session = new_session(tmp_path, time)
+    replay(session, time, capture[:LAP_1_DONE + 2000])
+    assert session.lap_fraction() is not None
+    store.close()
+
+    later = FakeTime(mono_ns=capture[LAP_1_DONE + 2000][0], wall_ms=time.wall_ms())
+    reopened = Store(tmp_path / "sessions.db", wall_ms=later.wall_ms)
+    resumed = SessionTracker.resume(reopened, session.session_id, later.mono_ns, later.wall_ms)
+    replay(resumed, later, capture[LAP_1_DONE + 2000:LAP_2_DONE - 300])
+    assert (resumed.lap_fraction(), resumed.lap_for_new_tyres()) == (None, 2)
+    replay(resumed, later, capture[LAP_2_DONE - 300:])
+    # the lap seen in part is no measure, so the listed track length is used
+    assert resumed.lap_fraction() == pytest.approx(352 / 4318, abs=0.002)
+
+
+def test_a_tyre_set_can_be_moved_one_lap_either_way(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time)
+    first = session.set_tyres("RM")
+    feed(session, time, [(0, None), (1, None), (2, 84_000), (3, 83_000)])
+    second = session.set_tyres("RS")
+
+    session.move_tyres(second, 4)
+    assert [s.from_lap for s in store.tyre_sets(session.session_id)] == [1, 4]
+    session.move_tyres(second, 3)
+    with pytest.raises(ValueError):
+        session.move_tyres(second, 5)
+    with pytest.raises(ValueError):
+        session.move_tyres(second, 1)
+    with pytest.raises(ValueError):
+        session.move_tyres(999, 3)
+    assert [(s.id, s.from_lap) for s in store.tyre_sets(session.session_id)] == [
+        (first, 1), (second, 3)]
+
+
+def test_picking_again_corrects_a_pick_that_is_waiting_for_the_next_lap(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time)
+    feed(session, time, [(0, None), (1, None), (2, 84_000), (3, 83_000)])
+    waiting = session.set_tyres("RM", 4)
+
+    # the position on the lap is unknown here, so a pick alone would count from lap 3
+    assert session.lap_for_new_tyres() == 4
+    assert session.set_tyres("RS") == waiting
+    assert [(s.from_lap, s.compound) for s in store.tyre_sets(session.session_id)] == [(4, "RS")]
+
+    # once that lap is under way a new pick is a new set
+    feed(session, time, [(4, 82_000), (5, 82_500)], start_id=2000)
+    assert session.lap_for_new_tyres() == 5
+    session.set_tyres("RH")
+    assert [(s.from_lap, s.compound) for s in store.tyre_sets(session.session_id)] == [
+        (4, "RS"), (5, "RH")]
+
+
 def test_tyre_sets_are_still_there_after_a_restart(tmp_path):
     time = FakeTime()
     store, session = new_session(tmp_path, time)

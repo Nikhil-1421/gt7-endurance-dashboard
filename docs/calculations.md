@@ -178,6 +178,38 @@ packets received since the lap began, on whichever clock the session follows (ne
 section), and shown as an estimate. When the lap completes, the game's own lap time
 replaces it.
 
+## Which lap new tyres count from
+
+The compound is entered by the driver, in the pits. The lap it counts from is worked
+out, so that no lap number has to be typed.
+
+A pit box is either just before the finish line or just after it. If it is after, the
+lap counter has already gone up when the car stops, and the lap in progress is the one
+that will be driven on the new tyres. If it is before, the lap in progress is the one
+that came into the pits, and the new tyres start with the next lap. The two cases
+differ in how far round the lap the car is: nearly all the way, or hardly any.
+
+Telemetry has no lap distance, so the tracker adds up speed × packet interval over the
+lap in progress and divides by the same sum for the last lap it saw from start to
+finish. If there is no such lap yet, the listed length of the recognised track is used.
+
+- At half a lap or more, tyres picked now count from the next lap.
+- Under half a lap, or when the distance is not known, they count from the lap in
+  progress.
+
+The distance is not known before the first lap boundary is seen after the tracker
+starts or restarts, or when the track is unrecognised and no lap has been seen whole.
+
+Checked against the PS5 capture at the Red Bull Ring: lap 2, seen whole, adds up to
+4,291 m against a listed 4,318 m, 0.6% less. 300 packets before the end of that lap the
+car is 1.06 laps round by this measure (more than 1 because lap 1, a free-run lap that
+did not start at the line, was the yardstick), and tyres picked there count from
+lap 3. 352 m into lap 3 it is 0.08 laps round, and they count from lap 3 as well.
+`tests/test_session.py` holds both.
+
+This is an estimate. The dashboard shows which lap a pick would count from before it is
+made, and the pick can be moved one lap or undone afterwards.
+
 ## Which clock
 
 Packets arrive every 1001/60000 s of real time. Lap times recorded on the PS5 show two

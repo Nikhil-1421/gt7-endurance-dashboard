@@ -97,6 +97,20 @@ def check_change(compound: str, from_lap: int, lap_in_progress: int) -> None:
                          f"not lap {from_lap}")
 
 
+def lap_for_new_tyres(lap_in_progress: int, lap_fraction: float | None) -> int:
+    """the first lap run on tyres picked now.
+
+    tyres are changed either just before the finish line or just after it,
+    depending on where the pit box is. past halfway round, the lap in progress
+    is the one coming into the pits and the new tyres start with the next lap.
+    before halfway, or when the position on the lap is unknown, they start
+    with the lap in progress.
+    """
+    if lap_fraction is not None and lap_fraction >= 0.5:
+        return lap_in_progress + 1
+    return lap_in_progress
+
+
 def fitted(sets, run: int, lap_number: int):
     """the set a lap was run on: the latest one fitted at or before it in the same run.
 
