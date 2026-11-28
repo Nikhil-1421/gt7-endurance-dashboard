@@ -14,8 +14,10 @@ from fractions import Fraction
 
 from gt7endurance.calc import pace as pace_calc
 from gt7endurance.calc.pace import PaceLap
+from gt7endurance.calc.stops import SetPace, set_pace
 
 POSITIONS = ("front_left", "front_right", "rear_left", "rear_right")
+PIT = "pit"
 
 COMPOUNDS = {
     "CH": "Comfort Hard",
@@ -121,6 +123,32 @@ def fitted(sets, run: int, lap_number: int):
     return max(earlier, key=lambda s: s.from_lap, default=None)
 
 
+def change_laps(sets) -> set[tuple[int, int]]:
+    """laps a tyre change spoils for pace: the first lap on a new set and the lap before it.
+
+    one of the two holds the stop itself and the other the drive into or out
+    of the pits. which is which depends on where the pit box is, so both are
+    left out. a set fitted from lap 1 is the start, not a change.
+    """
+    spoiled = set()
+    for tyre_set in sets:
+        if tyre_set.from_lap > 1:
+            spoiled.update({(tyre_set.run, tyre_set.from_lap - 1),
+                            (tyre_set.run, tyre_set.from_lap)})
+    return spoiled
+
+
+def pace_laps(laps, sets) -> list[PaceLap]:
+    """laps as the pace figures see them, with laps at a tyre change counted as pit laps."""
+    spoiled = change_laps(sets)
+    return [
+        PaceLap(l.run, l.lap_number, l.duration_ms,
+                PIT if l.kind == pace_calc.NORMAL and (l.run, l.lap_number) in spoiled
+                else l.kind, l.excluded)
+        for l in laps
+    ]
+
+
 @dataclass(frozen=True)
 class SetSummary:
     tyre_set: object
@@ -131,6 +159,8 @@ class SetSummary:
     # mean surface temperature over every packet of the laps seen whole
     average_temps: tuple[float, float, float, float] | None
     temp_laps: int
+    # how pace has moved over the set
+    pace: SetPace
 
 
 def summarise_sets(sets, laps) -> list[SetSummary]:
@@ -145,14 +175,15 @@ def summarise_sets(sets, laps) -> list[SetSummary]:
     summaries = []
     for tyre_set in ordered:
         mine = on_set[tyre_set.id]
-        pace = pace_calc.summarise(
-            [PaceLap(l.run, l.lap_number, l.duration_ms, l.kind, l.excluded) for l in mine], 1)
+        counted = pace_calc.eligible(pace_laps(mine, ordered))
+        pace = pace_calc.summarise(counted, 1)
         whole = [l.tyre_temps for l in mine if l.tyre_temps and l.tyre_temps["complete"]]
         samples = sum(t["samples"] for t in whole)
         temps = None
         if samples:
             temps = tuple(sum(t["average"][i] * t["samples"] for t in whole) / samples
                           for i in range(4))
-        summaries.append(SetSummary(tyre_set, len(mine), pace.eligible_laps, pace.overall_ms,
-                                    pace.fastest_ms, temps, len(whole)))
+        summaries.append(SetSummary(
+            tyre_set, len(mine), pace.eligible_laps, pace.overall_ms, pace.fastest_ms, temps,
+            len(whole), set_pace([(l.lap_number, l.duration_ms) for l in counted])))
     return summaries

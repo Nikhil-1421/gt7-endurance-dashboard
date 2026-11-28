@@ -92,8 +92,21 @@ def test_serve_runs_a_session_from_commands_and_reports_state(tmp_path):
         assert projection["pit_loss_ms"] == 2000
         assert projection["laps_to_go"] == projection["laps_before_time_runs_out"] + 1
         assert projection["total_at_flag"] == len(state["laps"]) + projection["laps_to_go"]
-        assert {s["label"] for s in state["scenarios"]} == {
-            "Rolling average", "Overall average", "Last lap", "Fastest lap"}
+        labels = [s["label"] for s in state["scenarios"]]
+        assert labels[:4] == ["Rolling average", "Overall average", "Last lap", "Fastest lap"]
+        # one more row for each compound that has counted laps
+        assert len(labels) == 5 and labels[4].startswith("Racing Medium, last ")
+        assert state["scenarios"][4]["compound"] == "RM"
+        assert (state["projection"]["compound"], state["projection"]["pace_on_compound"]) == (
+            "RM", True)
+
+        # fuel use comes from the level at the end of each lap
+        fuel = state["fuel"]
+        assert 0 < fuel["lowest"] <= fuel["per_lap"] <= fuel["highest"] < 1
+        assert fuel["laps_in_tank"] > 100 and fuel["short_by"] == 0
+        assert fuel["last_lap"] > state["stint"]["final_lap"]
+        assert state["stint"] == {"final_lap": state["stint"]["final_lap"], "next_stop": None,
+                                  "stops_needed": 0, "fuel_stops": 0, "tyre_stops": None}
         assert state["session"]["capture_file"].endswith(".gt7cap")
 
         # the same state is served, read-only, for a phone on the network
@@ -127,7 +140,8 @@ def test_serve_runs_a_session_from_commands_and_reports_state(tmp_path):
         # the compound is what the driver says it is, from the lap they say
         assert {lap["compound"] for lap in state["laps"]} == {"RM"}
         serve.send(cmd="tyres", compound="RH", from_lap=3)
-        changed = serve.read(lambda m: m["type"] == "state" and len(m["tyres"]["sets"]) == 2)
+        changed = serve.read(lambda m: m["type"] == "state" and len(m["tyres"]["sets"]) == 2
+                             and len(m["laps"]) >= 5)
         assert [lap["compound"] for lap in changed["laps"][:3]] == ["RM", "RM", "RH"]
         medium, hard = changed["tyres"]["sets"]
         assert (medium["laps"], hard["from_lap"], hard["name"]) == (2, 3, "Racing Hard")
@@ -178,6 +192,21 @@ def test_serve_runs_a_session_from_commands_and_reports_state(tmp_path):
         assert "tyres can be fitted from lap" in serve.read(lambda m: m["type"] == "error")["message"]
         serve.send(cmd="tyres_remove", tyre_set_id=999_999)
         assert "not in this session" in serve.read(lambda m: m["type"] == "error")["message"]
+
+        # a tyre life in laps turns into a lap to change by
+        serve.send(cmd="tyre_life", compound="RH", laps=4)
+        lived = serve.read(lambda m: m["type"] == "state" and m["tyres"]["life_laps"] == 4)
+        assert lived["tyres"]["life"] == {"RH": 4}
+        assert lived["tyres"]["last_lap"] == 2 + 4 - 1
+        assert lived["tyres"]["laps_after_this"] == 5 - lived["tyres"]["lap_in_progress"]
+        assert lived["stint"]["tyre_stops"] >= 1 and lived["stint"]["stops_needed"] >= 1
+        # the laps either side of the change to hards no longer count for pace
+        assert [(l["tyre_change"], l["counts_for_pace"]) for l in lived["laps"][:3]] == [
+            (True, False), (True, False), (False, True)]
+        serve.send(cmd="tyre_life", compound="RH", laps=None)
+        serve.read(lambda m: m["type"] == "state" and m["tyres"]["life"] == {})
+        serve.send(cmd="tyre_life", compound="RH", laps=0)
+        assert "between 1 and 999" in serve.read(lambda m: m["type"] == "error")["message"]
 
         serve.send(cmd="mark", lap_id=999_999, kind="pit")
         assert "not in this session" in serve.read(lambda m: m["type"] == "error")["message"]

@@ -78,6 +78,8 @@ def projection_text(outlook: Outlook) -> str:
         pace_calc.ROLLING: f"average of last {choice.laps_used}",
         pace_calc.EXPECTED: "expected lap time, no laps yet",
     }.get(choice.source, choice.source)
+    if outlook.pace_on_compound:
+        source += f" on {outlook.compound}"
     pace = f"at {format_lap(round(choice.pace_ms))} ({source})"
 
     if outlook.prediction is None:
@@ -92,6 +94,22 @@ def projection_text(outlook: Outlook) -> str:
         text += (f"; {p.additional_laps} before the time runs out, plus the lap in progress "
                  "then")
     return text
+
+
+def stint_text(session: SessionTracker, outlook: Outlook, packet) -> str:
+    stint = session.stint(outlook, None if packet is None else packet.fuel_level,
+                          None if packet is None else packet.fuel_capacity)
+    parts = []
+    if stint.fuel is not None:
+        parts.append(f"fuel ~{stint.fuel_use.per_lap:.2f} l a lap, ~{stint.fuel.laps_in_tank:.1f} "
+                     f"laps in the tank, to the end of lap {stint.fuel.last_lap}")
+    if stint.tyres is not None:
+        parts.append(f"tyres to the end of lap {stint.tyres.last_lap}")
+    if stint.next_stop is not None:
+        parts.append(f"next stop by lap {stint.next_stop.by_lap} for {stint.next_stop.reason}")
+    elif stint.stops_needed == 0:
+        parts.append("no stop needed")
+    return "; ".join(parts)
 
 
 def status_lines(session: SessionTracker, receiver: TelemetryReceiver) -> list[str]:
@@ -110,7 +128,11 @@ def status_lines(session: SessionTracker, receiver: TelemetryReceiver) -> list[s
             f"remaining {format_clock(outlook.remaining_ms)}  laps completed {outlook.completed_laps}")
     if live and outlook.current_lap_elapsed_ms is not None:
         line += f"  current lap ~{format_lap(outlook.current_lap_elapsed_ms)} (estimate)"
-    return [line, f"             {projection_text(outlook)}"]
+    lines = [line, f"             {projection_text(outlook)}"]
+    stint = stint_text(session, outlook, packet)
+    if stint:
+        lines.append(f"             {stint} (estimates)")
+    return lines
 
 
 async def run(ip: str, session: SessionTracker) -> None:

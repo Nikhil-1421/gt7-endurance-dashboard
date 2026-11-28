@@ -132,6 +132,11 @@ fits a surface temperature in °C that moves with cornering and braking load. It
 been compared with the tyre display in the game, and the packet carries no inner or
 core temperature, wear or compound.
 
+**Tyre radius does not show wear.** `tyre_radius` held exactly 0.340 m at the front and
+0.3525 m at the rear in every one of the capture's 11,227 packets. Whether tyre wear was
+switched on in that lobby is not known, so this does not prove the field never moves,
+but nothing in the packet has been seen to change as tyres wear.
+
 ## Packet kinds
 
 | Kind | Heartbeat | Size | IV mask | Adds | Status |

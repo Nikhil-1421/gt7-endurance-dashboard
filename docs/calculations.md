@@ -1,7 +1,8 @@
 # Calculations
 
 How pace and remaining laps are worked out, with examples that can be checked by hand.
-Every example below is also a test in `tests/test_calc.py`.
+Every example below is also a test, in `tests/test_calc.py` or, for fuel and tyres,
+`tests/test_stops.py`.
 
 All durations are integer milliseconds. Averages are kept as exact fractions and
 nothing is rounded until it is displayed. The functions in `calc/` take numbers in and
@@ -18,6 +19,11 @@ That leaves out:
 - laps whose time was never received;
 - laps the user has excluded.
 
+- the two laps either side of a tyre change the driver has entered: the first lap on the
+  new set and the lap before it. One of them holds the stop and the other the drive
+  into or out of the pits; which is which depends on where the pit box is, so both are
+  left out. A set entered from lap 1 is the start, not a change.
+
 Those laps are still stored and still count as completed laps.
 
 | Figure | Definition |
@@ -31,7 +37,13 @@ The game's own "best lap" is not used: in a lobby it can be a lap from before th
 session.
 
 The pace used for a projection is one of: rolling average (the default), overall
-average, last lap, or a lap time typed in. If no lap has been counted yet, the
+average, last lap, or a lap time typed in.
+
+When the driver has entered the tyres on the car, the rolling average is taken over the
+last *N* counted laps **on that compound**, across every set of it in the session,
+because those say more about the laps to come than laps on whatever was fitted before.
+If that compound has no counted lap yet, the rolling average over all tyres is used
+until it has, and the display says which it is. The pace tiles always cover all tyres. If no lap has been counted yet, the
 configured expected lap time is used and the projection is labelled as such. If there
 is no expected lap time either, there is no projection.
 
@@ -177,6 +189,90 @@ The game does not send the time of the lap in progress. It is estimated from the
 packets received since the lap began, on whichever clock the session follows (next
 section), and shown as an estimate. When the lap completes, the game's own lap time
 replaces it.
+
+## Fuel
+
+Telemetry gives the fuel level, not the fuel used. A lap's use is the level at the end
+of the lap before it minus the level at its own end. Fuel used per lap is the mean of
+that over the last *N* laps that can be measured, *N* being the rolling window. Left out:
+
+- laps that are not normal or are excluded, as for pace;
+- a lap during which the level went up, since the car was refuelled on it;
+- a lap whose neighbour is missing or has no level.
+
+A refuel smaller than a lap's use cannot be told from a lap that used little.
+
+With fuel *F* in the tank, use per lap *u*, and a share *d* of the lap in progress
+already driven:
+
+- laps in the tank = *F* ÷ *u*
+- last lap the tank reaches = lap in progress + ⌊*F* ÷ *u* − (1 − *d*)⌋
+- fuel needed to the flag = *u* × (laps to go − *d*), where laps to go counts the lap
+  in progress
+- short by = fuel needed − *F*, when positive
+- refuelling stops, at least = ⌈short by ÷ tank capacity⌉
+
+*d* is the same estimate of how far round the lap the car is that decides which lap new
+tyres count from. When it is unknown it is taken as 0, the whole lap still to drive,
+which errs towards stopping early.
+
+### Example H: fuel
+
+21 l in the tank at 2 l a lap, 30% of lap 40 driven, 12 laps to go counting lap 40, a
+100 l tank.
+
+- laps in the tank = 21 ÷ 2 = 10.5
+- finishing lap 40 takes 0.7 of a lap, leaving 9.8: laps 41 to 49. Last lap **49**
+- fuel needed = 2 × (12 − 0.3) = **23.4 l**
+- short by 23.4 − 21 = **2.4 l**, so **1** stop
+
+## Tyre life
+
+Telemetry has no tyre wear, so tyre life is not measured. Two things stand in for it.
+
+**A life the driver enters**, in laps, per compound. A set fitted from lap *f* with a
+life of *L* laps is meant to do laps *f* to *f* + *L* − 1. Tyre changes needed before
+the flag, if every later set lasts as long, are ⌈(final lap − (*f* + *L* − 1)) ÷ *L*⌉,
+or none if the set reaches the final lap.
+
+**The pace recorded on the set.** Over the counted laps on one set:
+
+- best = the lowest average of 3 counted laps in a row;
+- recent = the average of the last 3;
+- drop = recent − best;
+- trend = the least-squares slope of lap time against lap number.
+
+Nothing is reported until the set has 4 counted laps, because with 3 the recent laps
+are the best laps. The trend includes the car getting lighter as fuel burns off, which
+works against tyre wear, so it understates wear on its own.
+
+### Example I: pace on a set
+
+Laps 31 to 36 on one set: 1:15.000, 1:14.400, 1:14.500, 1:14.600, 1:15.100, 1:15.400.
+
+- averages of 3 in a row: 74,633; 74,500; 74,733; 75,033. Best **74,500**
+- recent = **75,033.3**, so the drop is **533.3 ms**
+- mean lap 33.5, mean time 74,833.3. Σ(lap − 33.5)(time − 74,833.3) = 2,100 and
+  Σ(lap − 33.5)² = 17.5, so the trend is 2,100 ÷ 17.5 = **+120 ms a lap**
+
+### Example J: tyre life
+
+A set fitted from lap 31 with a life of 22 laps, the car on lap 40, the flag on lap 96.
+
+- the set does laps 31 to **52**: 12 laps after this one
+- 96 − 52 = 44 laps remain after it: ⌈44 ÷ 22⌉ = **2** more changes
+
+## Next stop
+
+The next stop is at the end of the earlier of two laps: the last lap the tank reaches
+and the last lap of the entered tyre life. A limit that reaches the projected final lap
+forces no stop. In examples H and J together, with the flag on lap 51 for H: fuel gives
+lap 49 and there is no tyre limit, so the stop is at the end of lap 49, for fuel.
+
+Stops to the flag is the larger of the refuelling stops and the tyre changes, since one
+stop can do both. It is a floor, not a plan. The laps-to-go projection does not take
+time lost in those stops off by itself; that happens when the stops are entered in the
+calculator with the time each one costs.
 
 ## Which lap new tyres count from
 

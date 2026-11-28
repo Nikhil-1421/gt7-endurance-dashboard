@@ -287,6 +287,106 @@ def test_picking_again_corrects_a_pick_that_is_waiting_for_the_next_lap(tmp_path
         (4, "RS"), (5, "RH")]
 
 
+THREE_HOURS = SessionConfig(duration_ms=3 * 3_600_000)
+
+
+def drive(session, time, laps, start_id=1000):
+    """laps as (lap counter, last lap time); fuel falls 2 l with every lap completed."""
+    for offset, (lap_count, last_lap) in enumerate(laps):
+        time.advance_ms(80_000)
+        session.on_sample(build_sample(start_id + offset, lap_count, last_lap,
+                                       fuel=100.0 - 2 * max(lap_count - 1, 0),
+                                       received_ns=time.mono))
+    return start_id + len(laps) - 1
+
+
+def test_the_projection_uses_recent_laps_on_the_compound_now_fitted(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, config=THREE_HOURS)
+    session.set_tyres("RM")
+    drive(session, time, [(0, None), (1, None), (2, 90_000)] + [(n, 84_000) for n in range(3, 8)])
+    session.set_tyres("RS", 7)
+    last = drive(session, time, [(8, 100_000), (9, 80_000), (10, 80_000)], start_id=2000)
+
+    outlook = session.outlook(last)
+    # laps 6 and 7 are the tyre change. on softs that leaves laps 8 and 9
+    assert (outlook.compound, outlook.pace_on_compound) == ("RS", True)
+    assert (outlook.choice.pace_ms, outlook.choice.laps_used) == (80_000, 2)
+    # the tile figures still cover every tyre: laps 3, 4, 5, 8 and 9
+    assert outlook.pace.rolling_ms == Fraction(84_000 * 3 + 80_000 * 2, 5)
+    assert outlook.prediction.pace_ms == 80_000
+
+    # a compound with no counted lap yet falls back to recent laps on anything
+    session.set_tyres("RH", 10)
+    outlook = session.outlook(last)
+    assert (outlook.compound, outlook.pace_on_compound) == ("RH", False)
+    assert outlook.choice.pace_ms == outlook.pace.rolling_ms == Fraction(84_000 * 4 + 80_000, 5)
+
+
+def test_without_tyres_entered_the_projection_is_as_before(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, config=THREE_HOURS)
+    last = drive(session, time, [(0, None), (1, None), (2, 90_000), (3, 84_000), (4, 83_000)])
+    outlook = session.outlook(last)
+    assert (outlook.compound, outlook.pace_on_compound) == (None, False)
+    assert outlook.choice.pace_ms == Fraction(167_000, 2)
+
+
+def test_stint_outlook_gives_fuel_range_tyre_life_and_the_next_stop(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, config=THREE_HOURS)
+    session.set_tyres("RM")
+    last = drive(session, time, [(0, None), (1, None), (2, 90_000)]
+                 + [(n, 84_000) for n in range(3, 11)])
+    outlook = session.outlook(last)
+
+    # nothing entered about tyre life: fuel alone decides
+    stint = session.stint(outlook, 82.0, 100.0)
+    assert stint.fuel_use.per_lap == pytest.approx(2.0) and stint.fuel_use.laps_used == 5
+    # 41 laps in the tank, and all of lap 10 taken as still to drive
+    assert stint.fuel.laps_in_tank == pytest.approx(41.0)
+    assert stint.fuel.last_lap == 50
+    laps_to_go = outlook.prediction.race_additional_laps
+    assert stint.final_lap == 10 + laps_to_go - 1 > 50
+    assert stint.fuel.needed_to_flag == pytest.approx(2.0 * laps_to_go)
+    assert stint.fuel.stops == 1 + int((2.0 * laps_to_go - 82.0) // 100)
+    assert (stint.tyre_life_laps, stint.tyres) == (None, None)
+    assert (stint.next_stop.by_lap, stint.next_stop.reason) == (50, "fuel")
+    assert stint.stops_needed == stint.fuel.stops
+
+    # mediums are meant to last 22 laps: laps 1 to 22
+    session.set_tyre_life("RM", 22)
+    stint = session.stint(outlook, 82.0, 100.0)
+    assert (stint.tyres.last_lap, stint.tyres.laps_after_this) == (22, 12)
+    assert (stint.next_stop.by_lap, stint.next_stop.reason) == (22, "tyres")
+    assert stint.tyres.stops == -(-(stint.final_lap - 22) // 22)
+    assert stint.stops_needed == max(stint.fuel.stops, stint.tyres.stops)
+    with pytest.raises(ValueError):
+        session.set_tyre_life("soft", 10)
+
+
+def test_earlier_sets_of_the_same_compound_are_reported(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, config=THREE_HOURS)
+    session.set_tyres("RM")
+    last = drive(session, time, [(0, None), (1, None)] + [(n, 84_000) for n in range(2, 13)])
+    session.set_tyres("RS", 5)
+    session.set_tyres("RM", 9)
+    stint = session.stint(session.outlook(last), 78.0, 100.0)
+    # the first mediums did laps 1 to 4; the softs in between are not mediums
+    assert stint.previous_sets == (4,)
+
+
+def test_no_fuel_figures_before_the_start_or_without_a_reading(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, config=THREE_HOURS)
+    stint = session.stint(session.outlook(None), 99.0, 100.0)
+    assert (stint.fuel, stint.next_stop, stint.stops_needed, stint.final_lap) == (
+        None, None, None, None)
+    last = drive(session, time, [(0, None), (1, None), (2, 90_000), (3, 84_000), (4, 84_000)])
+    assert session.stint(session.outlook(last), None, None).fuel is None
+
+
 def test_tyre_sets_are_still_there_after_a_restart(tmp_path):
     time = FakeTime()
     store, session = new_session(tmp_path, time)

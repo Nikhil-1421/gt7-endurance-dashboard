@@ -4,8 +4,8 @@ from fractions import Fraction
 import pytest
 
 from gt7endurance.tracking.tyres import (
-    COMPOUNDS, POSITIONS, TyreAccumulator, check_change, fitted, lap_for_new_tyres,
-    summarise_sets,
+    COMPOUNDS, POSITIONS, TyreAccumulator, change_laps, check_change, fitted, lap_for_new_tyres,
+    pace_laps, summarise_sets,
 )
 
 
@@ -120,8 +120,10 @@ def test_each_set_is_summarised_from_its_own_laps():
     assert medium.average_temps == pytest.approx((67.5, 69.5, 66.5, 66.5))
     assert medium.temp_laps == 2
 
-    assert (soft.tyre_set.compound, soft.laps, soft.counted_laps) == ("RS", 4, 2)
-    assert (soft.average_ms, soft.fastest_ms) == (Fraction(165_500, 2), 82_500)
+    # lap 4, the first on the new set, is a tyre-change lap and does not count
+    assert (soft.tyre_set.compound, soft.laps, soft.counted_laps) == ("RS", 4, 1)
+    assert (soft.average_ms, soft.fastest_ms) == (Fraction(82_500), 82_500)
+    assert (soft.pace.laps, soft.pace.drop_ms) == (1, None)
     assert soft.average_temps == pytest.approx((80.0, 82.0, 79.0, 79.0))
 
 
@@ -144,3 +146,26 @@ def test_tyres_picked_late_in_a_lap_count_from_the_next_one():
 
 def test_tyres_count_from_the_lap_in_progress_when_the_position_is_unknown():
     assert lap_for_new_tyres(31, None) == 31
+
+
+def test_the_laps_either_side_of_a_tyre_change_do_not_count_for_pace():
+    sets = [Fitted(1, 1, 1, "RM"), Fitted(2, 1, 30, "RS"), Fitted(3, 2, 1, "RH"),
+            Fitted(4, 2, 12, "RH")]
+    assert change_laps(sets) == {(1, 29), (1, 30), (2, 11), (2, 12)}
+
+    laps = [Lap(1, 28, 84_000), Lap(1, 29, 95_000), Lap(1, 30, 88_000), Lap(1, 31, 83_000),
+            Lap(1, 1, 90_000, kind="start")]
+    assert [(l.lap_number, l.kind) for l in pace_laps(laps, sets)] == [
+        (28, "normal"), (29, "pit"), (30, "pit"), (31, "normal"), (1, "start")]
+    assert [l.kind for l in pace_laps(laps, [])] == ["normal"] * 4 + ["start"]
+
+
+def test_pace_over_a_set_is_reported_with_its_summary():
+    sets = [Fitted(1, 1, 1, "RM")]
+    laps = [Lap(1, 1, 90_000, kind="start")] + [
+        Lap(1, number, time) for number, time in
+        ((2, 84_400), (3, 84_500), (4, 84_600), (5, 85_100), (6, 85_400))]
+    (summary,) = summarise_sets(sets, laps)
+    assert summary.pace.best_ms == 84_500
+    assert summary.pace.drop_ms == Fraction(1_600, 3)
+    assert summary.pace.trend_ms_per_lap == 260

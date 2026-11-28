@@ -107,6 +107,11 @@ Summary; the full layout and sources are in [telemetry-protocol.md](telemetry-pr
 | Tyre temperatures, live | measured | 0x60–0x6C, surface temperature in °C, front left, front right, rear left, rear right | plausible values in the PS5 capture; not checked against the in-game display |
 | Tyre temperatures per lap | calculated | average, lowest and highest of the readings received during the lap, leaving out packets flagged paused or loading (`tracking/tyres.py`). Marked incomplete when the lap was not watched from start to finish; absent when laps were missed | implemented |
 | Tyre compound | entered | chosen by the driver at the start and at each tyre change; telemetry has no compound field | implemented; never inferred |
+| Pace on the tyres fitted | calculated | rolling average over the last counted laps on the compound entered as fitted; falls back to all tyres until that compound has a counted lap. Laps either side of a tyre change are not counted | implemented |
+| Fuel used per lap, laps in the tank, fuel short of the flag | estimated | fuel level (0x44) at the end of each lap, averaged over recent normal laps; a lap on which the level rose is a refuelling lap and is left out | implemented; not yet checked against a real stint |
+| Tyre life | entered | laps a set of each compound is meant to last. Telemetry has no wear: tyre radius (0xB4) did not change at all over the PS5 capture | implemented |
+| Pace drop on a set | calculated | last 3 counted laps on the set against its best 3 in a row; least-squares slope of lap time over the set | implemented |
+| Next stop, stops to the flag | estimated | earlier of the last lap on fuel and the last lap of the entered tyre life; least number of stops for either | implemented |
 | Lap a tyre change counts from | estimated | distance covered on the lap in progress (speed added up over packets) against the last lap seen whole, or the listed track length; past halfway means the next lap. Shown before the tap and correctable after it | measured lap distance is within 0.6% of the listed length in the PS5 capture; not yet tried at a real pit stop |
 | Vehicle | measured | `car_code` (0x124), named from the bundled car list | confirmed by capture |
 | Track | inferred | position (0x04): finish-line crossing and area covered, matched against bundled layout data | confirmed by capture for one track; 102 of 122 layouts have data |
@@ -158,7 +163,7 @@ the answers.
 
 ## 8. Automated tests
 
-370 tests so far.
+400 tests so far.
 
 | Area | What is tested |
 | --- | --- |

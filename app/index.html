@@ -135,6 +135,12 @@ main { flex: 1; min-height: 0; overflow: auto; padding: 16px 18px 18px; display:
 .pad-buttons button.more { font-size: 13px; color: var(--dim); }
 .pad-buttons button:disabled { cursor: default; opacity: 0.7; }
 .pad .note { font-size: 11px; color: var(--dim); }
+.stint { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.stint .tile { display: flex; flex-direction: column; gap: 2px; }
+.life-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--dim); }
+.life-row input { width: 56px; padding: 3px 6px; text-align: center; color: var(--ink); }
+.stint button.small { align-self: flex-start; margin-top: 6px; }
+.life-row button.small { margin-top: 0; }
 .stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; min-height: 0; }
 .estimate::before { content: "~"; color: var(--dim); margin-right: 1px; }
 .stale-data .tile .value, .stale-data #time-left, .stale-data .tyre b { opacity: 0.55; }
@@ -152,6 +158,7 @@ td.actions { text-align: right; }
 .tag { font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; color: var(--dim); margin-right: 4px; }
 .tag.pit { color: var(--warn); border-color: #6a5a1f; }
 .tag.compound { color: var(--ink); font-weight: 600; }
+.tag.change { color: var(--dim); }
 
 .calc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
 .answer { border-left: 3px solid var(--projection); padding: 2px 0 2px 10px; }
@@ -261,6 +268,23 @@ td.actions { text-align: right; }
       <div class="note" id="pad-hint"></div>
     </div>
 
+    <div class="tiles stint">
+      <div class="tile"><div class="eyebrow">Next stop</div><div class="value projection-text" id="s-stop">–</div><div class="note" id="s-stop-note"></div></div>
+      <div class="tile"><div class="eyebrow">Fuel in the tank</div><div class="value" id="s-fuel">–</div><div class="note" id="s-fuel-note"></div></div>
+      <div class="tile">
+        <div class="eyebrow">Tyre life</div><div class="value" id="s-tyres">–</div><div class="note" id="s-tyres-note"></div>
+        <div class="life-row hidden" id="life-row">
+          <span>A set lasts</span>
+          <button class="small" type="button" id="life-down" aria-label="One lap fewer">−</button>
+          <input id="life-input" inputmode="numeric" autocomplete="off" aria-label="Laps a set lasts">
+          <button class="small" type="button" id="life-up" aria-label="One lap more">+</button>
+          <span>laps</span>
+          <span class="row" id="life-suggest"></span>
+        </div>
+      </div>
+      <div class="tile"><div class="eyebrow">Stops to the flag</div><div class="value projection-text" id="s-stops">–</div><div class="note" id="s-stops-note"></div><button class="small hidden" type="button" id="s-stops-use">Put them in the calculator</button></div>
+    </div>
+
     <div class="tiles" id="tiles">
       <div class="tile"><div class="eyebrow">Laps completed</div><div class="value" id="t-completed">–</div><div class="note">from the lap counter</div></div>
       <div class="tile"><div class="eyebrow">Current lap</div><div class="value" id="t-current">–</div><div class="note" id="t-current-note">estimate from packets</div></div>
@@ -302,7 +326,7 @@ td.actions { text-align: right; }
         <div class="eyebrow">Tyre sets, as entered</div>
         <div class="scroll">
           <table>
-            <thead><tr><th>Tyres</th><th>From lap</th><th>Laps done</th><th title="Average of the laps that count for pace">Average</th><th>Fastest</th><th title="Average surface temperature over the laps seen whole: front left, front right, rear left, rear right">Avg °C</th><th></th></tr></thead>
+            <thead><tr><th>Tyres</th><th>From lap</th><th>Laps done</th><th title="Average of the laps that count for pace">Average</th><th>Fastest</th><th title="Average surface temperature over the laps seen whole: front left, front right, rear left, rear right">Avg °C</th><th title="The last 3 counted laps on the set against its best 3 in a row">Drop</th><th></th></tr></thead>
             <tbody id="set-rows"></tbody>
           </table>
         </div>
@@ -433,6 +457,68 @@ function renderPad(tyres, session) {
     : next > lapNow ? `Tap what goes on in the pits. A tap now counts from lap ${next}: the car is past halfway round lap ${lapNow}.`
     : `Tap what goes on in the pits. A tap now counts from lap ${next}: the car is in the first half of it.`;
 }
+function seconds(ms, digits = 2) { return `${ms >= 0 ? "+" : "−"}${(Math.abs(ms) / 1000).toFixed(digits)} s`; }
+function currentSet(tyres) { return tyres?.sets.find((s) => s.id === tyres.current_set_id); }
+function setLife(laps) {
+  const set = currentSet(app.state?.tyres);
+  if (set && !app.sample) send({ cmd: "tyre_life", compound: set.compound, laps });
+}
+function nudgeLife(step) {
+  const tyres = app.state?.tyres, set = currentSet(tyres);
+  if (!set) return;
+  const base = tyres.life_laps ?? tyres.previous_sets.at(-1) ?? Math.max(set.laps, 10);
+  setLife(Math.min(999, Math.max(1, tyres.life_laps == null ? base : base + step)));
+}
+function renderStint(state) {
+  const { fuel, stint, tyres, session } = state;
+  const racing = session.status === "running" && !session.finished;
+  const lapNow = tyres?.lap_in_progress, set = currentSet(tyres);
+  const afterThis = (lapNumber) => lapNumber - lapNow > 0 ? `${plural(lapNumber - lapNow, "lap")} after this one` : lapNumber === lapNow ? "this lap" : "already past";
+
+  // next stop
+  const stop = stint?.next_stop;
+  const known = fuel?.last_lap != null || tyres?.last_lap != null;
+  $("s-stop").textContent = !racing || !stint ? "–" : stop ? `Lap ${stop.by_lap}` : known && stint.final_lap != null ? "None" : "–";
+  $("s-stop-note").textContent = !racing || !stint ? "" : stop ? `for ${stop.reason}: in at the end of lap ${stop.by_lap} at the latest, ${afterThis(stop.by_lap)}`
+    : known && stint.final_lap != null ? `${[fuel?.last_lap != null ? "fuel" : "", tyres?.last_lap != null ? "tyres" : ""].filter(Boolean).join(" and ")} will reach the flag as things stand${tyres?.last_lap == null ? "; no tyre life entered" : ""}`
+    : "needs a measured fuel use or a tyre life";
+
+  // fuel
+  setText("s-fuel", racing && fuel?.laps_in_tank != null ? `${fuel.laps_in_tank.toFixed(1)} laps` : "–", true);
+  const fuelNotes = [];
+  if (fuel?.per_lap != null) fuelNotes.push(`${fuel.per_lap.toFixed(2)} l a lap over the last ${fuel.laps_used}`);
+  else fuelNotes.push("fuel use is measured from two normal laps in a row");
+  if (racing && fuel?.last_lap != null) fuelNotes.push(`reaches the end of lap ${fuel.last_lap}`);
+  if (racing && fuel?.short_by != null) fuelNotes.push(fuel.short_by > 0 ? `${fuel.short_by.toFixed(1)} l short of the flag` : "enough for the flag");
+  $("s-fuel-note").textContent = fuelNotes.join("; ");
+
+  // tyres
+  const life = tyres?.life_laps, left = tyres?.laps_after_this;
+  $("s-tyres").textContent = !set ? "–" : life == null ? "Not set" : left == null ? `${life} laps` : left >= 0 ? `${left} left` : `${-left} over`;
+  const tyreNotes = [];
+  if (!set) tyreNotes.push("tap the tyres on the car first");
+  else if (life == null) tyreNotes.push(tyres.previous_sets.length ? `earlier ${set.name} sets did ${tyres.previous_sets.join(", ")} laps` : `enter how many laps a ${set.name} set lasts`);
+  else if (tyres.last_lap != null) tyreNotes.push(`after this lap, of the ${life} you gave ${set.name}: change at the end of lap ${tyres.last_lap}`);
+  if (set?.drop_ms != null) tyreNotes.push(`last 3 laps on this set ${seconds(set.drop_ms)} against its best 3${set.trend_ms_per_lap != null ? `, ${seconds(set.trend_ms_per_lap)} a lap over the set` : ""}`);
+  $("s-tyres-note").textContent = tyreNotes.join("; ");
+  $("life-row").classList.toggle("hidden", !set || app.sample);
+  if (document.activeElement !== $("life-input")) $("life-input").value = life ?? "";
+  const suggestKey = set && life == null ? `${set.compound}:${tyres.previous_sets.join()}` : "";
+  if (suggestKey !== app.suggestKey) {
+    app.suggestKey = suggestKey;
+    const lengths = suggestKey ? [...new Set(tyres.previous_sets)].slice(-2) : [];
+    $("life-suggest").replaceChildren(...lengths.map((laps) => actionButton(`Use ${laps}`, () => setLife(laps), "small")));
+  }
+
+  // stops
+  const needed = racing ? stint?.stops_needed : null;
+  $("s-stops").textContent = needed == null ? "–" : String(needed);
+  const parts = [];
+  if (racing && stint?.fuel_stops != null) parts.push(`fuel ${stint.fuel_stops}`);
+  if (racing && stint?.tyre_stops != null) parts.push(`tyres ${stint.tyre_stops}`);
+  $("s-stops-note").textContent = needed == null ? "" : `at least, ${parts.join(", ")}; one stop can do both. Time lost in the pits is not taken off the laps to go unless you put the stops in the calculator.`;
+  $("s-stops-use").classList.toggle("hidden", !needed || app.sample);
+}
 function renderFitted(tyres) {
   const current = tyres?.sets.find((s) => s.id === tyres.current_set_id);
   $("ty-code").textContent = current ? current.compound : "?";
@@ -451,7 +537,12 @@ function renderSets(tyres) {
     row.append(average, el("td", "num", lap(set.fastest_ms)));
     const t = set.average_temps;
     row.append(el("td", "num", t ? `${t[0].toFixed(0)} ${t[1].toFixed(0)} · ${t[2].toFixed(0)} ${t[3].toFixed(0)}` : "–"));
+    const drop = el("td", "num", set.drop_ms == null ? "–" : seconds(set.drop_ms));
+    if (set.trend_ms_per_lap != null) drop.title = `${seconds(set.trend_ms_per_lap)} a lap over the set`;
+    row.append(drop);
     const actions = el("td", "actions");
+    const first = !tyres.sets.some((other) => other.run === set.run && other.from_lap < set.from_lap);
+    if (!app.sample && first && set.run === tyres.run && set.from_lap > 1) actions.append(actionButton("On since the start", () => send({ cmd: "tyres_move", tyre_set_id: set.id, from_lap: 1 }), "small"), document.createTextNode(" "));
     if (!app.sample) actions.append(actionButton("Remove", () => send({ cmd: "tyres_remove", tyre_set_id: set.id }), "small"));
     row.append(actions);
     return row;
@@ -459,7 +550,7 @@ function renderSets(tyres) {
   if (!rows.length) {
     const empty = el("tr");
     const cell = el("td", "", "No tyres entered yet. Tap them above, and again at each tyre change.");
-    cell.colSpan = 7;
+    cell.colSpan = 8;
     cell.style.color = "var(--dim)";
     cell.style.whiteSpace = "normal";
     empty.append(cell);
@@ -576,6 +667,7 @@ function render() {
   showTyres(live?.tyre_temps);
   renderFitted(state.tyres);
   renderPad(state.tyres, session);
+  renderStint(state);
   renderSets(state.tyres);
 
   renderLaps(laps, pace.fastest_ms);
@@ -585,6 +677,9 @@ function render() {
 }
 
 function paceSource(projection) {
+  const fittedName = projection.compound ? Object.fromEntries(COMPOUNDS)[projection.compound] || projection.compound : null;
+  if (projection.pace_source === "rolling" && projection.pace_on_compound) return `average of last ${projection.pace_laps} on ${fittedName}`;
+  if (projection.pace_source === "rolling" && fittedName) return `average of last ${projection.pace_laps}, none counted on ${fittedName} yet`;
   if (projection.pace_source === "rolling") return `average of last ${projection.pace_laps}`;
   if (projection.pace_source === "expected") return "expected lap time, no laps yet";
   return projection.pace_source;
@@ -608,6 +703,7 @@ function renderLaps(laps, fastestMs) {
     row.append(tyres);
     const tags = el("td");
     if (item.kind !== "normal") tags.append(el("span", `tag ${item.kind}`, `${item.kind} lap`));
+    else if (item.tyre_change) tags.append(el("span", "tag change", "tyre change, not counted"));
     if (item.excluded) tags.append(el("span", "tag", "excluded"));
     if (item.corrected) tags.append(el("span", "tag", "corrected"));
     if (item.source === "missing" && item.duration_ms == null) tags.append(el("span", "tag", "time not received"));
@@ -836,7 +932,7 @@ function sampleLaps() {
     const warm = number < 44 ? Math.min(number, 6) : Math.min(number - 43, 6);
     const average = [58 + warm * 1.1, 60 + warm * 1.6, 57 + warm * 0.7, 58 + warm * 0.9];
     const tyre_temps = { average, low: average.map((t) => t - 4), peak: average.map((t, i) => t + (i < 2 ? 14 : 3)), samples: 4470, complete: true };
-    laps.push({ id: number, run: 1, number, duration_ms, kind, excluded: false, corrected: false, source: "telemetry", fuel_level, tyre_temps, compound: number < 44 ? "RM" : "RH", counts_for_pace: kind === "normal" });
+    laps.push({ id: number, run: 1, number, duration_ms, kind, excluded: false, corrected: false, source: "telemetry", fuel_level, tyre_temps, compound: number < 44 ? "RM" : "RH", tyre_change: number === 43 || number === 44, counts_for_pace: kind === "normal" });
   }
   return laps;
 }
@@ -850,8 +946,12 @@ function sampleTyres(laps) {
     set.fastest_ms = counted.length ? Math.min(...counted.map((l) => l.duration_ms)) : null;
     set.average_temps = [0, 1, 2, 3].map((i) => mine.reduce((sum, l) => sum + l.tyre_temps.average[i], 0) / mine.length);
     set.temp_laps = mine.length;
+    const windows = counted.slice(2).map((_, i) => (counted[i].duration_ms + counted[i + 1].duration_ms + counted[i + 2].duration_ms) / 3);
+    set.drop_ms = counted.length > 3 ? Math.round(windows.at(-1) - Math.min(...windows)) : null;
+    set.trend_ms_per_lap = null;
   }
-  return { run: 1, lap_in_progress: 48, lap_fraction: 0.42, next_from_lap: 48, current_set_id: 2, sets };
+  // racing hards given 30 laps from lap 44: laps 44 to 73
+  return { run: 1, lap_in_progress: 48, lap_fraction: 0.42, next_from_lap: 48, current_set_id: 2, sets, life: { RH: 30 }, life_laps: 30, last_lap: 73, laps_after_this: 25, previous_sets: [] };
 }
 const SAMPLE = {
   type: "state",
@@ -860,10 +960,13 @@ const SAMPLE = {
   live: { is_live: true, lap_count: 48, current_lap_ms: 31200, fuel_level: 90.0, fuel_capacity: 100, speed_kmh: 214, paused: false, tyre_temps: [71.4, 78.9, 63.2, 66.8] },
   laps: sampleLaps(),
   pit_stops: [], planned_pit_losses_remaining_ms: [],
+  // 90 l at 1.95 l a lap, 42% of lap 48 driven, 49 laps to go: the flag falls on lap 96
+  fuel: { per_lap: 1.95, laps_used: 5, lowest: 1.95, highest: 1.95, laps_in_tank: 46.15, last_lap: 93, needed_to_flag: 94.73, short_by: 4.73 },
+  stint: { final_lap: 96, next_stop: { by_lap: 73, reason: "tyres" }, stops_needed: 1, fuel_stops: 1, tyre_stops: 1 },
   pace: { eligible_laps: 44, overall_ms: 74699, rolling_ms: 74503, rolling_laps: 5, rolling_window: 5, last_ms: 74190, fastest_ms: 74190, slowest_ms: 74988 },
   projection: {
-    pace_source: "rolling", pace_laps: 5, pace_ms: 74503, lap_progress_known: true,
-    at_pace: { pace_ms: 74503, laps_before_time_runs_out: 48, total_before_time_runs_out: 95, laps_to_go: 49, total_at_flag: 96, current_lap_completes: true, lap_in_progress_at_expiry: true, overrun_ms: 30867, time_to_last_lap_ms: 3544963, pit_loss_ms: 0, assumptions: [] },
+    pace_source: "rolling", pace_laps: 3, pace_ms: 74375, compound: "RH", pace_on_compound: true, lap_progress_known: true,
+    at_pace: { pace_ms: 74375, laps_before_time_runs_out: 48, total_before_time_runs_out: 95, laps_to_go: 49, total_at_flag: 96, current_lap_completes: true, lap_in_progress_at_expiry: true, overrun_ms: 24575, time_to_last_lap_ms: 3538800, pit_loss_ms: 0, assumptions: [] },
     fewest: { laps_to_go: 49 }, most: { laps_to_go: 49 },
   },
   scenarios: [
@@ -871,12 +974,18 @@ const SAMPLE = {
     { label: "Overall average", pace_ms: 74699, laps_to_go: 49, total_at_flag: 96 },
     { label: "Last lap", pace_ms: 74190, laps_to_go: 49, total_at_flag: 96 },
     { label: "Fastest lap", pace_ms: 74190, laps_to_go: 49, total_at_flag: 96 },
+    { label: "Racing Medium, last 5", compound: "RM", pace_ms: 74639, laps_to_go: 49, total_at_flag: 96 },
+    { label: "Racing Hard, last 3", compound: "RH", pace_ms: 74375, laps_to_go: 49, total_at_flag: 96 },
   ],
 };
 
 // start
 
 fillCompounds($("compound"), "Not set");
+$("life-down").onclick = () => nudgeLife(-1);
+$("life-up").onclick = () => nudgeLife(1);
+$("life-input").onchange = () => { const laps = parseInt($("life-input").value, 10); setLife(laps >= 1 ? laps : null); $("life-input").blur(); };
+$("s-stops-use").onclick = () => { $("c-stops").value = String(app.state?.stint?.stops_needed ?? 0); $("c-loss").focus(); askCalculator(); };
 for (const id of ["ip", "hours", "minutes", "expected", "folder", "compound"]) $(id).value = store.get(id, $(id).value);
 $("start-button").onclick = () => startTracker(false);
 $("phone-button").onclick = () => {

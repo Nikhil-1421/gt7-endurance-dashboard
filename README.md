@@ -111,7 +111,29 @@ car is stays unknown until the next lap begins, and a tap counts from the lap in
 progress.
 
 Each lap then shows the compound it was run on, and the tyre sets table shows, for each
-set, the laps done on it, its average and fastest lap and its average temperatures.
+set, the laps done on it, its average and fastest lap, its average temperatures and how
+far its recent laps have dropped from its best.
+
+Once tyres are entered, three more things follow from them and from the fuel level.
+All of them are estimates and are shown as such.
+
+- **Pace on the tyres fitted.** The laps-to-go projection uses the average of the last
+  laps on the compound now on the car, and says so. Until that compound has a counted
+  lap it uses recent laps on any tyres. The comparison table gets a row per compound.
+  The two laps either side of a tyre change, one of which holds the stop, are left out
+  of pace and marked "tyre change".
+- **Fuel.** Fuel used per lap is averaged from the level at the end of each lap. From
+  that: laps left in the tank, the last lap the tank reaches, and how much short of the
+  flag it is.
+- **Tyre life.** The game reports no wear, so you give each compound a life in laps
+  (**A set lasts**, with − and +, or a button that copies how long your last set of
+  that compound ran). The app counts down from it and shows how far the last three laps
+  on the set are off its best three.
+
+**Next stop** is the earlier of the lap the fuel reaches and the lap the tyres are meant
+to reach. **Stops to the flag** is the least number of stops for fuel or tyres. Time
+lost in the pits only comes off the laps to go when the stops are put in the
+calculator, which one button does.
 Its source is `app/index.html`.
 
 It needs this project folder with its `.venv` set up as above, and it only works as the
@@ -158,6 +180,7 @@ src/gt7endurance/tracking/
 src/gt7endurance/calc/
     pace.py         averages, fastest, which laps count
     prediction.py   remaining laps, required pace
+    stops.py        fuel range, tyre life, next stop
     scenarios.py    comparisons and what-ifs
 src/gt7endurance/storage/
     store.py        SQLite: sessions, laps, pit stops, tyre sets, audit log
@@ -172,7 +195,7 @@ src/gt7endurance/web/
     share.py        web server for the phone view
     phone.html      the phone page
 app/index.html      the dashboard artifact's page
-tests/              370 tests, fixtures (including a PS5 capture), and a fake console
+tests/              400 tests, fixtures (including a PS5 capture), and a fake console
 docs/
     assessment.md           architecture, feature mapping, gaps, plan
     calculations.md         pace and remaining-lap method, worked examples

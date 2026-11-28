@@ -80,6 +80,7 @@ tr.uncounted td { color: var(--dim); }
 tr.fastest td.time { color: var(--fastest); }
 .tag { font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; color: var(--dim); }
 .tag.pit { color: var(--warn); border-color: #6a5a1f; }
+.amber-value { color: var(--projection); }
 .pad { display: flex; flex-direction: column; gap: 8px; }
 .pad-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 #pad-status { font-weight: 600; }
@@ -130,6 +131,8 @@ button.small { padding: 8px 12px; font-size: 13px; }
     <div class="note" id="pad-hint"></div>
   </div>
   <div class="tiles">
+    <div class="tile"><div class="eyebrow">Next stop</div><div class="value amber-value" id="s-stop">–</div><div class="note" id="s-stop-note"></div></div>
+    <div class="tile"><div class="eyebrow">Fuel in the tank</div><div class="value" id="s-fuel">–</div><div class="note" id="s-fuel-note"></div></div>
     <div class="tile"><div class="eyebrow">Laps completed</div><div class="value" id="t-completed">–</div></div>
     <div class="tile"><div class="eyebrow">Current lap</div><div class="value" id="t-current">–</div><div class="note" id="t-current-note">estimate</div></div>
     <div class="tile"><div class="eyebrow">Last lap</div><div class="value" id="t-last">–</div></div>
@@ -302,7 +305,7 @@ function render(state) {
   $("view").classList.toggle("stale", link.status !== "connected");
 
   const at = projection.at_pace, chips = [];
-  const paceText = projection.pace_ms == null ? "" : `at ${lap(projection.pace_ms, 1)}`;
+  const paceText = projection.pace_ms == null ? "" : `at ${lap(projection.pace_ms, 1)}${projection.pace_on_compound ? ` on ${projection.compound}` : ""}`;
   const big = $("laps-to-go"), sub = $("headline-sub");
   big.style.color = "";
   $("headline-label").textContent = "Laps to go";
@@ -343,11 +346,21 @@ function render(state) {
   $("t-rolling-note").textContent = pace.rolling_laps ? `last ${plural(pace.rolling_laps, "lap")}` : "no counted laps yet";
   setValue("t-fastest", lap(pace.fastest_ms));
   setValue("t-fuel", live ? `${live.fuel_level.toFixed(1)} l` : "–");
+  const racing = session.status === "running" && !session.finished;
+  const fuel = state.fuel, stint = state.stint, stop = racing && stint ? stint.next_stop : null;
+  const lapNow = state.tyres ? state.tyres.lap_in_progress : null;
+  const limitKnown = Boolean(fuel && fuel.last_lap != null) || Boolean(state.tyres && state.tyres.last_lap != null);
+  $("s-stop").textContent = stop ? `Lap ${stop.by_lap}` : racing && stint && limitKnown && stint.final_lap != null ? "None" : "–";
+  $("s-stop-note").textContent = stop ? `for ${stop.reason}, ${stop.by_lap > lapNow ? `${plural(stop.by_lap - lapNow, "lap")} after this one` : stop.by_lap === lapNow ? "this lap" : "already past"}`
+    : racing && stint && stint.stops_needed != null ? `stops to the flag: at least ${stint.stops_needed}` : "";
+  setValue("s-fuel", racing && fuel && fuel.laps_in_tank != null ? `${fuel.laps_in_tank.toFixed(1)} laps` : "–", true);
+  $("s-fuel-note").textContent = !fuel || fuel.per_lap == null ? "" : `${fuel.per_lap.toFixed(2)} l a lap${racing && fuel.last_lap != null ? `, to lap ${fuel.last_lap}` : ""}${racing && fuel.short_by > 0 ? `, ${fuel.short_by.toFixed(1)} l short` : ""}`;
   $("t-fuel-note").textContent = live ? `of ${live.fuel_capacity.toFixed(0)} l` : "";
   showTyres(live ? live.tyre_temps : null);
   const fitted = state.tyres ? state.tyres.sets.find((s) => s.id === state.tyres.current_set_id) : null;
   $("ty-fitted").textContent = fitted ? `${fitted.compound} ${fitted.name}` : "compound not set";
-  $("ty-age").textContent = fitted ? `${plural(fitted.laps, "lap")} done, on since lap ${fitted.from_lap}` : "";
+  const lifeText = fitted && state.tyres.laps_after_this != null ? `, ${state.tyres.laps_after_this >= 0 ? `${state.tyres.laps_after_this} left` : `${-state.tyres.laps_after_this} over`} of ${state.tyres.life_laps}` : "";
+  $("ty-age").textContent = fitted ? `${plural(fitted.laps, "lap")} done, on since lap ${fitted.from_lap}${lifeText}` : "";
   renderPad(state.tyres, session);
 
   const rows = laps.slice(-8).reverse().map((item) => {
@@ -358,6 +371,7 @@ function render(state) {
     const tags = el("td");
     if (item.compound) tags.append(el("span", "tag", item.compound));
     if (item.kind !== "normal") tags.append(el("span", `tag ${item.kind}`, `${item.kind} lap`));
+    else if (item.tyre_change) tags.append(el("span", "tag", "tyre change"));
     if (item.excluded) tags.append(el("span", "tag", "left out"));
     row.append(tags);
     return row;

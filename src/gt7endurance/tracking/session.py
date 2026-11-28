@@ -21,6 +21,9 @@ from gt7endurance.calc import pace as pace_calc
 from gt7endurance.calc.pace import PaceChoice, PaceLap, PaceSummary
 from gt7endurance.calc.prediction import Prediction, RaceState, predict
 from gt7endurance.calc.scenarios import pace_range
+from gt7endurance.calc.stops import (
+    FuelLap, FuelRange, FuelUse, NextStop, TyreRange, fuel_range, fuel_use, next_stop, tyre_range,
+)
 from gt7endurance.storage.store import SessionConfig, Store
 from gt7endurance.telemetry.pipeline import TelemetrySample
 from gt7endurance.tracking import clockrate
@@ -55,6 +58,27 @@ class Outlook:
     most: Prediction | None
     finished: bool
     clock_mode: str | None
+    # the compound entered as fitted now, and whether the pace above is from laps on it
+    compound: str | None = None
+    pace_on_compound: bool = False
+
+
+@dataclass(frozen=True)
+class StintOutlook:
+    """fuel, tyre life and the next stop. all of it estimated."""
+
+    lap_in_progress: int
+    # the lap the race is projected to end on, in this run's numbering
+    final_lap: int | None
+    fuel_use: FuelUse
+    fuel: FuelRange | None
+    tyre_life_laps: int | None
+    tyres: TyreRange | None
+    # laps done on earlier sets of the compound now fitted
+    previous_sets: tuple[int, ...]
+    next_stop: NextStop | None
+    # stops needed before the flag at least, for fuel or tyres
+    stops_needed: int | None
 
 
 def lap_in_progress(store: Store, session_id: int) -> tuple[int, int]:
@@ -180,6 +204,12 @@ class SessionTracker:
             raise ValueError("that set is from before the game session restarted")
         tyre_rules.check_change(mine[tyre_set_id].compound, from_lap, current)
         self.store.move_tyre_set(tyre_set_id, from_lap, self.clock.real_elapsed_ms())
+
+    def set_tyre_life(self, compound: str, laps: int | None) -> None:
+        """the laps a set of this compound is meant to last, as the driver judges it."""
+        if compound not in tyre_rules.COMPOUNDS:
+            raise ValueError(f"compound must be one of {', '.join(tyre_rules.COMPOUNDS)}")
+        self.store.set_tyre_life(self.session_id, compound, laps, self.clock.real_elapsed_ms())
 
     def remove_tyres(self, tyre_set_id: int) -> None:
         if tyre_set_id not in {s.id for s in self.store.tyre_sets(self.session_id)}:
@@ -347,11 +377,22 @@ class SessionTracker:
         lap in progress. when that is unknown the projection is given as a range.
         """
         stored = self.store.laps(self.session_id)
-        summary = pace_calc.summarise(
-            [PaceLap(l.run, l.lap_number, l.duration_ms, l.kind, l.excluded) for l in stored],
-            self.config.rolling_window,
-        )
-        choice = pace_calc.choose(summary, mode, self.config.expected_lap_ms, manual_pace_ms)
+        sets = self.store.tyre_sets(self.session_id)
+        counted = tyre_rules.pace_laps(stored, sets)
+        summary = pace_calc.summarise(counted, self.config.rolling_window)
+
+        # recent laps on the compound now fitted say more about the laps to come
+        # than recent laps on whatever was fitted before
+        on_now = tyre_rules.fitted(sets, *lap_in_progress(self.store, self.session_id))
+        chosen_from, on_compound = summary, False
+        if on_now is not None and mode == pace_calc.ROLLING:
+            same = [l for l in counted
+                    if (f := tyre_rules.fitted(sets, l.run, l.lap_number)) is not None
+                    and f.compound == on_now.compound]
+            on_tyres = pace_calc.summarise(same, self.config.rolling_window)
+            if on_tyres.eligible_laps:
+                chosen_from, on_compound = on_tyres, True
+        choice = pace_calc.choose(chosen_from, mode, self.config.expected_lap_ms, manual_pace_ms)
         remaining = self.clock.remaining_ms()
         current = None
         if packet_id is not None and self.clock.status == RUNNING:
@@ -374,7 +415,7 @@ class SessionTracker:
                 prediction = predict(state, choice.pace_ms, pits)
                 slow, fast = choice.pace_ms, choice.pace_ms
                 if choice.source == pace_calc.ROLLING:
-                    slow, fast = summary.rolling_slowest_ms, summary.rolling_fastest_ms
+                    slow, fast = chosen_from.rolling_slowest_ms, chosen_from.rolling_fastest_ms
                 fewest, most = pace_range(state, fast, slow, pits)
             else:
                 # lap progress unknown: it has either just begun or is about to end
@@ -395,4 +436,47 @@ class SessionTracker:
             most=most,
             finished=finished,
             clock_mode=self.clock_mode,
+            compound=None if on_now is None else on_now.compound,
+            pace_on_compound=on_compound,
         )
+
+    def stint(self, outlook: Outlook, fuel_level: float | None,
+              fuel_capacity: float | None) -> StintOutlook:
+        """fuel range, tyre life and the next stop, given the outlook and the fuel in the tank."""
+        stored = self.store.laps(self.session_id)
+        sets = self.store.tyre_sets(self.session_id)
+        run, current = lap_in_progress(self.store, self.session_id)
+        racing = outlook.status == RUNNING and not outlook.finished
+
+        laps_to_go = None
+        if racing and outlook.prediction is not None:
+            laps_to_go = outlook.prediction.race_additional_laps
+        final_lap = None if laps_to_go is None else current + laps_to_go - 1
+
+        counted = tyre_rules.pace_laps(stored, sets)
+        use = fuel_use([FuelLap(l.run, l.lap_number, s.fuel_level, l.kind, l.excluded)
+                        for l, s in zip(counted, stored)], self.config.rolling_window)
+        fuel = None
+        if racing and fuel_level is not None:
+            fuel = fuel_range(fuel_level, fuel_capacity or 0.0, use.per_lap, current,
+                              self.lap_fraction(), laps_to_go)
+
+        on_now = tyre_rules.fitted(sets, run, current)
+        life = tyres = None
+        previous = ()
+        if on_now is not None:
+            life = self.store.session(self.session_id).tyre_life.get(on_now.compound)
+            in_run = [s for s in tyre_rules.summarise_sets(sets, stored) if s.tyre_set.run == run]
+            previous = tuple(s.laps for s in in_run if s.tyre_set.compound == on_now.compound
+                             and s.tyre_set.from_lap < on_now.from_lap)
+            if life is not None and racing:
+                tyres = tyre_range(on_now.from_lap, life, current, final_lap)
+
+        stop = None
+        if racing:
+            stop = next_stop(None if fuel is None else fuel.last_lap,
+                             None if tyres is None else tyres.last_lap, final_lap)
+        needed = [n for n in (None if fuel is None else fuel.stops,
+                              None if tyres is None else tyres.stops) if n is not None]
+        return StintOutlook(current, final_lap, use, fuel, life, tyres, previous, stop,
+                            max(needed) if needed else None)

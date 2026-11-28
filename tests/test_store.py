@@ -252,7 +252,7 @@ def test_database_uses_write_ahead_logging_and_a_schema_version(tmp_path):
     Store(path).close()
     raw = sqlite3.connect(path)
     assert raw.execute("pragma journal_mode").fetchone()[0] == "wal"
-    assert raw.execute("pragma user_version").fetchone()[0] == 5
+    assert raw.execute("pragma user_version").fetchone()[0] == 6
     raw.execute("pragma user_version = 99")
     raw.commit()
     raw.close()
@@ -325,11 +325,12 @@ def test_version_1_database_is_upgraded_in_place(tmp_path):
         (106_000, None, None)]
     assert session.clock_mode is None
     assert upgraded.tyre_sets(1) == []
+    assert session.tyre_life == {}
     upgraded.set_tyres(1, 1, 1, "RM")
     upgraded.close()
 
     raw = sqlite3.connect(path)
-    assert raw.execute("pragma user_version").fetchone()[0] == 5
+    assert raw.execute("pragma user_version").fetchone()[0] == 6
     raw.close()
 
 
@@ -401,3 +402,20 @@ def test_a_tyre_set_can_be_moved_to_another_lap_and_the_move_is_audited(store):
         store.move_tyre_set(999, 5)
     assert [s.from_lap for s in store.tyre_sets(session_id)] == [1, 32]
     assert first != second
+
+
+def test_tyre_life_is_kept_per_compound_and_audited(store):
+    session_id = store.create_session(CONFIG)
+    assert store.session(session_id).tyre_life == {}
+    store.set_tyre_life(session_id, "RM", 22)
+    store.set_tyre_life(session_id, "RS", 12)
+    store.set_tyre_life(session_id, "RM", 24, elapsed_ms=1_000)
+    store.set_tyre_life(session_id, "RS", None)
+
+    assert store.session(session_id).tyre_life == {"RM": 24}
+    assert [(e.payload["compound"], e.payload["laps"], e.payload["before"])
+            for e in store.events(session_id) if e.type == "tyre_life_set"] == [
+        ("RM", 22, None), ("RS", 12, None), ("RM", 24, 22), ("RS", None, 12)]
+    for laps in (0, -3, 1000):
+        with pytest.raises(ValueError):
+            store.set_tyre_life(session_id, "RM", laps)

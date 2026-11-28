@@ -23,6 +23,7 @@ commands (fields in brackets are optional):
     {"cmd": "tyres", "compound": ..., ["from_lap"]}
     {"cmd": "tyres_move", "tyre_set_id": ..., "from_lap": ...}
     {"cmd": "tyres_remove", "tyre_set_id": ...}
+    {"cmd": "tyre_life", "compound": ..., "laps": ... or null}
     {"cmd": "calc", "id": ..., ["pace_ms"], ["laps"], ["pit_losses_ms"]}
 """
 
@@ -255,6 +256,11 @@ class Server:
     async def cmd_tyres_remove(self, c: dict) -> None:
         self.require_session().remove_tyres(int(c["tyre_set_id"]))
 
+    async def cmd_tyre_life(self, c: dict) -> None:
+        """how many laps the driver expects a set of this compound to last."""
+        laps = None if c.get("laps") is None else int(c["laps"])
+        self.require_session().set_tyre_life(str(c["compound"]), laps)
+
     async def cmd_calc(self, c: dict) -> None:
         """what-if answers from the same engine as the live projection."""
         session = self.require_session()
@@ -313,6 +319,12 @@ class Server:
         run, current_lap = lap_in_progress(self.store, session.session_id)
         current_set = tyre_rules.fitted(tyre_sets, run, current_lap)
         lap_fraction = session.lap_fraction()
+        counted = {(l.run, l.lap_number) for l in pace_calc.eligible(
+            tyre_rules.pace_laps(laps, tyre_sets))}
+        at_change = tyre_rules.change_laps(tyre_sets)
+        stint = session.stint(outlook, None if packet is None else packet.fuel_level,
+                              None if packet is None else packet.fuel_capacity)
+        names = tyre_rules.COMPOUNDS
 
         def compound(lap) -> str | None:
             tyre_set = tyre_rules.fitted(tyre_sets, lap.run, lap.lap_number)
@@ -329,6 +341,16 @@ class Server:
                 if pace is not None:
                     scenarios.append({"label": label, **prediction_dict(
                         predict(state, Fraction(pace), self.pits()))})
+            # what recent laps on each compound used so far would give
+            for code in dict.fromkeys(s.compound for s in tyre_sets):
+                on_code = pace_calc.summarise(
+                    [l for l in tyre_rules.pace_laps(laps, tyre_sets) if compound(l) == code],
+                    session.config.rolling_window)
+                if on_code.rolling_ms is not None:
+                    scenarios.append({
+                        "label": f"{names.get(code, code)}, last {on_code.rolling_laps}",
+                        "compound": code,
+                        **prediction_dict(predict(state, on_code.rolling_ms, self.pits()))})
 
         return {
             "type": "state",
@@ -376,8 +398,8 @@ class Server:
                  "kind": l.kind, "excluded": l.excluded, "corrected": l.corrected,
                  "source": l.source, "fuel_level": l.fuel_level, "tyre_temps": l.tyre_temps,
                  "compound": compound(l),
-                 "counts_for_pace": l.duration_ms is not None and l.kind == pace_calc.NORMAL
-                 and not l.excluded}
+                 "tyre_change": (l.run, l.lap_number) in at_change,
+                 "counts_for_pace": (l.run, l.lap_number) in counted}
                 for l in laps
             ],
             # entered by the driver, never read from telemetry
@@ -396,9 +418,42 @@ class Server:
                      "average_ms": ms(s.average_ms), "fastest_ms": s.fastest_ms,
                      "average_temps": None if s.average_temps is None
                      else [round(t, 1) for t in s.average_temps],
-                     "temp_laps": s.temp_laps}
+                     "temp_laps": s.temp_laps,
+                     # recent laps on the set against its best, and the slope over the set
+                     "drop_ms": ms(s.pace.drop_ms),
+                     "trend_ms_per_lap": ms(s.pace.trend_ms_per_lap)}
                     for s in tyre_rules.summarise_sets(tyre_sets, laps)
                 ],
+                # laps a set is meant to last, entered per compound
+                "life": stored.tyre_life,
+                "life_laps": stint.tyre_life_laps,
+                "last_lap": None if stint.tyres is None else stint.tyres.last_lap,
+                "laps_after_this": None if stint.tyres is None else stint.tyres.laps_after_this,
+                "previous_sets": list(stint.previous_sets),
+            },
+            # estimated from the level at the end of each lap
+            "fuel": {
+                "per_lap": None if stint.fuel_use.per_lap is None
+                else round(stint.fuel_use.per_lap, 3),
+                "laps_used": stint.fuel_use.laps_used,
+                "lowest": None if stint.fuel_use.lowest is None
+                else round(stint.fuel_use.lowest, 3),
+                "highest": None if stint.fuel_use.highest is None
+                else round(stint.fuel_use.highest, 3),
+                "laps_in_tank": None if stint.fuel is None else round(stint.fuel.laps_in_tank, 2),
+                "last_lap": None if stint.fuel is None else stint.fuel.last_lap,
+                "needed_to_flag": None if stint.fuel is None or stint.fuel.needed_to_flag is None
+                else round(stint.fuel.needed_to_flag, 2),
+                "short_by": None if stint.fuel is None or stint.fuel.short_by is None
+                else round(stint.fuel.short_by, 2),
+            },
+            "stint": {
+                "final_lap": stint.final_lap,
+                "next_stop": None if stint.next_stop is None else {
+                    "by_lap": stint.next_stop.by_lap, "reason": stint.next_stop.reason},
+                "stops_needed": stint.stops_needed,
+                "fuel_stops": None if stint.fuel is None else stint.fuel.stops,
+                "tyre_stops": None if stint.tyres is None else stint.tyres.stops,
             },
             "pit_stops": [{"id": p.id, "duration_ms": p.duration_ms, "source": p.source}
                           for p in self.store.pit_stops(session.session_id)],
@@ -415,6 +470,8 @@ class Server:
             },
             "projection": {
                 "pace_source": outlook.choice.source,
+                "compound": outlook.compound,
+                "pace_on_compound": outlook.pace_on_compound,
                 "pace_laps": outlook.choice.laps_used,
                 "pace_ms": ms(outlook.choice.pace_ms),
                 "lap_progress_known": outlook.prediction is not None,

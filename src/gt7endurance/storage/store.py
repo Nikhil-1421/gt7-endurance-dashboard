@@ -13,7 +13,7 @@ from pathlib import Path
 from gt7endurance.tracking.clock import ClockState, wall_clock_ms
 from gt7endurance.tracking.laps import LapEvent, TrackerState
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 MAX_DURATION_MS = 24 * 60 * 60 * 1000
 
 _SCHEMA = """
@@ -33,7 +33,8 @@ create table sessions (
     car_code integer,
     track_id integer,
     planned_pit_losses text not null default '[]',
-    clock_mode text
+    clock_mode text,
+    tyre_life text not null default '{}'
 );
 create table laps (
     id integer primary key,
@@ -113,6 +114,9 @@ _MIGRATIONS = {
             unique (session_id, run, from_lap)
         );
     """,
+    5: """
+        alter table sessions add column tyre_life text not null default '{}';
+    """,
 }
 
 
@@ -148,6 +152,8 @@ class StoredSession:
     car_code: int | None
     track_id: int | None
     clock_mode: str | None
+    # laps a set of each compound is meant to last, as entered by the driver
+    tyre_life: dict
 
 
 @dataclass(frozen=True)
@@ -289,6 +295,21 @@ class Store:
         with self._db:
             self._db.execute("update sessions set clock_mode = ? where id = ?", (mode, session_id))
             self._event(session_id, elapsed_ms, "clock_calibrated", {"mode": mode, **payload})
+
+    def set_tyre_life(self, session_id: int, compound: str, laps: int | None,
+                      elapsed_ms=None) -> None:
+        """the laps a set of this compound is meant to last; None clears it."""
+        if laps is not None and not 1 <= laps <= 999:
+            raise ValueError("tyre life must be between 1 and 999 laps")
+        life = dict(self.session(session_id).tyre_life)
+        before = life.pop(compound, None)
+        if laps is not None:
+            life[compound] = laps
+        with self._db:
+            self._db.execute("update sessions set tyre_life = ? where id = ?",
+                             (json.dumps(life), session_id))
+            self._event(session_id, elapsed_ms, "tyre_life_set", {
+                "compound": compound, "laps": laps, "before": before})
 
     def touch(self, session_id: int) -> None:
         with self._db:
@@ -566,4 +587,5 @@ class Store:
             car_code=row["car_code"],
             track_id=row["track_id"],
             clock_mode=row["clock_mode"],
+            tyre_life=json.loads(row["tyre_life"]),
         )
