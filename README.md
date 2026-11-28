@@ -20,15 +20,29 @@ pytest
 ## Try it against the PS5
 
 The computer and the PS5 must be on the same network, and the computer must allow
-incoming UDP on port 33740. Find the PS5's IP address under Settings → Network →
-Connection Status → View Connection Status. GT7 needs to be running.
+incoming UDP on port 33740. GT7 needs to be running.
 
 ```bash
-python -m gt7endurance.tools.watch 192.168.1.42      # live status, one line a second
-python -m gt7endurance.tools.record 192.168.1.42     # save raw packets to a .gt7cap file
+python -m gt7endurance.tools.find       # which PlayStation is on this network
+python -m gt7endurance.tools.watch      # live status, one line a second
+python -m gt7endurance.tools.record     # save raw packets to a .gt7cap file
 ```
 
-`GT7_IP` in the environment works in place of the argument.
+The tools find the PS5 by themselves. `find` shows what answered: each console's name
+and address, whether it is on or in rest mode, and whether it is sending GT7 telemetry.
+The search asks the whole network two things: Sony's own console discovery, which a
+PS4 or PS5 answers when it is on or in rest mode, and the GT7 heartbeat, which a
+console with the game running answers with telemetry. When one console is sending
+telemetry, or only one console is there, that one is used.
+
+If nothing is found, or there is more than one console to choose from, give the address
+as the first argument (`watch 192.168.1.42`) or in `GT7_IP`. It is on the PS5 under
+Settings → Network → Connection Status → View Connection Status. The search does not
+cross from one network to another, so a guest Wi-Fi or a router that keeps devices
+apart will hide the console. On a Mac, the app running the search must be allowed onto
+the local network (System Settings → Privacy & Security → Local Network).
+
+Finding consoles has been tested against stand-ins, not yet against a PS5.
 
 `watch` prints the link status, packet counters, and the lap, lap time, fuel and flag
 values from the latest packet. Values are marked "last known" with their age whenever
@@ -37,10 +51,11 @@ the link is not live.
 ## Track a session
 
 ```bash
-python -m gt7endurance.tools.track 192.168.1.42 480
+python -m gt7endurance.tools.track 480
 ```
 
-The arguments are the PS5's IP and the session length in minutes. Launch it before the
+The argument is the session length in minutes; the PS5's address can go before it
+(`track 192.168.1.42 480`) when it should not be searched for. Launch it before the
 race starts. From there it runs by itself:
 
 - the car is named from its id in telemetry;
@@ -55,7 +70,7 @@ race starts. From there it runs by itself:
   in progress when the time runs out, since a GT7 timed race lets you finish it.
 
 If you launch it after the race has started, add `now` to start the clock at once:
-`python -m gt7endurance.tools.track 192.168.1.42 480 now`.
+`python -m gt7endurance.tools.track 480 now`.
 
 The game does not report which tyre compound is fitted, so that is entered by hand.
 From a second terminal, while the session runs:
@@ -92,6 +107,20 @@ installed as a Mac app from the Claude desktop app. Installed, it starts the tra
 itself (`python -m gt7endurance.tools.serve` from this folder's `.venv`) and shows what
 it reports: laps to go, time remaining, live tyre temperatures, the stint delta, fuel
 to the flag, pit stops, pace, and the lap list.
+
+### Finding the PS5
+
+The start screen has no address to type. The first time the app opens it searches the
+network for the console and fills the address in, and **Find my PS5** does the same on
+request. With more than one console to choose from it asks which. The address can
+still be typed.
+
+While tracking, if no data has arrived for ten seconds the app searches again by
+itself, at most once a minute. If the same console answers at a different address,
+as happens when the router hands it a new one, the tracker is pointed at it and a line
+at the top says so. A different console is offered, not followed. **Find the PS5**
+appears in the header whenever data is not arriving, and says what it found: the
+address is right and the console is on or in rest mode, or nothing answered.
 
 ### Arranging the dashboard
 
@@ -255,6 +284,7 @@ src/gt7endurance/telemetry/
     pipeline.py     decrypt → decode → validate → sequence
     monitor.py      link status from packet arrival times
     receiver.py     UDP socket and heartbeat
+    discover.py     find the console on the network
     capture.py      record and replay raw datagrams
 src/gt7endurance/tracking/
     clock.py        session clock, with recovery after a restart
@@ -277,6 +307,7 @@ src/gt7endurance/storage/
 src/gt7endurance/catalog.py   car and track tables
 src/gt7endurance/data/        bundled car, track and track-bounds data
 src/gt7endurance/tools/
+    find.py         which consoles are on the network
     watch.py        live status in the terminal
     record.py       capture to a file
     track.py        track a session in the terminal
@@ -285,7 +316,7 @@ src/gt7endurance/web/
     share.py        web server for the phone view
     phone.html      the phone page
 app/index.html      the dashboard artifact's page
-tests/              479 tests, fixtures (including a PS5 capture), and a fake console
+tests/              499 tests, fixtures (including a PS5 capture), and a fake console
 docs/
     assessment.md           architecture, feature mapping, gaps, plan
     calculations.md         pace and remaining-lap method, worked examples

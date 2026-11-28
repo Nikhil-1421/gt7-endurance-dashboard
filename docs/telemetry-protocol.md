@@ -21,6 +21,8 @@ community implementations: where two independent implementations agree it is mar
 | S4 | [Community telemetry spreadsheet](https://docs.google.com/spreadsheets/d/1Ll9nTdGbhBcseDykq1IUXFBlOsX89L8oPqfhPhSU3BY) | Field notes (lap count before the first lap, race laps in endurance races, fuel on EVs) |
 | S5 | Project write-ups found by search: [gt-racing-broadcast #711](https://github.com/jegr78/gt-racing-broadcast/issues/711), [those-who-run/salsa #4](https://github.com/those-who-run/salsa/pull/4), [ApexNorth](https://github.com/ElevenNorthCo/ApexNorth), [gt-telem](https://github.com/deaneckles/gt-telem), [GT7-telemetry-poc](https://github.com/stavrostzagadouris/GT7-telemetry-poc) | Packet kinds, sizes and masks; heartbeat cadence |
 | S6 | Pit detection write-ups: [gt7tracetelem](https://pypi.org/project/gt7tracetelem/0.6.0/), [Race-Strategies #16](https://github.com/Jeremy-Luyckfasseel/Race-Strategies/pull/16), [paddock #78](https://github.com/those-who-run/paddock/issues/78), [denwilliams/gt7-race-engineer](https://github.com/denwilliams/gt7-race-engineer) | Absence of a pit flag; inference approaches |
+| S7 | [pyremoteplay](https://pypi.org/project/pyremoteplay/) 0.7.6 (GPL-3.0), `pyremoteplay/ddp.py` and `const.py`, read for facts only, no code taken | Console discovery: ports, search message, reply fields, the local port a PS5 expects |
+| S8 | GTPlanet thread "Overview of GT7 Telemetry Software", [page 3](https://www.gtplanet.net/forum/threads/overview-of-gt7-telemetry-software.418011/page-3) (GeekyDeaks's suggestion and Stoobert's confirmation, 2023-06-29) and [page 4](https://www.gtplanet.net/forum/threads/overview-of-gt7-telemetry-software.418011/page-4) (snipem's go-gt7-telemetry) | The heartbeat can be sent to the broadcast address |
 
 Nenkai's PDTools is the original reverse-engineering work that most of these sources
 credit. Its repository now carries a notice prohibiting use by AI tools, so it was
@@ -40,6 +42,43 @@ this table against it by hand.
 Heartbeat cadence differs between implementations: every 100 received packets (S2),
 about once a second (S5), or every 10 seconds (S5). All are inside the 16 s limit.
 This project sends one every second, whether or not packets are arriving.
+
+## Finding the console
+
+None of this has been run against a PS5 yet. It is tested against stand-ins that answer
+as the sources describe (`tests/test_discover.py`), and is only a convenience: tracking
+needs nothing but the console's address.
+
+Two questions are sent together and the answers merged by address
+(`telemetry/discover.py`).
+
+**Sony's device discovery protocol**, the one Remote Play clients use.
+
+| Fact | Value | Status |
+| --- | --- | --- |
+| Search destination | UDP port 9302 for a PS5, 987 for a PS4, to the broadcast address 255.255.255.255 | single source (S7) |
+| Search message | `SRCH * HTTP/1.1`, a newline, `device-discovery-protocol-version:00030010`, a newline | single source (S7) |
+| Local port | the search is sent from UDP port 9303, which S7 marks as necessary for a PS5 | single source (S7) |
+| Reply | to the sender: a status line, `HTTP/1.1 200` when on and `HTTP/1.1 620` in rest mode, then `key:value` lines | single source (S7) |
+| Reply fields used | `host-name`, `host-type` (PS5 or PS4), `host-id`, `running-app-name` | single source (S7); the app name's presence on a PS5 is not confirmed |
+
+The Chiaki project's notes add that a console is found only on the same network
+segment, when on or in rest mode. `host-id` is used to know the same console again at
+a new address, and is kept only in the app's own settings.
+
+**The GT7 heartbeat sent to the broadcast address.** S8 reports that a heartbeat sent
+to 255.255.255.255 on port 33739 is answered with telemetry like one sent to the
+console itself. A datagram that arrives on port 33740 and decrypts to the packet magic
+marks its sender as a console with the game running. Not known: whether two consoles
+both answer, and whether a console already streaming to another machine is disturbed.
+After a search the console keeps sending to this machine for the 16 s the heartbeat
+lasts.
+
+When a tracker is already running it holds port 33740, so only the first question is
+asked.
+
+Which console is used without asking: the only one sending telemetry, or failing that
+the only one that answered. Otherwise the driver chooses.
 
 ## Checked against a PS5 capture
 
@@ -361,3 +400,6 @@ do in the game while recording.
 9. **Packet C.** Does a `C` heartbeat produce 368-byte packets on the current game
    version, and does the field S1 calls `currentLap` track the on-screen lap timer?
 10. **EV and hybrid fuel.** What do the fuel fields show for those cars?
+11. **Finding the console.** Does the PS5 answer the discovery search and the broadcast
+    heartbeat as the sources say? Run `python -m gt7endurance.tools.find` with the PS5
+    on and GT7 open, then with GT7 closed, then with the PS5 in rest mode.

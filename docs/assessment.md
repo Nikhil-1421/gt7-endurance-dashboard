@@ -121,6 +121,7 @@ Summary; the full layout and sources are in [telemetry-protocol.md](telemetry-pr
 | Packet loss | calculated | gaps in `packet_id` (0x70) | implemented |
 | Pit stop | measured | while the car is at a standstill: fuel level rising (refuel), and all four tyre temperatures jumping to one identical value (tyre change). Time in the box, fuel added and whether tyres were changed are recorded (`tracking/pits.py`) | built from one stop in a single-player race at Le Mans; one false-positive-free 40-minute race. Online lobbies not yet seen. A stop with no fuel and no tyres is not detected |
 | Time lost at a stop | calculated | the two laps the stop touched, less a normal lap each | 36.8 s for the Le Mans stop |
+| Console address | discovered | Sony's device discovery protocol and the GT7 heartbeat, both sent to the broadcast address (`telemetry/discover.py`). The console's own id tells the same console at a new address | tested against stand-ins only; not yet run against a PS5 |
 | Sector times | calculated | position (0x04) through gates placed on the racing line, the path of the first lap seen whole (`tracking/line.py`) | sector times add up to lap times over the recorded Le Mans race; gates are this application's, not the game's |
 | In the pit lane | inferred | the game taking the car over (instant halt or a jump in position), or position off the racing line at pit-limiter speed (`tracking/pits.py`) | the first is confirmed on the one recorded stop; the second has no recording yet |
 | Off the track | inferred | more than 8 m from the racing line and under 85% of its speed for half a second | flagged the two slow sectors of the recorded race and nothing else; thresholds are choices |
@@ -196,7 +197,7 @@ the answers.
 
 ## 8. Automated tests
 
-479 tests so far.
+499 tests so far.
 
 | Area | What is tested |
 | --- | --- |
@@ -216,6 +217,7 @@ the answers.
 | Pace and prediction | Seven worked examples from calculations.md; averages exact; which laps count; pace choices and the expected-lap fallback; the current lap counted once; a lap ending exactly at expiry; expired session; overdue lap; pit stops; stated assumptions; input validation; determinism; properties over 3,000 random inputs (every millisecond accounted for, slower or more pit time never gives more laps, more time never gives fewer); required pace agrees with the prediction over 2,000 random inputs |
 | Track and car | The capture is recognised as the Red Bull Ring at the first finish-line crossing; the start of lap 1 is not a crossing; too little coverage, wrong direction, unknown line and two similar layouts give no match; layouts sharing a line are told apart; every bundled layout is consistent; car names |
 | Automatic start and outlook | The clock starts on the 0 to 1 packet; a session armed mid-race waits; off-track packets ignored; the projection at the end of the capture; expected-lap fallback; ranges; planned pit stops reduce as stops are recorded; excluding a lap changes the pace |
+| Console discovery (loopback, fake consoles) | Reply parsing for a console that is on and one in rest mode; anything else ignored; a console running the game is found and picked; one without the game says so; telemetry alone finds a console; a packet that is not GT7 telemetry does not count; the telemetry port held by a tracker leaves the search working; the search goes out from the port a PS5 answers; an unreachable address is a note; which console is used without asking |
 | Racing line and sectors | A line is built from one lap and refused for a lap that does not close; gates split the lap into equal times; crossings are interpolated; sector times add up to the lap; distance from the line; a lap joined partway is not timed |
 | Stint delta | First lap is the reference for the second; rolling reference of three; bands; sectors left out on both sides of a comparison; fading by laps in a row and by drop; a lap with no sectors; suggested stint length in each case |
 | Pit lane and off-track (synthetic track) | Sectors timed from the first lap; a slow excursion flags its sector only; a pit road followed past the finish line is a stop seen by position, counts towards the minimum and keeps its laps out of pace; the same road away from the line is not a stop; race time per tyre set; the suggested stint length through a fade |
@@ -250,6 +252,9 @@ eight-hour tests belong to milestone 5.
   projected. Not yet seen in a recording.
 - Planned pit stops are modelled as time lost against a normal lap, and all of them
   are assumed to happen before the end of the session.
+- Console discovery follows two sources (pyremoteplay for Sony's protocol, a GTPlanet
+  thread for the broadcast heartbeat) and has not been run against a PS5. It reaches
+  only the Mac's own network. If it finds nothing the address can be typed as before.
 - The racing line is one lap's path, whatever line was driven on it, so "off the line"
   means away from that lap, not outside the track limits. A different but equally fast
   line is not flagged, because the speed test fails.

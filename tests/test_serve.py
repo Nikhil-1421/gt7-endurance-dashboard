@@ -254,6 +254,28 @@ def test_serve_runs_a_session_from_commands_and_reports_state(tmp_path):
         # fuel to the flag: what one more lap would take is never less than what the flag takes
         fuel = lived["fuel"]
         assert fuel["target_per_lap"] is not None and fuel["needed_one_more"] >= fuel["needed_to_flag"]
+        # looking for consoles: nothing on this machine answers, and the tracker carries on.
+        # a receiver holds the telemetry port, so the game is not asked
+        assert lived["link"]["console"] == "127.0.0.1"
+        serve.send(cmd="discover")
+        found = serve.read(lambda m: m["type"] == "consoles")
+        assert (found["current"], found["asked_for_telemetry"]) == ("127.0.0.1", False)
+        assert found["pick"] is None or found["pick"] in [c["address"] for c in found["consoles"]]
+        serve.send(cmd="console", ip="not an address")
+        assert "four numbers" in serve.read(lambda m: m["type"] == "error")["message"]
+        # pointed at an address with no console the link goes quiet; pointed back, it returns
+        serve.send(cmd="console", ip="127.0.0.2")
+        assert serve.read(lambda m: m["type"] == "notice" and "127.0.0.2" in m["message"])
+        quiet = serve.read(lambda m: m["type"] == "state" and m["link"]["console"] == "127.0.0.2"
+                           and m["link"]["status"] != "connected")
+        assert len(quiet["laps"]) >= len(lived["laps"])
+        serve.send(cmd="console", ip="127.0.0.1")
+        back = serve.read(lambda m: m["type"] == "state" and m["link"]["console"] == "127.0.0.1"
+                          and m["link"]["status"] == "connected")
+        recorded = {(lap["run"], lap["number"]) for lap in back["laps"]}
+        assert {(lap["run"], lap["number"]) for lap in lived["laps"]} <= recorded
+        assert len(recorded) == len(back["laps"])
+
         serve.send(cmd="track", track_id=999_999)
         assert "no track with id" in serve.read(lambda m: m["type"] == "error")["message"]
         serve.send(cmd="track", track_id=454)

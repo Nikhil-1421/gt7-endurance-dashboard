@@ -1,8 +1,9 @@
 """print live telemetry link status once a second.
 
-    python -m gt7endurance.tools.watch <ps5-ip>
+    python -m gt7endurance.tools.watch [ps5-ip]
 
-the ip can also come from the GT7_IP environment variable.
+the ip can also come from the GT7_IP environment variable. with neither, the
+network is searched for the console.
 """
 
 import asyncio
@@ -10,13 +11,11 @@ import os
 import sys
 
 from gt7endurance.telemetry import LinkStatus, TelemetryPipeline, TelemetryReceiver, data_age_ns
+from gt7endurance.telemetry.discover import find_address
 
 
 def console_ip() -> str:
-    ip = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("GT7_IP")
-    if not ip:
-        raise SystemExit(__doc__)
-    return ip
+    return sys.argv[1] if len(sys.argv) > 1 else os.environ.get("GT7_IP") or find_address()
 
 
 def format_lap(ms: int | None) -> str:

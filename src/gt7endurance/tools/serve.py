@@ -26,12 +26,19 @@ commands (fields in brackets are optional):
     {"cmd": "tyre_life", "compound": ..., "laps": ... or null}
     {"cmd": "settings", "settings": {...}, ["tyre_life": {compound: laps or null}]}
     {"cmd": "track", "track_id": ...}
+    {"cmd": "discover"}
+    {"cmd": "console", "ip": ...}
+
+discover looks for consoles on the network (telemetry/discover.py) and answers
+with a "consoles" message a couple of seconds later. console points the
+running session at another address, for when the console's address changed.
 
 settings are the game's race settings, as tracking/settings.py lists them.
     {"cmd": "calc", "id": ..., ["pace_ms"], ["laps"], ["pit_losses_ms"]}
 """
 
 import asyncio
+import ipaddress
 import json
 import sys
 import time
@@ -43,6 +50,7 @@ from gt7endurance.calc import pace as pace_calc
 from gt7endurance.calc.prediction import Prediction, RaceState, predict, required_pace_ms
 from gt7endurance.storage.store import SessionConfig, Store
 from gt7endurance.telemetry import TelemetryPipeline, TelemetryReceiver, data_age_ns
+from gt7endurance.telemetry import discover
 from gt7endurance.telemetry.capture import CaptureWriter
 from gt7endurance.tracking.clock import RUNNING
 from gt7endurance import catalog
@@ -60,6 +68,25 @@ PHONE_COMMANDS = ("tyres", "tyres_move", "tyres_remove")
 
 def emit(message: dict) -> None:
     print(json.dumps(message), flush=True)
+
+
+def capture_path(session_id: int) -> Path:
+    """a file name not yet used: two attachments can fall in the same second."""
+    CAPTURES.mkdir(parents=True, exist_ok=True)
+    stem = time.strftime(f"session-{session_id}-%Y%m%d-%H%M%S")
+    path, extra = CAPTURES / f"{stem}.gt7cap", 1
+    while path.exists():
+        extra += 1
+        path = CAPTURES / f"{stem}-{extra}.gt7cap"
+    return path
+
+
+def checked_address(ip) -> str:
+    try:
+        return str(ipaddress.IPv4Address(str(ip).strip()))
+    except ValueError:
+        raise ValueError(f"the console's address must be four numbers separated by dots, "
+                         f"like 192.168.1.42, not {str(ip)!r}") from None
 
 
 def ms(value) -> int | None:
@@ -98,6 +125,8 @@ class Server:
         self.share_url: str | None = None
         self.last_state: dict | None = None
         self.seq = 0
+        self.console_ip: str | None = None
+        self.searching: asyncio.Task | None = None
 
     # lifecycle
 
@@ -160,16 +189,19 @@ class Server:
                 emit(self.last_state)
 
     async def attach(self, session: SessionTracker, ip: str) -> None:
+        # refused here, before the receiver, so a mistyped address is an error and not a silence
+        ip = checked_address(ip)
+        # the new capture file is opened first: if it cannot be, what is attached now stays
+        capture = CaptureWriter(capture_path(session.session_id))
         await self.detach()
         self.session = session
+        self.console_ip = ip
+        self.capture = capture
         address = lan_address(ip)
         self.share_url = f"http://{address}:{self.share.port}" if address and self.share.port else None
         session.on_change = lambda text: (emit({"type": "notice", "message": text}),
                                           self.dirty.set())
         session.on_lap = lambda lap: self.dirty.set()
-        CAPTURES.mkdir(parents=True, exist_ok=True)
-        name = time.strftime(f"session-{session.session_id}-%Y%m%d-%H%M%S.gt7cap")
-        self.capture = CaptureWriter(CAPTURES / name)
         self.receiver = TelemetryReceiver(ip, TelemetryPipeline(on_sample=session.on_sample),
                                           on_datagram=self.capture.write)
         self.receiver_task = asyncio.create_task(self.receiver.run())
@@ -228,6 +260,34 @@ class Server:
         if running is None:
             raise ValueError("no session is running")
         await self.attach(SessionTracker.resume(self.store, running.id), c["ip"])
+
+    async def cmd_discover(self, c: dict) -> None:
+        if self.searching is not None and not self.searching.done():
+            return
+        self.searching = asyncio.create_task(self.discover())
+
+    async def discover(self) -> None:
+        """look for consoles without holding up other commands, and say what answered."""
+        try:
+            # a receiver holds the telemetry port, so only the consoles' own answer is asked for
+            attached = self.receiver is not None
+            result = await discover.search(
+                also=(self.console_ip,) if self.console_ip else (),
+                telemetry_port=None if attached else discover.TELEMETRY_PORT)
+            emit({"type": "consoles", **result.as_dict(), "current": self.console_ip,
+                  "asked_for_telemetry": not attached})
+        except Exception as error:
+            emit({"type": "error", "cmd": "discover", "id": None,
+                  "message": f"could not search the network: {error}"})
+
+    async def cmd_console(self, c: dict) -> None:
+        session = self.require_session()
+        ip = checked_address(c["ip"])
+        if ip == self.console_ip:
+            return
+        # the same path as reopening the app mid-race: what is stored carries the session over
+        await self.attach(SessionTracker.resume(self.store, session.session_id), ip)
+        emit({"type": "notice", "message": f"now listening to the console at {ip}"})
 
     async def cmd_end(self, c: dict) -> None:
         session = self.require_session()
@@ -421,6 +481,7 @@ class Server:
             "share": {"url": self.share_url, "port": self.share.port},
             "link": {
                 "status": link_status,
+                "console": self.console_ip,
                 "age_ms": None if receiver is None or packet is None else data_age_ns(
                     receiver.pipeline.state.latest_received_ns, receiver.clock_ns()) // 1_000_000,
                 "bound": bool(receiver and receiver.local_port),

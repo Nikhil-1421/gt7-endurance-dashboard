@@ -1,7 +1,7 @@
 """track a session from the terminal.
 
-    python -m gt7endurance.tools.track <ps5-ip> <minutes>    new session
-    python -m gt7endurance.tools.track <ps5-ip>              resume the running session
+    python -m gt7endurance.tools.track [ps5-ip] <minutes>    new session
+    python -m gt7endurance.tools.track [ps5-ip]              resume the running session
     python -m gt7endurance.tools.track end                   end the running session
     python -m gt7endurance.tools.track tyres <compound> [lap]   say which tyres are on
 
@@ -10,11 +10,12 @@ from telemetry, and the clock starts by itself when the game's lap counter
 goes from 0 to 1, so launch this before the race starts. to start the clock
 at once instead (joining a race in progress), add the word now:
 
-    python -m gt7endurance.tools.track <ps5-ip> <minutes> now
+    python -m gt7endurance.tools.track [ps5-ip] <minutes> now
 
-ctrl-c leaves the session running; the same command with only the ip picks
+ctrl-c leaves the session running; the same command without the minutes picks
 it up again. sessions are stored in data/sessions.db. the ip can also come
-from the GT7_IP environment variable.
+from the GT7_IP environment variable, and with neither the network is
+searched for the console.
 
 the game does not report the tyre compound, so tyres is how the tracker is
 told: from a second terminal, while the session runs, with one of CH CM CS SH
@@ -36,6 +37,7 @@ from gt7endurance.calc import pace as pace_calc
 from gt7endurance.storage.store import SessionConfig, Store
 from gt7endurance.telemetry import LinkStatus, TelemetryPipeline, TelemetryReceiver
 from gt7endurance.telemetry.capture import CaptureWriter
+from gt7endurance.telemetry.discover import find_address
 from gt7endurance.tools.watch import format_lap
 from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.clock import NOT_STARTED
@@ -197,25 +199,30 @@ def main() -> None:
         print(f"session {running.id}: {tyre_rules.COMPOUNDS[compound]} from lap {from_lap}")
         return
 
-    ip = args[0] if args else os.environ.get("GT7_IP")
-    if not ip:
+    # an address has dots between its numbers; a race length in minutes does not
+    ip = args.pop(0) if args and args[0].count(".") == 3 else os.environ.get("GT7_IP")
+    if args and running is not None:
+        raise SystemExit(f"session {running.id} is still running; end it first")
+    if not args and running is None:
         raise SystemExit(__doc__)
+    if args:
+        try:
+            minutes = float(args[0])
+        except ValueError:
+            raise SystemExit(__doc__)
+    ip = ip or find_address()
 
-    if len(args) >= 2:
-        if running is not None:
-            raise SystemExit(f"session {running.id} is still running; end it first")
-        config = SessionConfig(duration_ms=round(float(args[1]) * 60_000))
+    if args:
+        config = SessionConfig(duration_ms=round(minutes * 60_000))
         session = SessionTracker.create(store, config)
-        if args[2:] == ["now"]:
+        if args[1:] == ["now"]:
             session.start()
         print(f"session {session.session_id}: {format_clock(config.duration_ms)}")
-    elif running is not None:
+    else:
         session = SessionTracker.resume(store, running.id)
         print(f"resumed session {running.id} at {format_clock(session.clock.elapsed_ms())} "
               f"with {len(store.laps(running.id))} laps recorded, "
               f"{session.car or 'car not identified'} at {session.track or 'track not identified'}")
-    else:
-        raise SystemExit(__doc__)
 
     try:
         asyncio.run(run(ip, session))

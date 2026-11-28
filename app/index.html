@@ -261,6 +261,7 @@ td.actions { text-align: right; }
   <span class="pill pit hidden" id="pit-pill">IN THE PIT LANE</span>
   <span class="pill" id="clock-pill" title="Which clock the game is timing this session on"><span id="clock-text">clock not checked yet</span></span>
   <span class="pill waiting" id="link-pill"><span class="dot"></span><span id="link-text">not connected</span></span>
+  <button id="find-ps5" class="hidden" type="button" title="Ask this network where the PlayStation is">Find the PS5</button>
   <button id="layout-button" class="hidden" type="button">Layout</button>
   <button id="settings-button" class="hidden" type="button">Race settings</button>
   <button id="phone-button" class="hidden" type="button" aria-expanded="false">Phone</button>
@@ -326,12 +327,17 @@ td.actions { text-align: right; }
     <p>Start this before the race does. The clock starts itself when the game's lap counter goes from 0 to 1, and the car and track are read from the game.</p>
     <div class="panel">
       <div class="fields">
-        <label>PS5 IP address<input id="ip" inputmode="decimal" placeholder="192.168.1.42" autocomplete="off"></label>
+        <label>PS5 address<input id="ip" inputmode="decimal" placeholder="found for you, or 192.168.1.42" autocomplete="off"></label>
         <label>Race length, hours<input id="hours" inputmode="numeric" value="8"></label>
         <label>and minutes<input id="minutes" inputmode="numeric" value="0"></label>
         <label>Expected lap time, optional<input id="expected" placeholder="1:15.0" autocomplete="off"></label>
         <label>Starting tyres, optional<select id="compound"></select></label>
         <label class="wide">Project folder<input id="folder" value="~/gt7-endurance-dashboard" autocomplete="off"></label>
+      </div>
+      <div class="row" style="align-items: center; margin-top: 12px;">
+        <button class="small" type="button" id="find-button">Find my PS5</button>
+        <span class="hint" id="find-note">Asks this network which PlayStation is on it, so the address need not be typed.</span>
+        <span class="row" id="find-choices"></span>
       </div>
     </div>
     <div class="panel">
@@ -1312,6 +1318,8 @@ function render() {
   $("settings-button").classList.toggle("hidden", !state);
   $("layout-button").classList.toggle("hidden", !state);
   $("pit-pill").classList.toggle("hidden", !state?.live?.in_pit);
+  $("find-ps5").classList.toggle("hidden", !state || app.sample || !app.child || state.link.status === "connected");
+  watchLink(state);
   renderTrackPick(state);
   const shareUrl = state && !app.sample ? state.share?.url : null;
   $("phone-button").classList.toggle("hidden", !shareUrl);
@@ -1540,6 +1548,8 @@ function onMessage(message) {
     const handler = app.onNextHello || onHello;
     app.onNextHello = null;
     handler(message);
+  } else if (message.type === "consoles") {
+    onConsoles(message);
   } else if (message.type === "reply") {
     showAnswer(message);
   } else if (message.type === "notice") {
@@ -1547,6 +1557,7 @@ function onMessage(message) {
     if (message.message === "session ended") { app.state = null; app.endArmed = false; banner("Session ended. Its laps are saved in the project's data folder."); render(); }
   } else if (message.type === "error") {
     if (message.cmd === "calc") { $("c-answer").replaceChildren(el("div", "line", message.message)); $("c-answer").classList.remove("hidden"); }
+    else if (message.cmd === "discover") { const asked = app.findAsked; resetFindButton(); if (asked) banner(message.message, true); }
     else banner(message.message, true);
   }
 }
@@ -1572,24 +1583,170 @@ function onHello(hello) {
   ]);
 }
 
+// finding the console: the project's find tool asks the network, so no address need be typed
+
+const ADDRESS = /^\d{1,3}(\.\d{1,3}){3}$/;
+async function projectPython() {
+  let folder = $("folder").value.trim().replace(/\/+$/, "");
+  if (folder.startsWith("~")) folder = (await app.desktop.os.homedir()) + folder.slice(1);
+  const python = `${folder}/.venv/bin/python`;
+  if (!(await app.desktop.fs.exists(python))) {
+    $("setup-note").textContent = `There is no Python environment at ${python}. In the project folder run: python3 -m venv .venv && source .venv/bin/activate && pip install -e .`;
+    return null;
+  }
+  return { folder, python };
+}
+function consoleName(found) {
+  return found.name && found.kind && !found.name.includes(found.kind) ? `${found.name} (${found.kind})` : found.name || found.kind || "A console";
+}
+function describeConsole(found) {
+  const state = found.telemetry ? "sending GT7 telemetry" : found.power ? `${found.power}, no GT7 telemetry` : "no GT7 telemetry";
+  return `${consoleName(found)} at ${found.address}: ${state}`;
+}
+function useConsole(found) {
+  $("ip").value = found.address;
+  store.set("ip", found.address);
+  // the console's own identifier: how it is known again if its address changes
+  if (found.id) store.set("console_id", found.id);
+}
+function runFind({ folder, python }) {
+  return new Promise((resolve, reject) => {
+    const args = ["-m", "gt7endurance.tools.find", "json"];
+    if (ADDRESS.test($("ip").value.trim())) args.push($("ip").value.trim());
+    const child = app.desktop.childProcess.spawn(python, args, { cwd: folder });
+    let out = "", problems = "";
+    child.stdout.on("data", (chunk) => { out += chunk; });
+    child.stderr.on("data", (chunk) => { problems += chunk; });
+    child.on("error", reject);
+    child.on("exit", (code) => {
+      try { resolve(JSON.parse(out.trim().split("\n").pop())); } catch {
+        reject(new Error(problems.includes("No module named") ? "the project folder is older than this app. Run git pull in it, then try again"
+          : problems.trim().split("\n").pop() || `the search stopped${code ? ` (exit code ${code})` : ""}`));
+      }
+    });
+  });
+}
+// asks the network and fills in the address when there is one clear answer. resolves to whether it did
+async function findConsole() {
+  if (app.finding) return app.finding;
+  app.finding = (async () => {
+    $("find-button").disabled = true;
+    $("find-choices").replaceChildren();
+    $("find-note").textContent = "Looking for a PlayStation on this network…";
+    try {
+      const project = await projectPython();
+      if (!project) { $("find-note").textContent = ""; return false; }
+      return showFound(await runFind(project));
+    } catch (error) {
+      $("find-note").textContent = error.message.startsWith("EPERM")
+        ? "This app needs permission to search the network. Allow it in the app's Permissions, then try again."
+        : `Could not search: ${error.message}.`;
+      return false;
+    } finally {
+      $("find-button").disabled = false;
+      app.finding = null;
+    }
+  })();
+  return app.finding;
+}
+function showFound(result) {
+  const pick = result.consoles.find((found) => found.address === result.pick);
+  const notes = result.notes.length ? ` (${result.notes.join("; ")})` : "";
+  if (pick) {
+    useConsole(pick);
+    $("find-note").textContent = `Found ${describeConsole(pick)}.${pick.telemetry ? "" : pick.power === "rest mode" ? " Wake it and open GT7 before the race." : " Tracking connects once GT7 is open."}${notes}`;
+    return true;
+  }
+  if (!result.consoles.length) {
+    $("find-note").textContent = `No PlayStation answered. Check that it is on, and on the same network as this Mac, or type its address: on the PS5 it is under Settings, Network, Connection Status, View Connection Status.${notes}`;
+    return false;
+  }
+  $("find-note").textContent = `More than one console answered. Which is yours?${notes}`;
+  $("find-choices").replaceChildren(...result.consoles.map((found) => actionButton(describeConsole(found), () => {
+    useConsole(found);
+    $("find-choices").replaceChildren();
+    $("find-note").textContent = `Using ${consoleName(found)} at ${found.address}.`;
+  }, "small")));
+  return false;
+}
+
+// while tracking: the tracker itself asks, and is pointed at the console's new address if it moved
+function resetFindButton() {
+  app.findAsked = false;
+  $("find-ps5").disabled = false;
+  $("find-ps5").textContent = "Find the PS5";
+}
+function askForConsoles(asked) {
+  if (!app.child || $("find-ps5").disabled) return;
+  app.findAsked = asked;
+  app.lastFind = performance.now();
+  $("find-ps5").disabled = true;
+  if (asked) $("find-ps5").textContent = "Searching…";
+  send({ cmd: "discover" });
+}
+function switchConsole(found) {
+  send({ cmd: "console", ip: found.address });
+  useConsole(found);
+}
+function onConsoles(result) {
+  const asked = app.findAsked;
+  resetFindButton();
+  const pick = result.consoles.find((found) => found.address === result.pick);
+  const down = app.state && app.state.link.status !== "connected";
+  const where = (found) => `${consoleName(found)} at ${found.address}${found.power ? `, ${found.power}` : ""}`;
+  // the console the tracker is listening to answered: remember which console that is
+  const here = result.consoles.find((found) => found.address === result.current);
+  if (here?.id && !store.get("console_id", "")) store.set("console_id", here.id);
+  const known = store.get("console_id", "");
+  if (pick && pick.address !== result.current && down) {
+    // only the same console at a new address is followed without asking
+    if (pick.id && pick.id === known) {
+      switchConsole(pick);
+      banner(`The PlayStation has moved: ${where(pick)}. It was at ${result.current}. Now listening at the new address.`);
+      return;
+    }
+    if (!asked && app.offered !== pick.address) {
+      app.offered = pick.address;
+      banner(`No data from ${result.current}. ${consoleName(pick)} answers at ${pick.address}.`, false,
+        [actionButton("Listen to it instead", () => { banner(""); switchConsole(pick); }, "primary")]);
+      return;
+    }
+  }
+  // a search the app made by itself says nothing more
+  if (!asked) return;
+  if (!result.consoles.length) {
+    banner("No PlayStation answered on this network. Check that it is on, and on the same network as this Mac.", true);
+  } else if (pick && pick.address === result.current) {
+    banner(`${where(pick)}: the address is right. ${pick.power === "rest mode" ? "Wake the console and open GT7." : "If no data is arriving, check that GT7 is open."}`);
+  } else {
+    banner(pick ? `${where(pick)} answered, not ${result.current}.` : "More than one console answered. Which is yours?", false,
+      result.consoles.filter((found) => found.address !== result.current).map((found) => actionButton(`Use ${where(found)}`, () => { banner(""); switchConsole(found); })));
+  }
+}
+// with no data for ten seconds the app looks once by itself, then at most once a minute
+function watchLink(state) {
+  const now = performance.now();
+  if (app.sample || !app.child || !state || state.link.status === "connected" || state.session.status === "ended") { app.linkDownSince = null; return; }
+  app.linkDownSince ??= now;
+  if (now - app.linkDownSince >= 10_000 && (app.lastFind == null || now - app.lastFind >= 60_000)) askForConsoles(false);
+}
+
 async function startTracker(autoResume = false) {
   const desktop = app.desktop;
+  // with no address typed, the network is asked first
+  if (!$("ip").value.trim() && !autoResume && !(await findConsole())) return;
   const ip = $("ip").value.trim();
   const request = sessionRequest();
-  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) { $("setup-note").textContent = "Enter the PS5's IP address, four numbers separated by dots."; return; }
+  if (!ADDRESS.test(ip)) { $("setup-note").textContent = "Press Find my PS5, or enter its address: four numbers separated by dots."; return; }
   if (!(request.minutes > 0 && request.minutes <= 1440)) { $("setup-note").textContent = "Race length must be between 1 minute and 24 hours."; return; }
   if (Number.isNaN(parseLap($("expected").value))) { $("setup-note").textContent = "Write the expected lap time like 1:15.0, or leave it empty."; return; }
   for (const id of ["ip", "hours", "minutes", "expected", "folder", "compound"]) store.set(id, $(id).value);
   $("setup-note").textContent = "";
   app.autoResume = autoResume;
   try {
-    let folder = $("folder").value.trim().replace(/\/+$/, "");
-    if (folder.startsWith("~")) folder = (await desktop.os.homedir()) + folder.slice(1);
-    const python = `${folder}/.venv/bin/python`;
-    if (!(await desktop.fs.exists(python))) {
-      $("setup-note").textContent = `There is no Python environment at ${python}. In the project folder run: python3 -m venv .venv && source .venv/bin/activate && pip install -e .`;
-      return;
-    }
+    const project = await projectPython();
+    if (!project) return;
+    const { folder, python } = project;
     if (app.child) await app.child.kill().catch(() => {});
     app.buffer = "";
     const child = desktop.childProcess.spawn(python, ["-m", "gt7endurance.tools.serve"], { cwd: folder });
@@ -1766,6 +1923,8 @@ $("life-input").onchange = () => { const laps = parseInt($("life-input").value, 
 $("s-stops-use").onclick = () => { $("c-stops").value = String(app.state?.stint?.stops_needed ?? 0); $("c-loss").focus(); askCalculator(); };
 for (const id of ["ip", "hours", "minutes", "expected", "folder", "compound"]) $(id).value = store.get(id, $(id).value);
 $("start-button").onclick = () => startTracker(false);
+$("find-button").onclick = () => findConsole();
+$("find-ps5").onclick = () => askForConsoles(true);
 $("phone-button").onclick = () => {
   const hidden = $("phone-panel").classList.toggle("hidden");
   $("phone-button").setAttribute("aria-expanded", String(!hidden));
@@ -1798,6 +1957,9 @@ if (desktop?.fs) {
   if (permission === "granted" && $("ip").value.trim()) {
     $("setup-note").textContent = "Checking for a session that is still running…";
     startTrackerIfSessionRunning();
+  } else if (permission === "granted") {
+    // first use: look for the console without being asked
+    findConsole();
   }
 } else {
   const installable = (await desktop?.install.state().catch(() => "unavailable")) === "available";
