@@ -327,11 +327,13 @@ class Server:
                 "fuel_capacity": round(packet.fuel_capacity, 2),
                 "speed_kmh": round(packet.speed_kmh),
                 "paused": packet.paused,
+                # surface temperature, front left, front right, rear left, rear right
+                "tyre_temps": [round(t, 1) for t in packet.tyre_temps],
             },
             "laps": [
                 {"id": l.id, "run": l.run, "number": l.lap_number, "duration_ms": l.duration_ms,
                  "kind": l.kind, "excluded": l.excluded, "corrected": l.corrected,
-                 "source": l.source, "fuel_level": l.fuel_level,
+                 "source": l.source, "fuel_level": l.fuel_level, "tyre_temps": l.tyre_temps,
                  "counts_for_pace": l.duration_ms is not None and l.kind == pace_calc.NORMAL
                  and not l.excluded}
                 for l in self.store.laps(session.session_id)

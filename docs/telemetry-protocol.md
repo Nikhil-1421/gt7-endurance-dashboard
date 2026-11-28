@@ -125,6 +125,13 @@ therefore affects two laps, the one into the pits and the one out, and a stop wi
 refuelling leaves no trace in the fuel level. What the packets look like in the pit
 lane is still unknown, because none were saved.
 
+**Tyre temperatures.** In the lobby capture the four values sat at about 60 °C before
+the start. Over the two laps the fronts ranged from 53 to 82 °C and the rears from 58
+to 62 °C, and no value changed by more than 0.8 °C from one packet to the next. That
+fits a surface temperature in °C that moves with cornering and braking load. It has not
+been compared with the tyre display in the game, and the packet carries no inner or
+core temperature, wear or compound.
+
 ## Packet kinds
 
 | Kind | Heartbeat | Size | IV mask | Adds | Status |

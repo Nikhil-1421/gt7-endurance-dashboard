@@ -45,10 +45,15 @@ def format_clock(ms: int | None) -> str:
     return f"{seconds // 3600}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
 
 
-def print_lap(lap) -> None:
-    time_text = format_lap(lap.duration_ms) if lap.duration_ms is not None else "time missing"
-    note = "" if lap.kind == "normal" else f" ({lap.kind} lap, not used for pace)"
-    print(f"  lap {lap.lap_number}: {time_text}{note}  fuel {lap.fuel_level:.2f}", flush=True)
+def tyre_text(session: SessionTracker, lap_number: int) -> str:
+    stored = [l for l in session.store.laps(session.session_id) if l.lap_number == lap_number]
+    temps = stored[-1].tyre_temps if stored else None
+    if temps is None:
+        return ""
+    average = "/".join(f"{t:.0f}" for t in temps["average"])
+    peak = "/".join(f"{t:.0f}" for t in temps["peak"])
+    partial = "" if temps["complete"] else ", part of the lap"
+    return f"  tyres fl/fr/rl/rr avg {average} peak {peak}{partial}"
 
 
 def projection_text(outlook: Outlook) -> str:
@@ -97,6 +102,12 @@ def status_lines(session: SessionTracker, receiver: TelemetryReceiver) -> list[s
 
 
 async def run(ip: str, session: SessionTracker) -> None:
+    def print_lap(lap) -> None:
+        time_text = format_lap(lap.duration_ms) if lap.duration_ms is not None else "time missing"
+        note = "" if lap.kind == "normal" else f" ({lap.kind} lap, not used for pace)"
+        print(f"  lap {lap.lap_number}: {time_text}{note}  fuel {lap.fuel_level:.2f}"
+              f"{tyre_text(session, lap.lap_number)}", flush=True)
+
     session.on_lap = print_lap
     session.on_change = lambda message: print(message, flush=True)
     CAPTURES.mkdir(parents=True, exist_ok=True)

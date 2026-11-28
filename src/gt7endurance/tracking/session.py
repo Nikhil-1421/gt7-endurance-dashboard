@@ -27,6 +27,7 @@ from gt7endurance.tracking import clockrate
 from gt7endurance.tracking.clock import NOT_STARTED, RUNNING, SessionClock, wall_clock_ms
 from gt7endurance.tracking.laps import KIND_START, LapEvent, LapTracker, TrackerState
 from gt7endurance.tracking.track import TrackDetector
+from gt7endurance.tracking.tyres import TyreAccumulator
 
 GAP_EVENT_PACKETS = 60
 SILENCE_EVENT_NS = 1_000_000_000
@@ -70,6 +71,7 @@ class SessionTracker:
         self.clock_mode = session.clock_mode
         self.clock.rate = clockrate.rate(session.clock_mode)
         self._track_detector = TrackDetector() if session.track_id is None else None
+        self._tyres = TyreAccumulator()
         # while armed, the last lap count seen is persisted so that a restart
         # between "on the grid" and "lap 1" still starts the clock
         self._armed_lap_count = session.tracker.lap_count if clock.status == NOT_STARTED else None
@@ -152,7 +154,10 @@ class SessionTracker:
             self.store.log_event(self.session_id, "game_session_restarted", {
                 "run": after.run, "packet_id": sample.packet.packet_id}, elapsed_ms)
         if laps:
-            rejected = self.store.record_laps(self.session_id, laps, elapsed_ms, after)
+            # tyre figures belong to a lap only when that one lap was the whole of what was seen
+            tyres = self._tyres.take(complete=laps[-1].ticks is not None)
+            tyre_temps = {laps[0].lap_number: tyres.as_dict()} if len(laps) == 1 and tyres else {}
+            rejected = self.store.record_laps(self.session_id, laps, elapsed_ms, after, tyre_temps)
             self._calibrate_clock(laps, elapsed_ms)
             if self.on_lap is not None:
                 for lap in laps:
@@ -160,6 +165,9 @@ class SessionTracker:
                         self.on_lap(lap)
         elif after != before:
             self.store.save_tracker(self.session_id, after)
+            self._tyres.reset()
+        if sample.packet.lap_count >= 1 and not sample.packet.paused and not sample.packet.loading:
+            self._tyres.add(sample.packet.tyre_temps)
 
         if self._last_touch_ns is None or sample.received_ns - self._last_touch_ns >= TOUCH_INTERVAL_NS:
             self.store.touch(self.session_id)
@@ -178,6 +186,8 @@ class SessionTracker:
         if previous == 0 and lap_count == 1:
             self.clock.start(at_ns=sample.received_ns)
             self.laps = LapTracker.started_at(sample)
+            self._tyres.reset()
+            self._tyres.add(sample.packet.tyre_temps)
             self._last_received_ns = sample.received_ns
             self._started(START_ON_LAP_COUNTER, sample.packet.packet_id, observed)
         elif lap_count != previous:

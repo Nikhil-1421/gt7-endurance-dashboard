@@ -95,7 +95,7 @@ main { flex: 1; min-height: 0; overflow: auto; padding: 16px 18px 18px; display:
 .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 
 /* dashboard */
-.hero { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 14px; }
+.hero { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(200px, 0.5fr); gap: 14px; }
 .big { font-family: var(--display); font-weight: 700; line-height: 0.95; letter-spacing: -0.01em; }
 #laps-to-go { font-size: clamp(72px, 13vw, 150px); color: var(--projection); }
 #time-left { font-size: clamp(48px, 8vw, 92px); }
@@ -112,8 +112,14 @@ main { flex: 1; min-height: 0; overflow: auto; padding: 16px 18px 18px; display:
 .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-width: 0; }
 .tile .value { font-family: var(--display); font-size: 30px; font-weight: 600; line-height: 1.1; margin-top: 2px; }
 .tile .note { font-size: 11px; color: var(--dim); }
+.tyres { display: flex; flex-direction: column; gap: 8px; }
+.tyre-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: 1; }
+.tyre { display: flex; flex-direction: column; justify-content: center; border-radius: 8px; padding: 6px 12px; background: var(--ground); min-height: 64px; }
+.tyre span { font-size: 11px; letter-spacing: 0.1em; color: var(--ink); opacity: 0.75; }
+.tyre b { font-family: var(--display); font-size: 40px; font-weight: 600; line-height: 1; }
+.tyres .note { font-size: 11px; color: var(--dim); }
 .estimate::before { content: "~"; color: var(--dim); margin-right: 1px; }
-.stale-data .tile .value, .stale-data #time-left { opacity: 0.55; }
+.stale-data .tile .value, .stale-data #time-left, .stale-data .tyre b { opacity: 0.55; }
 
 .lower { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 14px; min-height: 240px; }
 .lower .panel { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
@@ -137,8 +143,14 @@ td.actions { text-align: right; }
 .legend .projection-text b { color: var(--projection); }
 #log { font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: var(--dim); white-space: pre-wrap; max-height: 120px; overflow: auto; }
 
+@media (max-width: 1020px) {
+  .hero { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+  .hero .tyres { grid-column: 1 / -1; }
+  .hero .tyre-grid { grid-template-columns: repeat(4, 1fr); }
+}
 @media (max-width: 760px) {
   .hero, .lower { grid-template-columns: minmax(0, 1fr); }
+  .hero .tyre-grid { grid-template-columns: 1fr 1fr; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .bar > div { transition: width 0.9s linear; }
@@ -203,6 +215,16 @@ td.actions { text-align: right; }
           <span class="chip" id="adjust-chip"></span>
         </div>
       </div>
+      <div class="panel tyres">
+        <div class="eyebrow">Tyre surface, °C</div>
+        <div class="tyre-grid">
+          <div class="tyre" id="ty-fl"><span>FRONT LEFT</span><b>–</b></div>
+          <div class="tyre" id="ty-fr"><span>FRONT RIGHT</span><b>–</b></div>
+          <div class="tyre" id="ty-rl"><span>REAR LEFT</span><b>–</b></div>
+          <div class="tyre" id="ty-rr"><span>REAR RIGHT</span><b>–</b></div>
+        </div>
+        <div class="note">Measured, live. Colour runs from 40 °C, blue, to 110 °C, red.</div>
+      </div>
     </div>
 
     <div class="tiles" id="tiles">
@@ -220,7 +242,7 @@ td.actions { text-align: right; }
         <div class="eyebrow">Laps</div>
         <div class="scroll">
           <table>
-            <thead><tr><th>Lap</th><th>Time</th><th>Fuel used</th><th></th><th></th></tr></thead>
+            <thead><tr><th>Lap</th><th>Time</th><th>Fuel used</th><th title="Average surface temperature over the lap: front left, front right, rear left, rear right">Tyres avg °C</th><th></th><th></th></tr></thead>
             <tbody id="lap-rows"></tbody>
           </table>
         </div>
@@ -294,6 +316,25 @@ function setText(id, text, estimate = false) {
   node.classList.toggle("estimate", estimate && text !== "–");
 }
 function plural(n, word) { return `${n} ${word}${n === 1 ? "" : "s"}`; }
+
+function tyreTint(celsius) {
+  // colour only places the reading on a 40 to 110 degree scale; it does not judge it
+  const position = Math.min(1, Math.max(0, (celsius - 40) / 70));
+  const cool = [36, 64, 92], hot = [162, 59, 42];
+  return `rgb(${cool.map((c, i) => Math.round(c + (hot[i] - c) * position)).join(" ")})`;
+}
+function showTyres(temps) {
+  ["ty-fl", "ty-fr", "ty-rl", "ty-rr"].forEach((id, i) => {
+    const cell = $(id), value = temps ? temps[i] : null;
+    cell.querySelector("b").textContent = value == null ? "–" : value.toFixed(0);
+    cell.style.background = value == null ? "" : tyreTint(value);
+  });
+}
+function tyreSummary(temps) {
+  if (!temps) return "–";
+  const [fl, fr, rl, rr] = temps.average.map((t) => t.toFixed(0));
+  return `${fl} ${fr} · ${rl} ${rr}${temps.complete ? "" : " (part)"}`;
+}
 
 // banner and log
 
@@ -395,6 +436,7 @@ function render() {
   setText("t-fastest", lap(pace.fastest_ms));
   setText("t-fuel", live ? `${live.fuel_level.toFixed(1)} l` : "–");
   $("t-fuel-note").textContent = live ? `of ${live.fuel_capacity.toFixed(0)} l${live.is_live ? "" : ", last known"}` : "";
+  showTyres(live?.tyre_temps);
 
   renderLaps(laps, pace.fastest_ms);
   renderScenarios(state.scenarios);
@@ -419,6 +461,9 @@ function renderLaps(laps, fastestMs) {
     const used = previousFuel != null && item.fuel_level != null ? previousFuel - item.fuel_level : null;
     row.append(el("td", "num", used != null && used >= 0 ? `${used.toFixed(2)} l` : "–"));
     previousFuel = item.fuel_level;
+    const tyres = el("td", "num", tyreSummary(item.tyre_temps));
+    if (item.tyre_temps) tyres.title = `Peak ${item.tyre_temps.peak.map((t) => t.toFixed(0)).join(" ")}, lowest ${item.tyre_temps.low.map((t) => t.toFixed(0)).join(" ")}`;
+    row.append(tyres);
     const tags = el("td");
     if (item.kind !== "normal") tags.append(el("span", `tag ${item.kind}`, `${item.kind} lap`));
     if (item.excluded) tags.append(el("span", "tag", "excluded"));
@@ -438,7 +483,7 @@ function renderLaps(laps, fastestMs) {
   if (!rows.length) {
     const empty = el("tr");
     const cell = el("td", "", "No laps recorded yet.");
-    cell.colSpan = 5;
+    cell.colSpan = 6;
     cell.style.color = "var(--dim)";
     empty.append(cell);
     rows.push(empty);
@@ -645,7 +690,10 @@ function sampleLaps() {
     const kind = number === 1 ? "start" : number === 43 || number === 44 ? "pit" : "normal";
     const duration_ms = number === 1 ? 75934 : recent[number] ?? 74727 + spread[number % 5] + (number <= 19 ? 1 : 0);
     const fuel_level = number <= 42 ? 100 - 1.95 * number : 98.6 - 1.95 * (number - 43);
-    laps.push({ id: number, run: 1, number, duration_ms, kind, excluded: false, corrected: false, source: "telemetry", fuel_level, counts_for_pace: kind === "normal" });
+    const warm = number < 44 ? Math.min(number, 6) : Math.min(number - 43, 6);
+    const average = [58 + warm * 1.1, 60 + warm * 1.6, 57 + warm * 0.7, 58 + warm * 0.9];
+    const tyre_temps = { average, low: average.map((t) => t - 4), peak: average.map((t, i) => t + (i < 2 ? 14 : 3)), samples: 4470, complete: true };
+    laps.push({ id: number, run: 1, number, duration_ms, kind, excluded: false, corrected: false, source: "telemetry", fuel_level, tyre_temps, counts_for_pace: kind === "normal" });
   }
   return laps;
 }
@@ -653,7 +701,7 @@ const SAMPLE = {
   type: "state",
   link: { status: "connected", age_ms: 9, bound: true, accepted: 216480, missed: 0, rejected: 0, handler_errors: 0, last_error: null },
   session: { id: 0, status: "running", finished: false, duration_ms: 7200000, elapsed_ms: 3611400, remaining_ms: 3588600, car: "AMG GT3 '20", car_code: 3531, track: "Willow Springs International Raceway: Big Willow", clock_mode: "real", clock_adjust_ms: 0, armed_lap_count: 1, capture_file: null },
-  live: { is_live: true, lap_count: 48, current_lap_ms: 31200, fuel_level: 90.0, fuel_capacity: 100, speed_kmh: 214, paused: false },
+  live: { is_live: true, lap_count: 48, current_lap_ms: 31200, fuel_level: 90.0, fuel_capacity: 100, speed_kmh: 214, paused: false, tyre_temps: [71.4, 78.9, 63.2, 66.8] },
   laps: sampleLaps(),
   pit_stops: [], planned_pit_losses_remaining_ms: [],
   pace: { eligible_laps: 44, overall_ms: 74699, rolling_ms: 74503, rolling_laps: 5, rolling_window: 5, last_ms: 74190, fastest_ms: 74190, slowest_ms: 74988 },

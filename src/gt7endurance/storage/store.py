@@ -13,7 +13,7 @@ from pathlib import Path
 from gt7endurance.tracking.clock import ClockState, wall_clock_ms
 from gt7endurance.tracking.laps import LapEvent, TrackerState
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 MAX_DURATION_MS = 24 * 60 * 60 * 1000
 
 _SCHEMA = """
@@ -53,6 +53,7 @@ create table laps (
     packet_id integer,
     fuel_level real,
     ticks integer,
+    tyre_temps text,
     unique (session_id, run, lap_number)
 );
 create table pit_stops (
@@ -86,6 +87,9 @@ _MIGRATIONS = {
     2: """
         alter table sessions add column clock_mode text;
         alter table laps add column ticks integer;
+    """,
+    3: """
+        alter table laps add column tyre_temps text;
     """,
 }
 
@@ -142,6 +146,7 @@ class StoredLap:
     packet_id: int | None
     fuel_level: float | None
     ticks: int | None
+    tyre_temps: dict | None
 
 
 @dataclass(frozen=True)
@@ -263,12 +268,13 @@ class Store:
     # laps
 
     def record_laps(self, session_id, laps: list[LapEvent], completed_elapsed_ms,
-                    tracker: TrackerState) -> list[LapEvent]:
+                    tracker: TrackerState, tyre_temps: dict | None = None) -> list[LapEvent]:
         """store newly detected laps and the tracker state that follows them, atomically.
 
         a lap that is already stored is not written again; it is returned so the
-        caller can report it.
+        caller can report it. tyre_temps maps a lap number to that lap's figures.
         """
+        tyre_temps = tyre_temps or {}
         rejected = []
         with self._db:
             for lap in laps:
@@ -288,10 +294,13 @@ class Store:
                     "insert into laps (session_id, run, lap_number, duration_ms,"
                     " original_duration_ms, source, kind, boundary_observed,"
                     " boundary_gap_packets, completed_elapsed_ms, recorded_wall_ms, packet_id,"
-                    " fuel_level, ticks) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " fuel_level, ticks, tyre_temps)"
+                    " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (session_id, lap.run, lap.lap_number, lap.duration_ms, lap.duration_ms,
                      lap.source, lap.kind, lap.boundary_observed, lap.boundary_gap_packets,
-                     elapsed, self._wall_ms(), lap.packet_id, lap.fuel_level, lap.ticks),
+                     elapsed, self._wall_ms(), lap.packet_id, lap.fuel_level, lap.ticks,
+                     json.dumps(tyre_temps[lap.lap_number]) if lap.lap_number in tyre_temps
+                     else None),
                 )
                 self._event(session_id, completed_elapsed_ms, "lap_recorded", {
                     "run": lap.run, "lap_number": lap.lap_number,
@@ -315,6 +324,7 @@ class Store:
                 completed_elapsed_ms=r["completed_elapsed_ms"],
                 recorded_wall_ms=r["recorded_wall_ms"], packet_id=r["packet_id"],
                 fuel_level=r["fuel_level"], ticks=r["ticks"],
+                tyre_temps=json.loads(r["tyre_temps"]) if r["tyre_temps"] else None,
             )
             for r in rows
         ]

@@ -252,7 +252,7 @@ def test_database_uses_write_ahead_logging_and_a_schema_version(tmp_path):
     Store(path).close()
     raw = sqlite3.connect(path)
     assert raw.execute("pragma journal_mode").fetchone()[0] == "wal"
-    assert raw.execute("pragma user_version").fetchone()[0] == 3
+    assert raw.execute("pragma user_version").fetchone()[0] == 4
     raw.execute("pragma user_version = 99")
     raw.commit()
     raw.close()
@@ -321,10 +321,23 @@ def test_version_1_database_is_upgraded_in_place(tmp_path):
     assert (session.car_code, session.track_id) == (None, None)
     assert session.config.planned_pit_losses_ms == ()
     assert session.tracker == TrackerState(run=1, lap_count=12)
-    assert [(l.duration_ms, l.ticks) for l in upgraded.laps(1)] == [(106_000, None)]
+    assert [(l.duration_ms, l.ticks, l.tyre_temps) for l in upgraded.laps(1)] == [
+        (106_000, None, None)]
     assert session.clock_mode is None
     upgraded.close()
 
     raw = sqlite3.connect(path)
-    assert raw.execute("pragma user_version").fetchone()[0] == 3
+    assert raw.execute("pragma user_version").fetchone()[0] == 4
     raw.close()
+
+
+def test_tyre_temperatures_are_stored_with_their_lap(store):
+    session_id = store.create_session(CONFIG)
+    events, state = lap_events((1, None), (2, 83_900), (3, 91_000))
+    figures = {"average": [57.4, 58.7, 59.8, 60.2], "low": [54.7, 54.4, 59.0, 58.8],
+               "peak": [70.1, 81.9, 60.8, 61.8], "samples": 5029, "complete": True}
+    store.record_laps(session_id, events, 181_498, state, {1: figures})
+
+    first, second = store.laps(session_id)
+    assert first.tyre_temps == figures
+    assert second.tyre_temps is None

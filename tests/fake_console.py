@@ -66,6 +66,7 @@ def main() -> None:
                     fuel_level=max(0.0, 100.0 - packet_id / 600),
                     speed_mps=55.0,
                     car_code=3531,
+                    tyre_temps=(60.0 + packet_id % 600 / 30, 61.0, 58.5, 59.0),
                 ),
                 client,
             )

@@ -62,8 +62,13 @@ header { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; jus
 .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; min-width: 0; }
 .tile .value { font-family: var(--display); font-size: 30px; font-weight: 600; line-height: 1.1; }
 .tile .note { font-size: 11px; color: var(--dim); }
+.tile.tyres { grid-column: span 2; }
+.tyre-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 4px 0; }
+.tyre { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; border-radius: 6px; padding: 2px 12px; background: var(--ground); }
+.tyre span { font-size: 11px; letter-spacing: 0.08em; opacity: 0.75; }
+.tyre b { font-family: var(--display); font-size: 30px; font-weight: 600; line-height: 1.15; }
 .estimate::before { content: "~"; color: var(--dim); }
-.stale .tile .value, .stale #time-left { opacity: 0.55; }
+.stale .tile .value, .stale #time-left, .stale .tyre b { opacity: 0.55; }
 table { width: 100%; border-collapse: collapse; }
 td { padding: 6px 8px 6px 0; border-top: 1px solid var(--line); white-space: nowrap; }
 tr:first-child td { border-top: 0; }
@@ -104,6 +109,16 @@ tr.fastest td.time { color: var(--fastest); }
     <div class="tile"><div class="eyebrow">Rolling average</div><div class="value" id="t-rolling">–</div><div class="note" id="t-rolling-note"></div></div>
     <div class="tile"><div class="eyebrow">Fastest lap</div><div class="value" id="t-fastest" style="color: var(--fastest);">–</div></div>
     <div class="tile"><div class="eyebrow">Fuel</div><div class="value" id="t-fuel">–</div><div class="note" id="t-fuel-note"></div></div>
+    <div class="tile tyres">
+      <div class="eyebrow">Tyre surface, °C</div>
+      <div class="tyre-grid">
+        <div class="tyre" id="ty-fl"><span>FL</span><b>–</b></div>
+        <div class="tyre" id="ty-fr"><span>FR</span><b>–</b></div>
+        <div class="tyre" id="ty-rl"><span>RL</span><b>–</b></div>
+        <div class="tyre" id="ty-rr"><span>RR</span><b>–</b></div>
+      </div>
+      <div class="note">colour runs from 40 °C, blue, to 110 °C, red</div>
+    </div>
   </div>
   <div class="panel">
     <div class="eyebrow" style="margin-bottom: 6px;">Latest laps</div>
@@ -139,6 +154,19 @@ function el(tag, className, text) {
 function setValue(id, text, estimate = false) {
   $(id).textContent = text;
   $(id).classList.toggle("estimate", estimate && text !== "–");
+}
+function tyreTint(celsius) {
+  // colour only places the reading on a 40 to 110 degree scale; it does not judge it
+  const position = Math.min(1, Math.max(0, (celsius - 40) / 70));
+  const cool = [36, 64, 92], hot = [162, 59, 42];
+  return `rgb(${cool.map((c, i) => Math.round(c + (hot[i] - c) * position)).join(" ")})`;
+}
+function showTyres(temps) {
+  ["ty-fl", "ty-fr", "ty-rl", "ty-rr"].forEach((id, i) => {
+    const cell = $(id), value = temps ? temps[i] : null;
+    cell.querySelector("b").textContent = value == null ? "–" : value.toFixed(0);
+    cell.style.background = value == null ? "" : tyreTint(value);
+  });
 }
 function plural(n, word) { return `${n} ${word}${n === 1 ? "" : "s"}`; }
 function notice(text) {
@@ -210,6 +238,7 @@ function render(state) {
   setValue("t-fastest", lap(pace.fastest_ms));
   setValue("t-fuel", live ? `${live.fuel_level.toFixed(1)} l` : "–");
   $("t-fuel-note").textContent = live ? `of ${live.fuel_capacity.toFixed(0)} l` : "";
+  showTyres(live ? live.tyre_temps : null);
 
   const rows = laps.slice(-8).reverse().map((item) => {
     const row = el("tr", item.counts_for_pace ? "" : "uncounted");

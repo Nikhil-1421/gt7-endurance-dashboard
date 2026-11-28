@@ -76,6 +76,10 @@ def test_serve_runs_a_session_from_commands_and_reports_state(tmp_path):
         assert [lap["number"] for lap in state["laps"][:3]] == [1, 2, 3]
         assert [lap["kind"] for lap in state["laps"][:3]] == ["start", "normal", "normal"]
         assert state["laps"][0]["counts_for_pace"] is False
+        assert len(state["live"]["tyre_temps"]) == 4 and state["live"]["tyre_temps"][1] == 61.0
+        tyres = state["laps"][1]["tyre_temps"]
+        assert tyres["complete"] and tyres["average"][1:] == [61.0, 58.5, 59.0]
+        assert 60.0 <= tyres["low"][0] <= tyres["average"][0] <= tyres["peak"][0] <= 80.0
         assert 900 < state["pace"]["rolling_ms"] < 1100
         projection = state["projection"]["at_pace"]
         assert projection["pit_loss_ms"] == 2000

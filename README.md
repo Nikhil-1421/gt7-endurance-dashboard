@@ -50,6 +50,8 @@ race starts. From there it runs by itself:
 - the track is recognised at the first crossing of the finish line;
 - each completed lap is printed and stored (lap 1 is a start lap and is kept out of
   pace);
+- each lap's tyre surface temperatures are stored with it: the average, lowest and
+  highest reading for each of the four tyres;
 - every five seconds it prints elapsed and remaining time, an estimated current lap
   time, and the projected number of laps still to come, counting the lap that will be
   in progress when the time runs out, since a GT7 timed race lets you finish it.
@@ -78,7 +80,8 @@ python -m gt7endurance.tools.watch 127.0.0.1
 The dashboard is a Claude artifact, [GT7 Endurance Tracker](https://claude.ai/artifact/MG47KrMyz2Uq4HzMTcsu43),
 installed as a Mac app from the Claude desktop app. Installed, it starts the tracker
 itself (`python -m gt7endurance.tools.serve` from this folder's `.venv`) and shows what
-it reports: laps to go, time remaining, pace, the lap list and a pace calculator.
+it reports: laps to go, time remaining, live tyre temperatures, pace, the lap list
+with each lap's average tyre temperatures, and a pace calculator.
 Its source is `app/index.html`.
 
 It needs this project folder with its `.venv` set up as above, and it only works as the
@@ -93,8 +96,8 @@ stdin and reporting JSON on stdout. The commands are listed at the top of that f
 While the app is tracking, the tracker also serves a read-only page on the Mac's
 network address, port 8377 (the next free port if that one is taken). Press **Phone**
 in the app for the address and a QR code, and open it in the phone's browser. The phone
-must be on the same Wi-Fi as the Mac. The page shows laps to go, time remaining, pace
-and the latest laps, refreshed every second; nothing can be changed from it. It is
+must be on the same Wi-Fi as the Mac. The page shows laps to go, time remaining, pace,
+tyre temperatures and the latest laps, refreshed every second; nothing can be changed from it. It is
 plain HTTP on the local network with no password, so anyone on that Wi-Fi who has the
 address can see it.
 
@@ -116,6 +119,7 @@ src/gt7endurance/tracking/
     laps.py         lap detection
     session.py      clock + laps + storage for one session
     track.py        track recognition from position
+    tyres.py        tyre temperatures over a lap
 src/gt7endurance/calc/
     pace.py         averages, fastest, which laps count
     prediction.py   remaining laps, required pace
@@ -133,7 +137,7 @@ src/gt7endurance/web/
     share.py        read-only web server for the phone view
     phone.html      the phone page
 app/index.html      the dashboard artifact's page
-tests/              335 tests, fixtures (including a PS5 capture), and a fake console
+tests/              345 tests, fixtures (including a PS5 capture), and a fake console
 docs/
     assessment.md           architecture, feature mapping, gaps, plan
     calculations.md         pace and remaining-lap method, worked examples

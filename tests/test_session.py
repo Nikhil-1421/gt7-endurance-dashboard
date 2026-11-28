@@ -105,6 +105,72 @@ def test_armed_session_starts_itself_names_car_and_track_and_records_laps(tmp_pa
     assert events[3].elapsed_ms == elapsed_between(capture, START, LAP_1_DONE)
 
 
+def test_tyre_temperatures_are_tracked_per_lap_from_the_capture(tmp_path, capture):
+    time = FakeTime(mono_ns=capture[0][0])
+    store, session = new_session(tmp_path, time)
+    replay(session, time, capture)
+
+    first, second = [lap.tyre_temps for lap in store.laps(session.session_id)]
+    # front left, front right, rear left, rear right, in degrees c at the tyre surface
+    near = lambda values: pytest.approx(values, abs=0.06)
+    assert first["average"] == near([57.4, 58.7, 59.8, 60.2])
+    assert first["peak"] == near([70.1, 81.9, 60.8, 61.8])
+    assert first["low"] == near([54.7, 54.4, 59.0, 58.8])
+    assert second["average"] == near([58.5, 58.0, 59.9, 59.6])
+    assert second["peak"] == near([74.1, 75.5, 61.5, 61.3])
+    # one reading per packet of the lap, and every packet of both laps was seen
+    assert (first["samples"], second["samples"]) == (5029, 5455)
+    assert first["complete"] and second["complete"]
+    for lap in (first, second):
+        assert all(lo <= avg <= hi for lo, avg, hi in zip(lap["low"], lap["average"], lap["peak"]))
+
+
+def test_tyre_temperatures_of_a_partly_seen_lap_are_marked_incomplete(tmp_path, capture):
+    time = FakeTime(mono_ns=capture[0][0])
+    store, session = new_session(tmp_path, time)
+    replay(session, time, capture[:8000])
+    store.close()
+
+    later = FakeTime(mono_ns=capture[8000][0], wall_ms=time.wall)
+    store = Store(tmp_path / "sessions.db", wall_ms=later.wall_ms)
+    resumed = SessionTracker.resume(store, session.session_id, later.mono_ns, later.wall_ms)
+    replay(resumed, later, capture[8000:])
+
+    first, second = [lap.tyre_temps for lap in store.laps(session.session_id)]
+    assert first["complete"] is True
+    assert (second["complete"], second["samples"]) == (False, LAP_2_DONE - 8000)
+
+
+def test_laps_missed_while_away_get_no_tyre_temperatures(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time)
+    feed(session, time, [(0, None), (1, None), (2, 84_000)])
+    feed(session, time, [(5, 92_000)], start_id=30_000)
+    assert [lap.tyre_temps is None for lap in store.laps(session.session_id)] == [
+        False, True, True, True]
+
+
+def test_paused_packets_stay_out_of_a_laps_tyre_temperatures(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time)
+
+    def send(packet_id, lap_count, temp, flags=1, last_lap=-1):
+        packet = decode(build_plain(packet_id=packet_id, lap_count=lap_count, flags=flags,
+                                    last_lap_raw=last_lap, tyre_temps=(temp,) * 4))
+        time.follow(packet_id * TICK_NS)
+        session.on_sample(TelemetrySample(packet, packet_id * TICK_NS, 0, False))
+
+    send(1000, 0, 60.0)
+    send(1001, 1, 60.0)
+    send(1002, 1, 80.0)
+    for packet_id in range(1003, 1013):
+        send(packet_id, 1, 20.0, flags=1 | 2)
+    send(1013, 2, 70.0, last_lap=84_000)
+
+    tyres = store.laps(session.session_id)[0].tyre_temps
+    assert (tyres["samples"], tyres["average"][0], tyres["low"][0]) == (2, 70.0, 60.0)
+
+
 def test_outlook_at_the_end_of_the_capture(tmp_path, capture):
     time = FakeTime(mono_ns=capture[0][0])
     store, session = new_session(tmp_path, time)
