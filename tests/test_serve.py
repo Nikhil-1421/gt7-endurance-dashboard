@@ -6,6 +6,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -83,6 +84,16 @@ def test_serve_runs_a_session_from_commands_and_reports_state(tmp_path):
         assert {s["label"] for s in state["scenarios"]} == {
             "Rolling average", "Overall average", "Last lap", "Fastest lap"}
         assert state["session"]["capture_file"].endswith(".gt7cap")
+
+        # the same state is served, read-only, for a phone on the network
+        share = state["share"]
+        assert share["url"] == f"http://127.0.0.1:{share['port']}" and hello["share_port"] == share["port"]
+        with urllib.request.urlopen(share["url"] + "/state", timeout=5) as response:
+            shared = json.loads(response.read())
+        assert shared["state"]["session"]["id"] == state["session"]["id"]
+        assert len(shared["state"]["laps"]) >= 3 and shared["seq"] > 0
+        with urllib.request.urlopen(share["url"] + "/", timeout=5) as response:
+            assert b"Laps to go" in response.read()
 
         serve.send(cmd="calc", id=7, pace_ms=2000, laps=10, pit_losses_ms=[])
         reply = serve.read(lambda m: m["type"] == "reply")

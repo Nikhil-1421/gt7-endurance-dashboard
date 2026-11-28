@@ -88,6 +88,16 @@ process but not the session, which carries on when the app is opened again.
 `tools/serve.py` is the same tracker as `tools/track.py`, driven by JSON commands on
 stdin and reporting JSON on stdout. The commands are listed at the top of that file.
 
+### On a phone
+
+While the app is tracking, the tracker also serves a read-only page on the Mac's
+network address, port 8377 (the next free port if that one is taken). Press **Phone**
+in the app for the address and a QR code, and open it in the phone's browser. The phone
+must be on the same Wi-Fi as the Mac. The page shows laps to go, time remaining, pace
+and the latest laps, refreshed every second; nothing can be changed from it. It is
+plain HTTP on the local network with no password, so anyone on that Wi-Fi who has the
+address can see it.
+
 ## Layout
 
 ```
@@ -119,8 +129,11 @@ src/gt7endurance/tools/
     record.py       capture to a file
     track.py        track a session in the terminal
     serve.py        the tracker driven by the dashboard app
+src/gt7endurance/web/
+    share.py        read-only web server for the phone view
+    phone.html      the phone page
 app/index.html      the dashboard artifact's page
-tests/              331 tests, fixtures (including a PS5 capture), and a fake console
+tests/              335 tests, fixtures (including a PS5 capture), and a fake console
 docs/
     assessment.md           architecture, feature mapping, gaps, plan
     calculations.md         pace and remaining-lap method, worked examples

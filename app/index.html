@@ -68,6 +68,14 @@ header button, header .pill { app-region: no-drag; }
 .pill.disconnected .dot, .pill.stopped .dot { background: var(--bad); }
 .pill.disconnected, .pill.stopped { border-color: var(--bad); }
 
+#phone-panel {
+  display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: center; padding: 14px 18px;
+  border-bottom: 1px solid var(--line); background: var(--panel);
+}
+#phone-panel canvas { border-radius: 8px; background: #fff; }
+#phone-panel p { margin: 6px 0 0; color: var(--dim); max-width: 56ch; }
+.phone-url { font-family: var(--display); font-size: 28px; font-weight: 600; user-select: text; }
+
 #banner {
   padding: 8px 18px; background: #2a2412; border-bottom: 1px solid #4a3d14; color: var(--warn);
   display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;
@@ -143,8 +151,17 @@ td.actions { text-align: right; }
   <span class="spacer"></span>
   <span class="pill" id="clock-pill" title="Which clock the game is timing this session on"><span id="clock-text">clock not checked yet</span></span>
   <span class="pill waiting" id="link-pill"><span class="dot"></span><span id="link-text">not connected</span></span>
+  <button id="phone-button" class="hidden" type="button" aria-expanded="false">Phone</button>
   <button id="end-button" class="danger hidden" type="button">End session</button>
 </header>
+<div id="phone-panel" class="hidden">
+  <canvas id="phone-qr" width="168" height="168" aria-hidden="true"></canvas>
+  <div>
+    <div class="eyebrow">Watch on your phone</div>
+    <div class="phone-url" id="phone-url"></div>
+    <p>Scan the code or type the address into the phone's browser. The phone has to be on the same Wi-Fi as this Mac. It only shows the race: nothing can be changed from it. Set the phone's screen not to lock while you race.</p>
+  </div>
+</div>
 <div id="banner" class="hidden"><span id="banner-text"></span><span class="row" id="banner-actions"></span></div>
 
 <main>
@@ -236,6 +253,7 @@ td.actions { text-align: right; }
   </section>
 </main>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script type="module">
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -305,6 +323,10 @@ function render() {
   $("setup").classList.toggle("hidden", Boolean(state) || !app.desktop?.fs);
   $("dash").classList.toggle("hidden", !state);
   $("end-button").classList.toggle("hidden", !state || app.sample);
+  const shareUrl = state && !app.sample ? state.share?.url : null;
+  $("phone-button").classList.toggle("hidden", !shareUrl);
+  if (!shareUrl) $("phone-panel").classList.add("hidden");
+  else if (shareUrl !== app.shareUrl) drawPhoneCode(shareUrl);
   if (!state) return;
 
   const { session, link, live, pace, projection, laps } = state;
@@ -573,6 +595,29 @@ async function startTracker(autoResume = false) {
   }
 }
 
+// phone view
+
+function drawPhoneCode(url) {
+  app.shareUrl = url;
+  $("phone-url").textContent = url.replace(/^http:\/\//, "");
+  const canvas = $("phone-qr");
+  canvas.classList.toggle("hidden", typeof qrcode !== "function");
+  if (typeof qrcode !== "function") return;
+  const code = qrcode(0, "M");
+  code.addData(url);
+  code.make();
+  const count = code.getModuleCount(), quiet = 3, size = canvas.width / (count + quiet * 2);
+  const c = canvas.getContext("2d");
+  c.fillStyle = "#fff";
+  c.fillRect(0, 0, canvas.width, canvas.height);
+  c.fillStyle = "#14161a";
+  for (let row = 0; row < count; row++) {
+    for (let column = 0; column < count; column++) {
+      if (code.isDark(row, column)) c.fillRect((column + quiet) * size, (row + quiet) * size, Math.ceil(size), Math.ceil(size));
+    }
+  }
+}
+
 // icon
 
 function drawIcon() {
@@ -629,6 +674,10 @@ const SAMPLE = {
 
 for (const id of ["ip", "hours", "minutes", "expected", "folder"]) $(id).value = store.get(id, $(id).value);
 $("start-button").onclick = () => startTracker(false);
+$("phone-button").onclick = () => {
+  const hidden = $("phone-panel").classList.toggle("hidden");
+  $("phone-button").setAttribute("aria-expanded", String(!hidden));
+};
 $("end-button").onclick = () => {
   if (!app.endArmed) { app.endArmed = true; $("end-button").textContent = "Press again to end"; setTimeout(() => { app.endArmed = false; $("end-button").textContent = "End session"; }, 4000); return; }
   $("end-button").textContent = "End session";

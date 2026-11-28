@@ -8,6 +8,9 @@ second while a session is attached, plus "notice", "reply" and "error"
 messages. this is what the dashboard app talks to. closing stdin stops the
 process and leaves a running session running, to be resumed later.
 
+while it runs it also serves a read-only page for a phone on the same network
+(web/share.py). the address is in each state message under "share".
+
 commands (fields in brackets are optional):
     {"cmd": "new", "ip": ..., "minutes": ..., ["expected_lap_ms"], ["rolling_window"],
      ["planned_pit_losses_ms"], ["start_now"]}
@@ -34,6 +37,7 @@ from gt7endurance.telemetry import TelemetryPipeline, TelemetryReceiver, data_ag
 from gt7endurance.telemetry.capture import CaptureWriter
 from gt7endurance.tracking.clock import RUNNING
 from gt7endurance.tracking.session import SessionTracker
+from gt7endurance.web.share import ShareServer, lan_address
 
 DATABASE = Path("data") / "sessions.db"
 CAPTURES = Path("data") / "captures"
@@ -76,14 +80,20 @@ class Server:
         self.receiver_task: asyncio.Task | None = None
         self.capture: CaptureWriter | None = None
         self.dirty = asyncio.Event()
+        self.share = ShareServer(lambda: {"seq": self.seq, "state": self.last_state})
+        self.share_url: str | None = None
+        self.last_state: dict | None = None
+        self.seq = 0
 
     # lifecycle
 
     async def run(self) -> None:
         running = self.store.running_session()
+        share_port = await self.share.start()
         emit({
             "type": "hello",
             "version": __version__,
+            "share_port": share_port,
             "running_session": None if running is None else {
                 "id": running.id, "car": running.config.car or None,
                 "track": running.config.track or None, "duration_ms": running.config.duration_ms,
@@ -96,6 +106,7 @@ class Server:
         finally:
             ticker.cancel()
             await self.detach()
+            await self.share.stop()
 
     async def read_commands(self) -> None:
         loop = asyncio.get_running_loop()
@@ -121,14 +132,18 @@ class Server:
             except asyncio.TimeoutError:
                 pass
             self.dirty.clear()
+            self.seq += 1
             if self.session is not None:
                 if self.capture is not None:
                     self.capture.flush()
-                emit(self.state())
+                self.last_state = self.state()
+                emit(self.last_state)
 
     async def attach(self, session: SessionTracker, ip: str) -> None:
         await self.detach()
         self.session = session
+        address = lan_address(ip)
+        self.share_url = f"http://{address}:{self.share.port}" if address and self.share.port else None
         session.on_change = lambda text: (emit({"type": "notice", "message": text}),
                                           self.dirty.set())
         session.on_lap = lambda lap: self.dirty.set()
@@ -184,6 +199,7 @@ class Server:
         emit(self.state())
         await self.detach()
         self.session = None
+        self.last_state = None
         emit({"type": "notice", "message": "session ended"})
 
     async def cmd_adjust(self, c: dict) -> None:
@@ -275,6 +291,7 @@ class Server:
 
         return {
             "type": "state",
+            "share": {"url": self.share_url, "port": self.share.port},
             "link": {
                 "status": link_status,
                 "age_ms": None if receiver is None or packet is None else data_age_ns(

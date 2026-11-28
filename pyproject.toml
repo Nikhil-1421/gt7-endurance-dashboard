@@ -16,7 +16,7 @@ dev = ["pytest>=7"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-gt7endurance = ["data/*.csv"]
+gt7endurance = ["data/*.csv", "web/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
