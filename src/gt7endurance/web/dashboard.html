@@ -314,6 +314,7 @@ td.actions { text-align: right; }
       <label>Time a stop costs before refuelling, s<input id="set-loss" inputmode="decimal" placeholder="not given" autocomplete="off"></label>
       <label>Tyre wear rate<select id="set-wear"></select></label>
       <label>Fuel consumption rate<select id="set-fuel"></select></label>
+      <label>Start<select id="set-start"><option value="">not given</option><option value="grid">Grid start</option><option value="rolling">Rolling start</option></select></label>
     </div>
     <p class="hint">Refuelling speed and the time a stop costs are used to take stops still to come off the laps to go. Once a stop has been made, what was measured replaces them. The two rates are kept with the session and change no figure: fuel use is measured lap by lap, and tyre wear cannot be measured.</p>
     <div>
@@ -1155,7 +1156,7 @@ function renderTyreStints(state) {
   $("ts-rows").replaceChildren(...rows);
 }
 // race settings: the game's own settings, copied in by hand because the game does not report them
-const EMPTY_SETTINGS = { usable_tyres: [], required_tyres: [], min_pit_stops: 0, refuel_lps: null, stop_loss_ms: null, tyre_wear: null, fuel_use: null };
+const EMPTY_SETTINGS = { usable_tyres: [], required_tyres: [], min_pit_stops: 0, refuel_lps: null, stop_loss_ms: null, tyre_wear: null, fuel_use: null, start: null };
 function savedSettings() {
   try { return { ...EMPTY_SETTINGS, ...JSON.parse(store.get("settings", "{}")) }; } catch (error) { return { ...EMPTY_SETTINGS }; }
 }
@@ -1213,6 +1214,7 @@ function openSettings() {
   $("set-loss").value = settings.stop_loss_ms == null ? "" : String(settings.stop_loss_ms / 1000);
   $("set-wear").value = settings.tyre_wear ?? "";
   $("set-fuel").value = settings.fuel_use ?? "";
+  $("set-start").value = settings.start ?? "";
   $("set-problem").textContent = "";
   drawSettingsForm();
   $("settings-dialog").showModal();
@@ -1243,6 +1245,7 @@ function readSettings() {
       stop_loss_ms: loss == null ? null : Math.round(loss * 1000),
       tyre_wear: $("set-wear").value === "" ? null : Number($("set-wear").value),
       fuel_use: $("set-fuel").value === "" ? null : Number($("set-fuel").value),
+      start: $("set-start").value || null,
     },
     life,
   };
@@ -1266,6 +1269,7 @@ function settingsSummary(settings, life) {
   if (settings.stop_loss_ms != null) parts.push(`a stop costs ${settings.stop_loss_ms / 1000} s`);
   if (settings.tyre_wear != null) parts.push(`tyre wear ${settings.tyre_wear ? `${settings.tyre_wear}x` : "off"}`);
   if (settings.fuel_use != null) parts.push(`fuel ${settings.fuel_use ? `${settings.fuel_use}x` : "off"}`);
+  if (settings.start) parts.push(`${settings.start} start`);
   const lives = Object.entries(life || {}).filter(([, laps]) => laps).map(([code, laps]) => `${code} ${laps}`);
   if (lives.length) parts.push(`laps a set lasts: ${lives.join(", ")}`);
   return parts.length ? parts.join(" · ") : "None entered. The tracker works without them, but cannot know the race's tyre and pit rules or cost a stop before one has been made.";

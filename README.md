@@ -292,6 +292,7 @@ none of them, so they are copied in. All are optional.
 | Minimum No. of Pit Stops | counts stops made against it, and the ones still owed towards the stops needed |
 | Refuelling Speed | costs the refuelling at stops still to come, until a stop has been measured |
 | Tyre Wear Rate, Fuel Consumption Rate | kept with the session; they change no figure |
+| Start Type, as grid or rolling | kept with the session; it changes no figure yet (see the roadmap, step 5) |
 
 Two more fields are not game settings: the time a stop costs before refuelling, used
 until a stop has been measured, and the laps a set of each tyre lasts, which is the same

@@ -17,6 +17,7 @@ under a name of its own, and a POST must be json sent by the page itself.
 
 import asyncio
 import json
+import socket
 from importlib.resources import files
 from typing import Awaitable, Callable
 
@@ -172,6 +173,10 @@ class LocalServer:
         queue.put_nowait(json.dumps(self._hello()))
         self._listeners.add(queue)
         gone = asyncio.create_task(reader.read())
+        # each message is small and wanted at once: do not hold one back to send it with the next
+        connection = writer.get_extra_info("socket")
+        if connection is not None:
+            connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         try:
             writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
                          b"Cache-Control: no-store\r\nConnection: keep-alive\r\n\r\n")

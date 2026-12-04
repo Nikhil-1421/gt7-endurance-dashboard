@@ -24,6 +24,8 @@ FORWARD = 0.9
 BINS = 100
 # two layouts this close in how well they fit cannot be told apart from the path
 TIE_M = 2.0
+# packets between looks while searching for where a sector boundary was crossed
+COARSE = 12
 
 
 @dataclass(frozen=True)
@@ -34,9 +36,12 @@ class Fit:
 
 def fit(layout: Track, points: list) -> Fit | None:
     """how well a whole lap lies on one layout; None when it is not a lap of it."""
-    probes = points[::max(1, len(points) // PROBES)]
-    if sum(layout.locate(*point) is None for point in probes) > 1:
-        return None
+    # most layouts are nowhere near: two places off the line settle it without the rest
+    missed = 0
+    for point in points[::max(1, len(points) // PROBES)]:
+        missed += layout.locate(*point) is None
+        if missed > 1:
+            return None
     looked_at = points[::max(1, len(points) // LOOKED_AT)]
     offsets, seen, hint, before, steps, forward = [], set(), None, None, 0, 0
     for point in looked_at:
@@ -80,16 +85,33 @@ def crossings(layout: Track, points: list) -> tuple[float, ...]:
     order.
     """
     bounds = layout.splits_m[:-1]
-    found, hint, before = [], None, None
-    for index, point in enumerate(points):
-        position = layout.locate(*point, hint)
-        if position is None:
-            hint = before = None
-            continue
-        hint = position.index
-        if before is not None and len(found) < len(bounds):
-            boundary, moved = bounds[len(found)], position.dist_m - before
-            if before < boundary <= position.dist_m and moved < layout.length_m / 2:
-                found.append(index - 1 + (boundary - before) / moved)
-        before = position.dist_m
-    return tuple(found) if len(found) == len(bounds) else ()
+
+    def crossed(first: int, last: int, step: int, hint: int | None, boundary: float):
+        """the two looks either side of a boundary: (index, hint, distance) of each, or None."""
+        before = None
+        for index in range(first, last, step):
+            position = layout.locate(*points[index], hint)
+            if position is None:
+                hint = before = None
+                continue
+            hint = position.index
+            here = (index, hint, position.dist_m)
+            if before is not None and before[2] < boundary <= here[2] \
+                    and here[2] - before[2] < layout.length_m / 2:
+                return before, here
+            before = here
+        return None
+
+    found, start, hint = [], 0, None
+    for boundary in bounds:
+        # every few packets until the boundary lies between two looks, then packet by packet
+        wide = crossed(start, len(points), COARSE, hint, boundary)
+        if wide is None:
+            return ()
+        near = crossed(wide[0][0], min(wide[1][0] + 1, len(points)), 1, wide[0][1], boundary)
+        if near is None:
+            return ()
+        (index, hint, before), (_, _, after) = near
+        found.append(index + (boundary - before) / (after - before))
+        start = index
+    return tuple(found)

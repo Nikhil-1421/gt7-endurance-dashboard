@@ -12,6 +12,9 @@ from dataclasses import asdict, dataclass
 from gt7endurance.tracking.tyres import COMPOUNDS
 
 MAX_RATE = 50
+# how the race starts. the game offers more kinds than two, but what matters to the tracker
+# is whether the cars stand on a grid or cross the line already moving
+STARTS = ("grid", "rolling")
 
 
 @dataclass(frozen=True)
@@ -30,6 +33,8 @@ class RaceSettings:
     # kept with the session, not used in any calculation
     tyre_wear: int | None = None
     fuel_use: int | None = None
+    # 'start type': a grid or a rolling start. None when not given
+    start: str | None = None
 
     def as_dict(self) -> dict:
         return {key: list(value) if isinstance(value, tuple) else value
@@ -58,6 +63,14 @@ def _number(value, name: str, low, high, whole: bool):
     return number
 
 
+def _start(value) -> str | None:
+    if value is None or value == "":
+        return None
+    if value not in STARTS:
+        raise ValueError(f"the start must be one of {', '.join(STARTS)}")
+    return value
+
+
 def parse(data: dict | None) -> RaceSettings:
     """settings from what was entered or stored. raises ValueError on anything out of range."""
     data = data or {}
@@ -78,4 +91,5 @@ def parse(data: dict | None) -> RaceSettings:
         stop_loss_ms=stop_loss,
         tyre_wear=_number(data.get("tyre_wear"), "tyre wear rate", 0, MAX_RATE, True),
         fuel_use=_number(data.get("fuel_use"), "fuel consumption rate", 0, MAX_RATE, True),
+        start=_start(data.get("start")),
     )

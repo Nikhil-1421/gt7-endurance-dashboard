@@ -251,6 +251,12 @@ Run on the PS5 on 2026-12-04: traces were kept for all 16 laps of three races, w
 ten packets missing among them, and Nikhil reported the live delta working on both a
 calibrated and an uncalibrated layout, through a pit stop.
 
+He also saw a slight delay before a lap's time appeared. The recordings show why: twice
+a race, at the end of lap 1 and of the lap that set the sectors, the tracker spent about
+250 ms laying the lap over every calibrated layout, and nothing else moved meanwhile.
+That search now takes about 35 ms and finds the same crossings on all 34 layouts. Every
+other lap reached the page in under 10 ms.
+
 ### 5. Session types: lap races, every game mode, practice and qualifying
 
 Today a session is one thing: a timed race with a countdown. This step gives a session
@@ -290,12 +296,12 @@ Every game mode, not only online lobbies:
   driver settles it.
 - This is mostly finding out. A recording of each mode comes first; the list is in the
   Start Here page of the project.
-- **Rolling starts** (asked for by Nikhil on 2026-12-04). How a race starts changes
-  where lap 1 begins and how long it is: on the three grid starts recorded, lap 1 began
-  about 30 m past the line. A rolling start has not been recorded. The tracker should
-  tell the two apart from the telemetry where it can (the car is standing still on a
-  grid when the lap counter first moves) and otherwise let the driver choose the start
-  on the form.
+- **Rolling starts** (asked for by Nikhil on 2026-12-04, who wants to pick the start
+  beforehand). Built: the race settings have a Start field, grid or rolling, kept with
+  the session. It changes nothing yet, because a rolling start has never been recorded:
+  on the three grid starts recorded, lap 1 began about 30 m past the line, and where a
+  rolling start begins lap 1 is not known. Once one is recorded, the choice decides how
+  lap 1 is treated.
 - **Starting to track with the race already under way.** The session waits for the lap
   counter to go from 0 to 1, so on 2026-12-04 a session begun on lap 2 never started and
   six minutes went unrecorded. It should start itself at the next lap it sees begin.

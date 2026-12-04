@@ -7,20 +7,21 @@ def test_nothing_entered_is_no_rules():
     assert parse(None) == parse({}) == RaceSettings()
     assert RaceSettings().as_dict() == {
         "usable_tyres": [], "required_tyres": [], "min_pit_stops": 0, "refuel_lps": None,
-        "stop_loss_ms": None, "tyre_wear": None, "fuel_use": None}
+        "stop_loss_ms": None, "tyre_wear": None, "fuel_use": None, "start": None}
 
 
 def test_settings_round_trip_through_what_is_stored():
     entered = {"usable_tyres": ["RS", "RH", "RM", "IM", "W"], "required_tyres": ["RM", "RH"],
                "min_pit_stops": 2, "refuel_lps": 3, "stop_loss_ms": 31_000, "tyre_wear": 8,
-               "fuel_use": 0}
+               "fuel_use": 0, "start": "rolling"}
     settings = parse(entered)
     # compounds come back in the game's order
     assert settings.usable_tyres == ("RH", "RM", "RS", "IM", "W")
     assert settings.required_tyres == ("RH", "RM")
     assert (settings.min_pit_stops, settings.refuel_lps, settings.stop_loss_ms) == (2, 3.0, 31_000)
-    assert (settings.tyre_wear, settings.fuel_use) == (8, 0)
+    assert (settings.tyre_wear, settings.fuel_use, settings.start) == (8, 0, "rolling")
     assert parse(settings.as_dict()) == settings
+    assert parse({"start": "grid"}).start == "grid" and parse({"start": ""}).start is None
 
 
 def test_blank_fields_are_not_given():
@@ -44,6 +45,7 @@ def test_repeats_are_dropped():
     ({"stop_loss_ms": 30}, "from 1000 to 600000"),
     ({"tyre_wear": 51}, "from 0 to 50"),
     ({"fuel_use": True}, "from 0 to 50"),
+    ({"start": "flying"}, "the start must be one of grid, rolling"),
     ({"initial_fuel": 50}, "unknown race setting: initial_fuel"),
 ])
 def test_what_cannot_be_right_is_refused(entered, message):

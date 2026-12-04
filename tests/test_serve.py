@@ -82,7 +82,7 @@ def test_serve_runs_a_session_from_commands_and_reports_state(tmp_path):
         assert armed["settings"] == {
             "usable_tyres": ["RH", "RM", "RS"], "required_tyres": ["RH", "RM"],
             "min_pit_stops": 1, "refuel_lps": 3.0, "stop_loss_ms": None, "tyre_wear": 8,
-            "fuel_use": None}
+            "fuel_use": None, "start": None}
         assert armed["rules"] == {
             "required": [{"compound": "RH", "name": "Racing Hard", "used": False},
                          {"compound": "RM", "name": "Racing Medium", "used": True}],
