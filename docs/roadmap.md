@@ -426,10 +426,16 @@ For Friday-night sprint races in a lobby (asked for on 2026-12-04, built the sam
   from the two grids recorded, 236 m from the rolling start, 482 m out of the pits in a
   lobby.
 
+- **Sessions: a screen for looking back** (the first part of step 7's history). Every
+  session recorded, its laps with sectors and places, and any two laps laid over each
+  other by place: time between them, speed, throttle and brake, with a map. Laps from
+  other sessions in the same car at the same track can be one of the two. See "Looking
+  back: Sessions" in the README. Not yet in it: statistics across sessions, export, a
+  replay that plays a lap back in time, and choosing the lap to beat by hand.
 - **A race's length can be given while it runs**, in laps or minutes, where the game
   gives no distance and none was typed. It carries to the races that follow.
 
-Still to do here, and next in line after the review screen:
+Still to do here, and next in line:
 
 - **Knowing the track before the first lap is over** when nothing carried it: by
   finding, among the laps kept for this car, the one whose road the car is on. Until

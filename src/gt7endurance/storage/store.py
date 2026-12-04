@@ -659,6 +659,11 @@ class Store:
         ).fetchall()
         return [self._lap(r) for r in rows]
 
+    def lap(self, lap_id: int) -> tuple[StoredLap, int] | None:
+        """one lap by its id, and the session it is in."""
+        row = self._db.execute("select * from laps where id = ?", (lap_id,)).fetchone()
+        return None if row is None else (self._lap(row), row["session_id"])
+
     def best_laps(self, car_code: int, track_id: int, not_session: int,
                   limit: int = 5) -> list[tuple[StoredLap, int, int]]:
         """the fastest laps in this car at this track from other sessions, with the session

@@ -18,6 +18,8 @@ commands (fields in brackets are optional):
      ["start_now"], ["compound"], ["settings"], ["tyre_life"]}
     {"cmd": "handover", ["minutes": ...], ["laps": ...]}
     {"cmd": "take_as_race"}
+    {"cmd": "history"}
+    {"cmd": "review", "session_id": ...}
     {"cmd": "race_length", "laps": ...} or {"cmd": "race_length", "minutes": ...}
     {"cmd": "use_practice"}
     {"cmd": "decline_practice"}
@@ -117,7 +119,7 @@ from gt7endurance.telemetry import discover
 from gt7endurance.telemetry.capture import CaptureWriter
 from gt7endurance.tracking.clock import RUNNING, wall_clock_ms
 from gt7endurance import catalog
-from gt7endurance.tracking import practice
+from gt7endurance.tracking import practice, review
 from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.session import (
     ANOTHER_CAR, RACE_OVER, STANDING, SessionTracker, lap_in_progress,
@@ -750,20 +752,32 @@ class Server:
             self.store.set_lap_excluded(lap_id, bool(c["excluded"]), reason)
 
     async def cmd_trace(self, c: dict) -> None:
-        """one lap's trace, every packet of it, for comparing laps and for export."""
-        session = self.require_session()
+        """one lap's trace, every packet of it, for comparing laps and for export. any lap
+        of any session; "columns" asks for some of them only."""
         lap_id = int(c["lap_id"])
-        lap = next((l for l in self.store.laps(session.session_id) if l.id == lap_id), None)
-        if lap is None:
-            raise ValueError(f"lap {lap_id} is not in this session")
+        found = self.store.lap(lap_id)
+        if found is None:
+            raise ValueError(f"there is no lap {lap_id}")
+        lap, session_id = found
         trace = self.store.lap_trace(lap_id)
         if trace is None:
             raise ValueError(f"lap {lap.lap_number} was not seen from its start, so it has no trace")
-        self.emit({"type": "trace", "id": c.get("id"), "lap_id": lap_id, "run": lap.run,
-                   "lap": lap.lap_number, "duration_ms": lap.duration_ms, "ticks": lap.ticks,
-                   "missed": trace.missed, "columns": {
-                       name: list(getattr(trace, name)) for name in (
-                           "ticks", "x", "y", "z", "speed", "rpm", "throttle", "brake", "gear")}})
+        every = ("ticks", "x", "y", "z", "speed", "rpm", "throttle", "brake", "gear")
+        wanted = [name for name in every if name in c["columns"]] if c.get("columns") else every
+        self.emit({"type": "trace", "id": c.get("id"), "lap_id": lap_id, "session": session_id,
+                   "run": lap.run, "lap": lap.lap_number, "duration_ms": lap.duration_ms,
+                   "ticks": lap.ticks, "missed": trace.missed,
+                   "columns": {name: list(getattr(trace, name)) for name in wanted}})
+
+    async def cmd_history(self, c: dict) -> None:
+        """the sessions there are to look back at, the newest first."""
+        self.emit({"type": "history", "id": c.get("id"), "sessions": review.history(self.store)})
+
+    async def cmd_review(self, c: dict) -> None:
+        """one session's laps and sectors, and the laps from other sessions to set them
+        against. it need not be the session being followed."""
+        self.emit({"type": "review", "id": c.get("id"),
+                   **review.session(self.store, int(c["session_id"]))})
 
     async def cmd_pit(self, c: dict) -> None:
         session = self.require_session()

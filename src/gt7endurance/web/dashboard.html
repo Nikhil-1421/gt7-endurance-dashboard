@@ -281,6 +281,39 @@ td.actions { text-align: right; }
 @media (prefers-reduced-motion: no-preference) {
   .bar > div { transition: width 0.9s linear; }
 }
+/* looking back at sessions: a list, one session's laps, and two laps laid over each other */
+dialog.review { width: min(1320px, calc(100vw - 24px)); height: calc(100vh - 24px); padding: 0; overflow: hidden; }
+dialog.review[open] { display: flex; flex-direction: column; }
+.rv-head { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.rv-head h2 { margin: 0; }
+.rv-body { display: grid; grid-template-columns: 290px minmax(0, 1fr); min-height: 0; flex: 1; }
+.rv-list { overflow: auto; border-right: 1px solid var(--line); padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+.rv-session { text-align: left; border: 1px solid transparent; background: none; border-radius: 8px; padding: 8px 10px; display: block; width: 100%; }
+.rv-session:hover { background: var(--ground); }
+.rv-session.on { border-color: var(--line); background: var(--ground); }
+.rv-what { font-weight: 600; }
+.rv-where, .rv-result { color: var(--dim); font-size: 12px; }
+.rv-main { overflow: auto; padding: 14px 18px 24px; min-width: 0; }
+.rv-title { font-family: var(--display); font-size: 22px; font-weight: 600; }
+.rv-laps { margin-top: 12px; overflow-x: auto; }
+.rv-laps th { background: var(--panel); }
+.rv-laps td.pick { width: 28px; }
+.rv-laps td.best { color: var(--good); font-weight: 600; }
+.rv-laps td.spoiled { color: var(--dim); }
+.rv-laps tr.other td { border-top-style: dashed; }
+.rv-compare { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }
+.rv-legend { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: center; }
+.rv-key { display: inline-flex; align-items: center; gap: 8px; }
+.rv-key i { width: 18px; height: 0; border-top: 2px solid; display: inline-block; }
+.rv-key b { font-weight: 600; }
+.rv-readout { min-height: 22px; margin: 8px 0 4px; color: var(--dim); display: flex; flex-wrap: wrap; gap: 4px 18px; font-variant-numeric: tabular-nums; }
+.rv-readout b { color: var(--ink); font-weight: 600; }
+.rv-charts { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; align-items: start; }
+.rv-plot { position: relative; margin-bottom: 10px; }
+.rv-plot .eyebrow { margin-bottom: 2px; }
+.rv-plot svg, .rv-map svg { display: block; width: 100%; }
+.rv-plot text { fill: var(--dim); font-size: 10px; font-family: var(--body); }
+@media (max-width: 900px) { .rv-body { grid-template-columns: 1fr; } .rv-list { max-height: 180px; border-right: 0; border-bottom: 1px solid var(--line); } .rv-charts { grid-template-columns: 1fr; } .rv-map { max-width: 220px; } }
 </style>
 </head>
 <body>
@@ -296,6 +329,7 @@ td.actions { text-align: right; }
   <button id="layout-button" class="hidden" type="button">Layout</button>
   <button id="settings-button" class="hidden" type="button">Race settings</button>
   <button id="phone-button" class="hidden" type="button" aria-expanded="false">Phone</button>
+  <button id="review-button" class="hidden" type="button" title="Look back at what was recorded: each session's laps and sectors, and two laps laid over each other">Sessions</button>
   <button id="feedback-button" class="hidden" type="button" title="Say what you saw, and copy the recordings for looking at">Feedback</button>
   <button id="end-button" class="danger hidden" type="button">End session</button>
 </header>
@@ -351,6 +385,26 @@ td.actions { text-align: right; }
     <div class="row" style="border-top: 1px solid var(--line); padding-top: 12px;"><button type="button" id="fb-export">Copy everything to Downloads</button><span class="hint" id="fb-exported">When you are done testing: the sessions, recordings and notes go to Downloads/gt7-test-data.</span></div>
     <div class="row"><button type="submit">Close</button></div>
   </form>
+</dialog>
+<dialog id="review-dialog" class="review" aria-label="Sessions recorded">
+  <div class="rv-head"><h2>Sessions</h2><span class="hint">Everything recorded on this computer, newest first.</span><span class="spacer"></span><button type="button" id="review-close">Close</button></div>
+  <div class="rv-body">
+    <div class="rv-list" id="rv-list"></div>
+    <div class="rv-main">
+      <div class="rv-title" id="rv-title"></div>
+      <div class="hint" id="rv-sub"></div>
+      <div class="rv-laps"><table><thead id="rv-head"></thead><tbody id="rv-rows"></tbody></table></div>
+      <div class="hint" id="rv-sectors-note" style="margin-top: 8px;"></div>
+      <div class="rv-compare hidden" id="rv-compare">
+        <div class="rv-legend" id="rv-legend"></div>
+        <div class="rv-readout" id="rv-readout"></div>
+        <div class="rv-charts">
+          <div class="rv-map" id="rv-map"></div>
+          <div id="rv-plots"></div>
+        </div>
+      </div>
+    </div>
+  </div>
 </dialog>
 <dialog id="layout-dialog">
   <form method="dialog">
@@ -1752,6 +1806,7 @@ function render() {
   $("settings-button").classList.toggle("hidden", !state);
   $("layout-button").classList.toggle("hidden", !state);
   $("feedback-button").classList.toggle("hidden", app.sample || !(app.desktop?.local || app.child));
+  $("review-button").classList.toggle("hidden", app.sample || !(app.desktop?.local || app.child));
   $("pit-pill").classList.toggle("hidden", !state?.live?.in_pit);
   // shown only when the tracker says it could not: an older tracker says nothing either way
   $("sleep-pill").classList.toggle("hidden", !state || app.sample || state.session.status === "ended" || state.link.kept_awake !== null);
@@ -2101,6 +2156,12 @@ function onMessage(message) {
   } else if (message.type === "catalog") {
     app.catalog = message;
     render();
+  } else if (message.type === "history") {
+    onHistory(message);
+  } else if (message.type === "review") {
+    onReview(message);
+  } else if (message.type === "trace") {
+    onTrace(message);
   } else if (message.type === "reply") {
     showAnswer(message);
   } else if (message.type === "notice") {
@@ -2515,6 +2576,308 @@ function sendAlways(command) {
   return fetch("/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) })
     .then((response) => response.json()).then((answer) => { if (!answer.ok) throw new Error(answer.error || "the tracker did not take it"); });
 }
+// looking back: the sessions recorded, one session's laps and sectors, and two laps laid
+// over each other. the two series colours were checked against the panel for contrast and
+// for staying apart under colour blindness; text stays in the page's own inks
+const review = { open: null, a: null, b: null, traces: new Map(), wanted: new Set(), shown: null };
+const SERIES = { a: "#338ced", b: "#e76624" };
+const GRID_POINTS = 800;
+const svgEl = (tag, attrs = {}) => { const node = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value); return node; };
+// with no session being followed the page is not listening to the tracker, and the answers
+// would go unheard: it listens for these alone, for as long as the sessions are open
+const REVIEW_ANSWERS = ["history", "review", "trace"];
+function listenForReview() {
+  if (app.child || !app.desktop?.local) { stopListeningForReview(); return Promise.resolve(); }
+  if (review.events) return review.listening;
+  review.events = new EventSource("/events");
+  review.events.onmessage = (event) => { const message = JSON.parse(event.data); if (REVIEW_ANSWERS.includes(message.type)) onMessage(message); };
+  review.listening = new Promise((resolve) => { review.events.onopen = resolve; review.events.onerror = resolve; });
+  return review.listening;
+}
+function stopListeningForReview() {
+  if (review.events) review.events.close();
+  review.events = review.listening = null;
+}
+const ask = (command) => listenForReview().then(() => sendAlways(command)).catch((error) => banner(error.message, true));
+const when = (ms) => ms ? new Date(ms).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+const kindOf = (session) => session.warm_up ? "Warm-up" : session.mode === "practice" ? "Practice" : session.mode === "qualifying" ? "Qualifying" : "Race";
+
+$("review-button").onclick = () => { $("review-dialog").showModal(); ask({ cmd: "history" }); };
+$("review-close").onclick = () => $("review-dialog").close();
+$("review-dialog").addEventListener("close", stopListeningForReview);
+
+function onHistory(message) {
+  const list = $("rv-list");
+  list.replaceChildren(...message.sessions.map((session) => {
+    const row = el("button", "rv-session");
+    row.type = "button";
+    row.dataset.session = session.id;
+    row.append(el("div", "rv-what", `${kindOf(session)} · ${session.car || "car not known"}`),
+      el("div", "rv-where", `${session.track || "track not known"} · ${when(session.created_wall_ms)}`),
+      el("div", "rv-result", [plural(session.laps, "lap"), session.best_ms ? `best ${lap(session.best_ms)}` : null, session.place ? `P${session.place} of ${session.cars}` : null].filter(Boolean).join(" · ")));
+    row.onclick = () => ask({ cmd: "review", session_id: session.id });
+    return row;
+  }));
+  if (!message.sessions.length) {
+    list.append(el("div", "hint", "Nothing recorded yet. A session appears here once a lap has been driven."));
+    $("rv-title").textContent = "";
+  } else if (!review.open || !message.sessions.some((session) => session.id === review.open.session.id)) {
+    ask({ cmd: "review", session_id: message.sessions[0].id });
+  }
+  markSession();
+}
+function markSession() {
+  for (const row of $("rv-list").querySelectorAll(".rv-session")) row.classList.toggle("on", Number(row.dataset.session) === review.open?.session.id);
+}
+
+function onReview(message) {
+  review.open = message;
+  const { session, laps } = message;
+  // the best lap against the next best, to begin with: both have to have been kept packet by packet
+  const quick = laps.filter((row) => row.counts && row.traced).sort((one, two) => one.duration_ms - two.duration_ms);
+  review.a = quick[0]?.id ?? null;
+  review.b = message.others[0]?.id ?? quick[1]?.id ?? null;
+  markSession();
+  $("rv-title").textContent = `${session.car || "Car not known"} at ${session.track || "a track not known"}`;
+  $("rv-sub").textContent = [kindOf(session), when(session.created_wall_ms), plural(session.laps, "lap"),
+    session.race_laps ? `a race of ${plural(session.race_laps, "lap")}` : session.duration_ms ? `a race of ${Math.round(session.duration_ms / 60000)} minutes` : null,
+    session.place ? `finished P${session.place} of ${session.cars}, as the game reported it` : null].filter(Boolean).join(" · ");
+  renderReviewLaps();
+  wantTraces();
+}
+
+function renderReviewLaps() {
+  const { session, laps, sectors, others } = review.open;
+  const count = sectors ? sectors.count : 0;
+  const head = el("tr");
+  for (const title of ["A", "B", "Lap", "Time", "To the best", ...Array.from({ length: count }, (_, index) => `S${index + 1}`), "Place", "Tyres", ""]) head.append(el("th", "", title));
+  $("rv-head").replaceChildren(head);
+  const pick = (which, row) => {
+    const cell = el("td", "pick");
+    if (!row.traced) { cell.title = "This lap was not seen from its start, so there is nothing of it to lay over another."; return cell; }
+    const input = el("input");
+    input.type = "radio"; input.name = `rv-${which}`; input.checked = review[which] === row.id;
+    input.setAttribute("aria-label", `Lap ${which.toUpperCase()}: ${row.label}`);
+    input.onchange = () => { review[which] = row.id; wantTraces(); };
+    cell.append(input);
+    return cell;
+  };
+  const rows = laps.map((row) => {
+    const line = el("tr");
+    row.label = `lap ${row.number}${laps.some((other) => other.run !== row.run) ? ` of run ${row.run}` : ""}`;
+    line.append(pick("a", row), pick("b", row), el("td", "", String(row.number)), el("td", "time", lap(row.duration_ms)),
+      el("td", "", row.counts && session.best_ms != null ? (row.duration_ms === session.best_ms ? "best" : `+${((row.duration_ms - session.best_ms) / 1000).toFixed(3)}`) : ""));
+    for (let index = 0; index < count; index++) {
+      const ms = row.sectors_ms ? row.sectors_ms[index] : null, clean = row.sectors_clean ? row.sectors_clean[index] : false;
+      const cell = el("td", ms == null ? "" : !clean ? "spoiled" : ms === sectors.best_ms[index] ? "best" : "", ms == null ? "" : (ms / 1000).toFixed(3));
+      if (ms != null && !clean) cell.title = "The start, the pit lane or an excursion touched this sector, so it does not count towards the best.";
+      line.append(cell);
+    }
+    const notes = el("td", "");
+    for (const [is, text] of [[row.kind === "start", "start lap"], [row.kind === "out", "out lap"], [row.kind === "pit", "pit stop"], [row.excluded, "excluded"]]) if (is) notes.append(el("span", "tag", text));
+    line.append(el("td", "", row.position ? `P${row.position}` : ""), el("td", "", row.compound || ""), notes);
+    return line;
+  });
+  for (const other of others) {
+    const line = el("tr", "other");
+    other.traced = true;
+    other.label = `lap ${other.number} of session ${other.session}`;
+    const what = el("td", "", `Session ${other.session}, lap ${other.number}, ${when(other.created_wall_ms)}`);
+    what.colSpan = count + 3;
+    line.append(pick("a", other), pick("b", other), el("td", "", ""), el("td", "time", lap(other.duration_ms)),
+      el("td", "", session.best_ms != null ? `${other.duration_ms < session.best_ms ? "−" : "+"}${(Math.abs(other.duration_ms - session.best_ms) / 1000).toFixed(3)}` : ""), what);
+    rows.push(line);
+  }
+  $("rv-rows").replaceChildren(...rows);
+  $("rv-sectors-note").textContent = [
+    !sectors ? "No sector times: no lap of this session was seen whole to set the sector lines by." : sectors.game ? "Sectors are the game's own for this layout." : "Sectors are the tracker's own equal parts of the lap: this layout has no map of the game's sectors yet.",
+    sectors && sectors.theoretical_best_ms ? `The best of each sector add up to ${lap(sectors.theoretical_best_ms)}.` : null,
+    others.length ? "Below the dashed line: your fastest laps in this car at this track from other sessions." : null,
+    "Pick a lap under A and one under B to lay them over each other.",
+  ].filter(Boolean).join(" ");
+}
+
+function wantTraces() {
+  for (const id of [review.a, review.b]) {
+    if (id == null || review.traces.has(id) || review.wanted.has(id)) continue;
+    review.wanted.add(id);
+    ask({ cmd: "trace", lap_id: id, columns: ["ticks", "x", "z", "speed", "throttle", "brake"] });
+  }
+  drawCompare();
+}
+function onTrace(message) {
+  if (!review.wanted.has(message.lap_id)) return;
+  review.wanted.delete(message.lap_id);
+  const c = message.columns, n = c.ticks.length, d = new Float64Array(n);
+  for (let i = 1; i < n; i++) d[i] = d[i - 1] + Math.hypot(c.x[i] - c.x[i - 1], c.z[i] - c.z[i - 1]);
+  review.traces.set(message.lap_id, { id: message.lap_id, x: c.x, z: c.z, d, total: d[n - 1],
+    // seconds into the lap, by the game's packets; speed in km/h; pedals in percent
+    t: c.ticks.map((tick) => tick * 1001 / 60000), speed: c.speed.map((v) => v * 3.6),
+    throttle: c.throttle.map((v) => v / 2.55), brake: c.brake.map((v) => v / 2.55) });
+  drawCompare();
+}
+
+// where on lap a's road each packet of another lap is, in metres from where lap a began.
+// by place and not by distance driven, so laps on different lines, and laps that began
+// somewhere else, are set against each other where they actually were
+function placedOn(a, other) {
+  if (other === a) return a.d;
+  const n = a.x.length, out = new Float64Array(other.x.length).fill(NaN);
+  let at = -1;
+  for (let i = 0; i < other.x.length; i++) {
+    if (at < 0 && i % 30) continue;
+    const x = other.x[i], z = other.z[i];
+    const from = at < 0 ? 0 : Math.max(0, at - 5), to = at < 0 ? n - 1 : Math.min(n - 1, at + 60);
+    let best = Infinity, j = -1;
+    for (let k = from; k <= to; k++) { const off = (a.x[k] - x) ** 2 + (a.z[k] - z) ** 2; if (off < best) { best = off; j = k; } }
+    if (best > 3600) { at = -1; continue; }
+    at = j;
+    // between this point of lap a and the one after it, or the one before
+    let k = Math.min(n - 1, j + 1), part = 0;
+    const along = (p, q) => { const dx = a.x[q] - a.x[p], dz = a.z[q] - a.z[p], length = dx * dx + dz * dz; return length ? ((x - a.x[p]) * dx + (z - a.z[p]) * dz) / length : 0; };
+    part = along(j, k);
+    if (part < 0 && j > 0) { k = j; j = j - 1; part = along(j, k); }
+    part = Math.min(1, Math.max(0, part));
+    out[i] = a.d[j] + part * (a.d[k] - a.d[j]);
+  }
+  // a lap begun short of the line is on the end of lap a's road before it is on the start
+  for (let i = 1; i < out.length; i++) if (out[i - 1] - out[i] > a.total / 2) { out.fill(NaN, 0, i); break; }
+  return out;
+}
+// a lap's figures read at each metre of the grid; null where the lap was not there
+function readAlong(trace, place, grid) {
+  const out = { t: [], speed: [], throttle: [], brake: [] }, n = place.length;
+  let i = 0;
+  while (i < n && Number.isNaN(place[i])) i++;
+  const first = i;
+  for (const metre of grid) {
+    let found = false;
+    if (first < n && metre >= place[first] - 0.5) {
+      while (i < n - 2 && !(place[i + 1] >= metre)) i++;
+      found = place[i] <= metre + 0.5 && place[i + 1] >= metre;
+    }
+    const span = found ? place[i + 1] - place[i] : 0, part = span > 0 ? Math.min(1, Math.max(0, (metre - place[i]) / span)) : 0;
+    for (const name of Object.keys(out)) out[name].push(found ? trace[name][i] + part * (trace[name][i + 1] - trace[name][i]) : null);
+  }
+  return out;
+}
+
+function drawCompare() {
+  const a = review.traces.get(review.a), b = review.traces.get(review.b);
+  const ready = a && b && review.a !== review.b;
+  $("rv-compare").classList.toggle("hidden", !ready);
+  if (!ready) { review.shown = null; return; }
+  const named = (id) => [...review.open.laps, ...review.open.others].find((row) => row.id === id);
+  const grid = Array.from({ length: GRID_POINTS + 1 }, (_, k) => a.total * k / GRID_POINTS);
+  const one = readAlong(a, a.d, grid), two = readAlong(b, placedOn(a, b), grid);
+  // the time between them over the road both drove: nought where that road begins
+  const begins = one.t.findIndex((t, k) => t != null && two.t[k] != null);
+  const base = begins < 0 ? 0 : two.t[begins] - one.t[begins];
+  const delta = one.t.map((t, k) => t == null || two.t[k] == null ? null : two.t[k] - t - base);
+  review.shown = { a, grid, one, two, delta, crosshairs: [], dot: null };
+  const key = (which, row) => { const item = el("span", "rv-key"); const mark = el("i"); mark.style.borderColor = SERIES[which]; item.append(mark, el("b", "", which.toUpperCase()), document.createTextNode(`${row ? row.label : "lap"}, ${row ? lap(row.duration_ms) : ""}`)); return item; };
+  $("rv-legend").replaceChildren(key("a", named(review.a)), key("b", named(review.b)),
+    el("span", "hint", begins > 0 ? "B is set against A by where the car was. One of the two began part-way round, so the time between them is over the road both drove." : "B is set against A by where the car was on the track, not by distance driven."));
+  const plots = $("rv-plots");
+  plots.replaceChildren();
+  const width = Math.max(320, plots.clientWidth || 800);
+  plot(plots, width, 110, "Time lost by B to A, seconds (below the line: gained)", [{ values: delta, color: "var(--ink)" }], { zero: true, digits: 2 });
+  plot(plots, width, 150, "Speed, km/h", [{ values: one.speed, color: SERIES.a }, { values: two.speed, color: SERIES.b }], { from: 0 });
+  plot(plots, width, 80, "Throttle, %", [{ values: one.throttle, color: SERIES.a }, { values: two.throttle, color: SERIES.b }], { from: 0, to: 100 });
+  plot(plots, width, 96, "Brake, %", [{ values: one.brake, color: SERIES.a }, { values: two.brake, color: SERIES.b }], { from: 0, to: 100, axis: true });
+  drawMap(a);
+  readOut(null);
+}
+
+function niceStep(span, about) {
+  const raw = span / about, power = 10 ** Math.floor(Math.log10(raw)), lead = raw / power;
+  return (lead < 1.5 ? 1 : lead < 3.5 ? 2 : lead < 7.5 ? 5 : 10) * power;
+}
+function plot(host, width, height, title, series, options = {}) {
+  const { grid } = review.shown, total = grid[grid.length - 1];
+  const left = 40, right = 10, top = 6, bottom = options.axis ? 18 : 6;
+  const inner = { w: width - left - right, h: height - top - bottom };
+  const all = series.flatMap((one) => one.values).filter((v) => v != null);
+  let low = options.from ?? Math.min(...all, 0), high = options.to ?? Math.max(...all, options.zero ? 0.05 : 1);
+  if (options.zero) { const reach = Math.max(Math.abs(low), Math.abs(high), 0.05); low = Math.min(low, -reach * 0.15); high = Math.max(high, reach * 0.15); }
+  const step = niceStep(high - low, height > 120 ? 4 : 2.5);
+  if (options.to == null) high = Math.ceil(high / step) * step;
+  if (options.from == null) low = Math.floor(low / step) * step;
+  const xAt = (k) => left + inner.w * k / GRID_POINTS, yAt = (v) => top + inner.h * (1 - (v - low) / (high - low));
+  const box = el("div", "rv-plot");
+  box.append(el("div", "eyebrow", title));
+  const svg = svgEl("svg", { viewBox: `0 0 ${width} ${height}`, height, role: "img", "aria-label": title });
+  for (let v = Math.ceil(low / step - 1e-9) * step; v <= high + 1e-9; v += step) {
+    const y = yAt(v), strong = options.zero && Math.abs(v) < 1e-9;
+    svg.append(svgEl("line", { x1: left, x2: width - right, y1: y, y2: y, stroke: strong ? "var(--dim)" : "var(--line)", "stroke-width": 1 }));
+    const label = svgEl("text", { x: left - 6, y: y + 3, "text-anchor": "end" });
+    label.textContent = options.digits ? v.toFixed(Math.abs(step) < 0.1 ? 2 : 1) : String(Math.round(v));
+    svg.append(label);
+  }
+  if (options.axis) {
+    const every = niceStep(total, 6);
+    for (let metre = 0; metre <= total; metre += every) {
+      const label = svgEl("text", { x: left + inner.w * metre / total, y: height - 4, "text-anchor": metre ? "middle" : "start" });
+      label.textContent = `${metre.toLocaleString()} m`;
+      svg.append(label);
+    }
+  }
+  for (const one of series) {
+    let path = "", pen = false;
+    one.values.forEach((v, k) => { if (v == null) { pen = false; return; } path += `${pen ? "L" : "M"}${xAt(k).toFixed(1)} ${yAt(v).toFixed(1)}`; pen = true; });
+    svg.append(svgEl("path", { d: path, fill: "none", stroke: one.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+  }
+  const hair = svgEl("line", { y1: top, y2: top + inner.h, stroke: "var(--ink)", "stroke-width": 1, opacity: 0.55, visibility: "hidden" });
+  const catcher = svgEl("rect", { x: left, y: 0, width: inner.w, height, fill: "transparent" });
+  svg.append(hair, catcher);
+  review.shown.crosshairs.push({ hair, xAt });
+  catcher.addEventListener("pointermove", (event) => {
+    const area = catcher.getBoundingClientRect();
+    readOut(Math.round(GRID_POINTS * Math.min(1, Math.max(0, (event.clientX - area.left) / area.width))));
+  });
+  catcher.addEventListener("pointerleave", () => readOut(null));
+  box.append(svg);
+  host.append(box);
+}
+// where lap a went, and where on it the crosshair is
+function drawMap(a) {
+  const size = 220, pad = 12, xs = a.x, zs = a.z;
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (let i = 0; i < xs.length; i++) { minX = Math.min(minX, xs[i]); maxX = Math.max(maxX, xs[i]); minZ = Math.min(minZ, zs[i]); maxZ = Math.max(maxZ, zs[i]); }
+  const scale = (size - 2 * pad) / Math.max(maxX - minX, maxZ - minZ, 1);
+  const px = (x) => pad + (x - minX) * scale + (size - 2 * pad - (maxX - minX) * scale) / 2, pz = (z) => pad + (z - minZ) * scale + (size - 2 * pad - (maxZ - minZ) * scale) / 2;
+  const svg = svgEl("svg", { viewBox: `0 0 ${size} ${size}`, role: "img", "aria-label": "The road lap A drove, seen from above" });
+  let path = "";
+  for (let i = 0; i < xs.length; i += 4) path += `${i ? "L" : "M"}${px(xs[i]).toFixed(1)} ${pz(zs[i]).toFixed(1)}`;
+  svg.append(svgEl("path", { d: path, fill: "none", stroke: "var(--dim)", "stroke-width": 2, "stroke-linejoin": "round" }));
+  svg.append(svgEl("circle", { cx: px(xs[0]), cy: pz(zs[0]), r: 3, fill: "var(--ink)" }));
+  const dot = svgEl("circle", { r: 5, fill: "var(--ink)", stroke: "var(--panel)", "stroke-width": 2, visibility: "hidden" });
+  svg.append(dot);
+  review.shown.dot = { dot, px, pz };
+  $("rv-map").replaceChildren(el("div", "eyebrow", "Where on the lap"), svg, el("div", "hint", "The small dot is where lap A began. The charts count metres from there, along the road lap A drove."));
+}
+// every figure at one place on the lap, and that place on the map
+function readOut(k) {
+  const shown = review.shown;
+  if (!shown) return;
+  for (const { hair, xAt } of shown.crosshairs) {
+    hair.setAttribute("visibility", k == null ? "hidden" : "visible");
+    if (k != null) { hair.setAttribute("x1", xAt(k)); hair.setAttribute("x2", xAt(k)); }
+  }
+  const out = $("rv-readout");
+  if (k == null) { shown.dot.dot.setAttribute("visibility", "hidden"); out.replaceChildren(el("span", "", "Move over a chart to read both laps at one place.")); return; }
+  const metre = shown.grid[k], a = shown.a;
+  let i = 0;
+  while (i < a.d.length - 1 && a.d[i] < metre) i++;
+  shown.dot.dot.setAttribute("cx", shown.dot.px(a.x[i])); shown.dot.dot.setAttribute("cy", shown.dot.pz(a.z[i])); shown.dot.dot.setAttribute("visibility", "visible");
+  const pair = (label, one, two, unit) => { const item = el("span", ""); const say = (v) => v == null ? "–" : Math.round(v); item.append(document.createTextNode(`${label} `), el("b", "", `${say(one)}`), document.createTextNode(" A · "), el("b", "", `${say(two)}`), document.createTextNode(` B ${unit}`)); return item; };
+  const gap = shown.delta[k], between = el("span", "");
+  between.append(document.createTextNode("B is "), el("b", "", gap == null ? "–" : `${gap > 0 ? "+" : gap < 0 ? "−" : ""}${Math.abs(gap).toFixed(3)} s`), document.createTextNode(gap == null ? "" : gap > 0 ? " behind A here" : gap < 0 ? " ahead of A here" : " level with A here"));
+  const where = el("span", ""); where.append(el("b", "", `${Math.round(metre).toLocaleString()} m`));
+  out.replaceChildren(where, between, pair("speed", shown.one.speed[k], shown.two.speed[k], "km/h"), pair("throttle", shown.one.throttle[k], shown.two.throttle[k], "%"), pair("brake", shown.one.brake[k], shown.two.brake[k], "%"));
+}
+window.addEventListener("resize", () => { if ($("review-dialog").open && review.shown) drawCompare(); });
+
 $("feedback-button").onclick = () => { $("fb-saved").textContent = ""; $("feedback-dialog").showModal(); $("fb-text").focus(); };
 $("fb-save").onclick = () => {
   const text = $("fb-text").value.trim();

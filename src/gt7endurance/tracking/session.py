@@ -1560,6 +1560,32 @@ class SessionTracker:
             return self._as_the_game_times(line.grouped(ms), lap_ms)
         return [None if part is None else int(part * self.clock.rate) for part in ms]
 
+    def sector_table(self) -> dict | None:
+        """sector times for looking back at a session: the game's sectors where they are
+        known for this layout, the tracker's own gates where not. None with no racing line."""
+        game = self.sector_times()
+        if game is not None:
+            return {"game": True, **game}
+        line = self._line
+        if line is None:
+            return None
+        spoiled = tyre_rules.spoiled_laps(self.store.tyre_sets(self.session_id),
+                                          self.store.pit_stops(self.session_id))
+        rate = self.clock.rate
+        rows, best = [], [None] * line.sectors
+        for lap in self.store.laps(self.session_id):
+            timed = (lap.sectors or {}).get("ms")
+            if not timed or len(timed) != line.sectors:
+                continue
+            clean = [not reason for reason in self._stint_lap(lap, spoiled, line.sectors).left_out]
+            shown = [None if ms is None else round(ms * rate) for ms in timed]
+            for index, (ms, counts) in enumerate(zip(shown, clean)):
+                if ms is not None and counts and (best[index] is None or ms < best[index]):
+                    best[index] = ms
+            rows.append({"run": lap.run, "number": lap.lap_number, "ms": shown, "clean": clean})
+        return {"game": False, "laps": rows, "best_ms": best,
+                "theoretical_best_ms": None if None in best else sum(best)}
+
     def sector_times(self) -> dict | None:
         """each lap's times through the game's own sectors, on the session's clock.
 

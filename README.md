@@ -364,6 +364,25 @@ qualifying to the race. Until that has been recorded the hand-over is the button
 the qualifying clock starts with the first lap out of the pits, not with the lobby's
 timer; the −1 s and +1 s buttons line it up.
 
+### Looking back: Sessions
+
+**Sessions**, in the header, lists everything recorded on this computer, newest first:
+races, warm-ups, practice and qualifying, each with its car, track, laps, best lap and,
+for a race, where you finished. It works with or without a session running.
+
+Choosing one shows its laps: time, the gap to the best, each sector (the game's where
+the layout is mapped, the tracker's own equal parts where not, with the best of each
+picked out and the sum they add up to), the place as each lap ended, the tyres, and
+whether it was the start, a lap out or a stop. Under a dashed line are your fastest
+laps in the same car at the same track from other sessions.
+
+Pick one lap under **A** and one under **B** and they are laid over each other: the
+time B has lost or gained round the lap, then speed, throttle and brake, with a map of
+the lap beside them. Moving over any chart reads both laps at that place and marks it
+on the map. B is set against A by where the car was on the track, not by distance
+driven, so two laps on different lines, or a lap that began part-way round, line up
+where they really were. Only laps seen from their start can be laid over.
+
 ### Live delta and lap traces
 
 Every packet of every lap seen from its start is kept: position, speed, engine speed,
@@ -661,6 +680,7 @@ src/gt7endurance/tracking/
     delta.py        ahead of or behind a reference lap at the place the car is
     tyres.py        tyre temperatures over a lap; entered compounds and tyre sets
     practice.py     practice stints by compound, a stint length to suggest; qualifying runs
+    review.py       looking back: the sessions recorded, and one session's laps and sectors
     progress.py     how far round the lap the car is, from speed
     pits.py         pit stops, from what happens while the car stands still, and the pit lane
     settings.py     the game's race settings, as entered

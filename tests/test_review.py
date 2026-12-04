@@ -1,0 +1,97 @@
+"""looking back: the list of sessions, one session's laps, and any lap's trace."""
+
+import asyncio
+
+import pytest
+
+from test_game_modes import MOVING, circuit, packets, rig
+
+
+def said_of(said, kind):
+    return [m for m in said if isinstance(m, dict) and m.get("type") == kind]
+
+
+async def a_night(tmp_path):
+    """a race of three laps round a circle, laps in another car with no race on, and a
+    session set up and never driven."""
+    server, said, send, time = rig(tmp_path)
+    await server.cmd_new({"cmd": "new", "ip": "192.0.2.1"})
+    await send(packets([(0, None, 5)], total_laps=3, car_code=3221, pre_race_position=4,
+                       pre_race_car_count=8))
+    await send(circuit(1, None, 600, 1005, laps=3, part=1.01, total_laps=3,
+                       pre_race_position=2, pre_race_car_count=8))
+    await send(packets([(0, None, 30), (1, None, 300), (2, 95_000, 60)], first_id=9000,
+                       car_code=954, **MOVING))
+    await server.cmd_end({"cmd": "end"})
+    await server.cmd_new({"cmd": "new", "ip": "192.0.2.1", "mode": "practice"})
+    return server, said
+
+
+def test_the_sessions_with_laps_are_listed_newest_first(tmp_path):
+    async def scenario():
+        server, said = await a_night(tmp_path)
+        await server.cmd_history({"cmd": "history", "id": 7})
+        return said_of(said, "history")[-1]
+
+    answer = asyncio.run(scenario())
+    assert answer["id"] == 7
+    warm_up, race = answer["sessions"]
+    # the practice session nothing was driven in is not there to look back at
+    assert (race["id"], race["mode"], race["warm_up"], race["laps"]) == (1, "race", False, 3)
+    assert (race["race_laps"], race["place"], race["cars"], race["ended"]) == (3, 2, 8, True)
+    # lap 1 is the start and no measure of a lap: the best is of the laps after it
+    assert race["best_ms"] == 10_010
+    assert (warm_up["id"], warm_up["warm_up"], warm_up["laps"], warm_up["car_code"]) == (
+        2, True, 1, 954)
+    assert warm_up["best_ms"] is None and warm_up["place"] is None
+
+
+def test_a_session_is_looked_back_at_lap_by_lap(tmp_path):
+    async def scenario():
+        server, said = await a_night(tmp_path)
+        await server.cmd_review({"cmd": "review", "session_id": 1})
+        review = said_of(said, "review")[-1]
+        best = review["session"]["best_lap_id"]
+        await server.cmd_trace({"cmd": "trace", "lap_id": best,
+                                "columns": ["ticks", "x", "z", "speed"]})
+        with pytest.raises(ValueError, match="no lap 999"):
+            await server.cmd_trace({"cmd": "trace", "lap_id": 999})
+        return review, said_of(said, "trace")[-1]
+
+    review, trace = asyncio.run(scenario())
+    assert review["session"]["id"] == 1 and review["session"]["laps"] == 3
+    laps = review["laps"]
+    assert [(l["number"], l["kind"], l["counts"], l["traced"]) for l in laps] == [
+        (1, "start", False, True), (2, "normal", True, True), (3, "normal", True, True)]
+    assert [(l["position"], l["cars"]) for l in laps] == [(2, 8)] * 3
+    # the tracker's own sectors, there being no map of a circle: every lap after the one
+    # that set the line has them, and the best of each add up
+    assert review["sectors"]["game"] is False and review["sectors"]["count"] >= 2
+    timed = [l for l in laps if l["sectors_ms"]]
+    assert timed and all(len(l["sectors_ms"]) == review["sectors"]["count"] for l in timed)
+    assert sum(timed[-1]["sectors_ms"]) == pytest.approx(10_010, abs=20)
+    assert review["others"] == []
+    # a lap's trace is there for a session that is not being followed
+    assert (trace["session"], trace["lap"]) == (1, laps[1]["number"])
+    assert sorted(trace["columns"]) == ["speed", "ticks", "x", "z"]
+    assert len(trace["columns"]["x"]) == 600
+
+
+def test_the_best_laps_in_the_same_car_at_the_same_track_are_offered_from_other_sessions(tmp_path):
+    from gt7endurance import catalog
+    track = next(iter(catalog.tracks()))
+
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+        for first_id, per_lap in ((1000, 600), (20_000, 660)):
+            await server.cmd_new({"cmd": "new", "ip": "192.0.2.1", "minutes": 10})
+            await send(packets([(0, None, 5)], first_id=first_id, car_code=3221))
+            await server.cmd_track({"cmd": "track", "track_id": track})
+            await send(circuit(1, None, per_lap, first_id + 1000, laps=3, part=1.01))
+            await server.cmd_end({"cmd": "end"})
+        await server.cmd_review({"cmd": "review", "session_id": 2})
+        return said_of(said, "review")[-1]
+
+    review = asyncio.run(scenario())
+    assert [(o["session"], o["duration_ms"]) for o in review["others"]] == [(1, 10_010)] * 2
+    assert review["session"]["best_ms"] == 11_011
