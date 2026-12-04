@@ -352,6 +352,7 @@ td.actions { text-align: right; }
         <label>PS5 address<input id="ip" inputmode="decimal" placeholder="found for you, or 192.168.1.42" autocomplete="off"></label>
         <label>Race length, hours<input id="hours" inputmode="numeric" value="8"></label>
         <label>and minutes<input id="minutes" inputmode="numeric" value="0"></label>
+        <label title="A race of a set number of laps needs nothing typed: the game says how many. Fill this in only to say so yourself.">or laps, read from the game<input id="race-laps" inputmode="numeric" placeholder="lap races: leave blank" autocomplete="off"></label>
         <label>Expected lap time, optional<input id="expected" placeholder="1:15.0" autocomplete="off"></label>
         <label>Starting tyres, optional<select id="compound"></select></label>
         <label class="wide" id="folder-field">Project folder<input id="folder" value="~/gt7-endurance-dashboard" autocomplete="off"></label>
@@ -1454,6 +1455,15 @@ function render() {
     big.textContent = String(laps.length);
     big.style.color = "var(--ink)";
     sub.textContent = `${plural(laps.length, "lap")} recorded`;
+  } else if (at && session.race_laps) {
+    // a race of a set number of laps: the laps to go are counted, not projected
+    label.textContent = "Laps to go";
+    big.textContent = String(at.laps_to_go);
+    big.style.color = "var(--ink)";
+    sub.replaceChildren(el("strong", "", `of ${session.race_laps}`), document.createTextNode(`, this lap included. The game set the distance.`));
+    if (projection.time_to_flag_ms != null) chips.push([`about ${clock(projection.time_to_flag_ms)} to the flag ${paceText}`, true]);
+    if (projection.stops_included) chips.push([`includes ${plural(projection.stops_included, "stop")} still to make, ${(at.pit_loss_ms / 1000).toFixed(0)} s in all`, true]);
+    else if (at.pit_loss_ms) chips.push([`includes ${Math.round(at.pit_loss_ms / 1000)} s of planned pit stops`, false]);
   } else if (at) {
     label.textContent = "Laps to go";
     big.textContent = String(at.laps_to_go);
@@ -1470,16 +1480,35 @@ function render() {
   } else {
     label.textContent = "Laps to go";
     big.textContent = "–";
-    sub.textContent = "No projection until one full lap has been timed.";
+    sub.textContent = session.duration_ms == null && !session.race_laps
+      ? "No race length was given and the game reports no lap count, so this is a timed race the tracker cannot count down. Laps, sectors and fuel are still recorded."
+      : "No projection until one full lap has been timed.";
   }
   $("headline-chips").replaceChildren(...chips.map(([text, amber]) => el("span", amber ? "chip amber" : "chip", text)));
 
   // time
-  $("time-left").textContent = clock(session.remaining_ms);
-  $("progress").style.width = session.elapsed_ms == null ? "0%" : `${Math.min(100, 100 * session.elapsed_ms / session.duration_ms)}%`;
-  $("time-sub").textContent = session.elapsed_ms == null
-    ? `${clock(session.duration_ms)} race`
-    : `${clock(session.elapsed_ms)} elapsed of ${clock(session.duration_ms)}`;
+  const timeLabel = $("time-left").closest(".widget").querySelector(".eyebrow");
+  if (session.race_laps) {
+    // no clock counts down in a lap race: the time to the flag is a projection
+    const done = Math.min(Math.max((state.live?.lap_count ?? 1) - 1, 0), session.race_laps);
+    timeLabel.textContent = "Time to the flag";
+    $("time-left").textContent = session.finished ? "0:00:00" : clock(projection.time_to_flag_ms);
+    $("time-left").classList.add("projection-text");
+    $("progress").style.width = `${100 * done / session.race_laps}%`;
+    $("time-sub").textContent = session.elapsed_ms == null
+      ? `${session.race_laps} lap race`
+      : `${clock(session.elapsed_ms)} elapsed, ${done} of ${plural(session.race_laps, "lap")} done`;
+  } else {
+    timeLabel.textContent = "Time remaining";
+    $("time-left").textContent = clock(session.remaining_ms);
+    $("time-left").classList.remove("projection-text");
+    $("progress").style.width = session.elapsed_ms == null || !session.duration_ms ? "0%" : `${Math.min(100, 100 * session.elapsed_ms / session.duration_ms)}%`;
+    $("time-sub").textContent = !session.duration_ms
+      ? (session.elapsed_ms == null ? "race length not given" : `${clock(session.elapsed_ms)} elapsed, race length not given`)
+      : session.elapsed_ms == null
+        ? `${clock(session.duration_ms)} race`
+        : `${clock(session.elapsed_ms)} elapsed of ${clock(session.duration_ms)}`;
+  }
   $("adjust-chip").textContent = session.clock_adjust_ms ? `clock shifted ${session.clock_adjust_ms > 0 ? "+" : ""}${session.clock_adjust_ms / 1000} s` : "clock not shifted";
 
   // tiles
@@ -1701,7 +1730,11 @@ function onMessage(message) {
 function sessionRequest() {
   const minutes = (parseInt($("hours").value, 10) || 0) * 60 + (Number($("minutes").value) || 0);
   const expected = parseLap($("expected").value);
-  const request = { cmd: "new", ip: $("ip").value.trim(), minutes, start_now: $("start-now").checked };
+  const request = { cmd: "new", ip: $("ip").value.trim(), start_now: $("start-now").checked };
+  // a lap race needs no time, and the laps can be left for the game to say
+  const raceLaps = parseInt($("race-laps").value, 10);
+  if (raceLaps > 0) request.laps = raceLaps;
+  else if (minutes > 0) request.minutes = minutes;
   if (expected && !Number.isNaN(expected)) request.expected_lap_ms = expected;
   if ($("compound").value) request.compound = $("compound").value;
   request.settings = savedSettings();
@@ -1875,7 +1908,9 @@ async function startTracker(autoResume = false) {
   const ip = $("ip").value.trim();
   const request = sessionRequest();
   if (!ADDRESS.test(ip)) { $("setup-note").textContent = "Press Find my PS5, or enter its address: four numbers separated by dots."; return; }
-  if (!(request.minutes > 0 && request.minutes <= 1440)) { $("setup-note").textContent = "Race length must be between 1 minute and 24 hours."; return; }
+  // a race length may be left out: a lap race gets its length from the game
+  if (request.minutes != null && !(request.minutes > 0 && request.minutes <= 1440)) { $("setup-note").textContent = "Race length must be between 1 minute and 24 hours, or left at zero for a race of a set number of laps."; return; }
+  if ($("race-laps").value.trim() && !(request.laps > 0 && request.laps <= 2000)) { $("setup-note").textContent = "Laps must be a number from 1 to 2000, or left blank."; return; }
   if (Number.isNaN(parseLap($("expected").value))) { $("setup-note").textContent = "Write the expected lap time like 1:15.0, or leave it empty."; return; }
   for (const id of ["ip", "hours", "minutes", "expected", "folder", "compound"]) store.set(id, $(id).value);
   $("setup-note").textContent = "";

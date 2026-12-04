@@ -27,7 +27,8 @@ def wall_clock_ms() -> int:
 
 @dataclass(frozen=True)
 class ClockState:
-    duration_ms: int
+    # None when the race has no time limit: a race of a set number of laps
+    duration_ms: int | None
     started_wall_ms: int | None = None
     adjust_ms: int = 0
     ended_elapsed_ms: int | None = None
@@ -40,7 +41,7 @@ class SessionClock:
         mono_ns: Callable[[], int] = time.monotonic_ns,
         wall_ms: Callable[[], int] = wall_clock_ms,
     ):
-        if state.duration_ms <= 0:
+        if state.duration_ms is not None and state.duration_ms <= 0:
             raise ValueError("duration must be positive")
         self._state = state
         self._mono_ns = mono_ns
@@ -115,13 +116,14 @@ class SessionClock:
 
     def remaining_ms(self, at_ns: int | None = None) -> int | None:
         elapsed = self.elapsed_ms(at_ns)
-        if elapsed is None:
+        if elapsed is None or self._state.duration_ms is None:
             return None
         return max(0, self._state.duration_ms - elapsed)
 
     def expired(self, at_ns: int | None = None) -> bool:
         elapsed = self.elapsed_ms(at_ns)
-        return elapsed is not None and elapsed >= self._state.duration_ms
+        return elapsed is not None and self._state.duration_ms is not None \
+            and elapsed >= self._state.duration_ms
 
     def drift_ms(self) -> int | None:
         """wall-clock elapsed minus monotonic elapsed, while running."""

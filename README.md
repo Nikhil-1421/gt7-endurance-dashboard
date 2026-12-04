@@ -211,6 +211,28 @@ the tyre life tile: the laps before the fade began, or two more than you entered
 the entered length was reached with no fade. It is never applied unasked. Damage is not
 in telemetry and cannot be left out; a lap you mark **Leave out** is.
 
+### Timed races and lap races
+
+A race is either timed, with a clock counting down, or a set number of laps. The app
+follows both and is not told which: the game's telemetry carries the race's lap count
+from the grid onward, and it is 0 in a timed race.
+
+| | Timed race | Lap race |
+| --- | --- | --- |
+| Entered | the race time | nothing; the lap count is read from the game |
+| Laps to go | projected from the time left and the pace, counting the lap in progress when the time runs out | counted: the race's laps less the laps done |
+| Time | the time remaining, counted down | the time to the flag, projected from the pace (amber) |
+| The race is over | when a lap is completed after the time has run out | when the last lap is completed |
+| Fuel to the flag, stops still needed, the lap the race ends on | from the laps to go | the same, from the laps left |
+
+The what-if calculator is for timed races only: in a lap race the laps do not depend on
+the pace. Leave the race time at zero on the start form for a lap race. A time entered
+anyway is ignored once the game reports a lap count. A session given no time, in a race
+the game reports no lap count for, is still recorded in full, with no laps to go.
+
+Checked against a five-lap race recorded on the PS5 (the Nürburgring GP, 2026-12-04),
+replayed as a test and through the app in a browser.
+
 ### Live delta and lap traces
 
 Every packet of every lap seen from its start is kept: position, speed, engine speed,

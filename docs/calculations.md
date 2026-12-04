@@ -174,6 +174,27 @@ Recorded by the tracker on the PS5: laps completed at 75.959, 161.379, 240.392 a
 - Exact: three laps take exactly 100,000 ms. **3 laps.**
 - Rounded up to 33,334: three laps take 100,002 ms. 2 laps.
 
+## A race of a set number of laps
+
+Here the question turns round. The laps left are known and it is the time to the flag
+that is projected (`predict_laps`).
+
+1. `laps left = race laps − laps completed`, the lap in progress included. This needs
+   no pace and no clock, so it is given from the grid.
+2. `time to the flag = (pace − time on this lap) + (laps left − 1) × pace + stops still to come`.
+   It is left out until a pace is known and the time on this lap is known. A lap already
+   longer than the pace is taken to end now.
+3. The race is over when the laps completed reach the race's laps.
+
+The race's length is read from the game: the packet carries it from the grid onward,
+and it is 0 in a timed race. Fuel to the flag, stops still needed and the lap the race
+ends on all follow from the laps left, exactly as they do in a timed race once the laps
+to go have been projected.
+
+Worked from the recorded race (`tests/test_lap_race.py`): five laps at the Nürburgring
+GP, ten seconds into lap 3, pace 1:58.673 from the one lap that counted. Three laps
+left, and `3 × 118,673 − 10,000` ms to the flag, a little under six minutes.
+
 ## Ranges
 
 A single number hides how much it depends on pace. Two ranges are given alongside it:

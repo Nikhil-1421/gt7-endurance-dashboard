@@ -1,4 +1,4 @@
-"""how many more laps fit in the time remaining.
+"""how many more laps there are to go: in the time remaining, or of a set number.
 
 pure functions on integers and exact fractions; the same inputs always give
 the same outputs. the method and worked examples are in docs/calculations.md.
@@ -7,6 +7,9 @@ two counts are given. additional_laps are the laps completed before the time
 runs out. a gt7 timed race does not stop there: the lap in progress when the
 time runs out is driven to the line and counts, so race_additional_laps adds
 that lap. a tracked five-minute race confirmed it (docs/telemetry-protocol.md).
+
+a race of a set number of laps is the other way round (predict_laps): the laps
+left are known and the time they will take is the projection.
 
 terms:
   remaining_ms            session time left; the configured duration is the limit
@@ -33,7 +36,8 @@ class RaceState:
 
 @dataclass(frozen=True)
 class Prediction:
-    pace_ms: Fraction
+    # None only in a lap race with no pace yet: the laps to go are known without one
+    pace_ms: Fraction | None
     completed_laps: int
     additional_laps: int
     projected_total_laps: int
@@ -111,6 +115,57 @@ def predict(state: RaceState, pace_ms, planned_pit_losses_ms=()) -> Prediction:
         overrun_ms=pace - unused if final_lap else None,
         time_to_last_lap_ms=to_finish_current + later_laps * pace + pit_total,
         unused_ms=unused,
+        pit_loss_ms=pit_total,
+        assumptions=tuple(assumptions),
+    )
+
+
+def predict_laps(completed_laps: int, race_laps: int, pace_ms=None,
+                 current_lap_elapsed_ms: int | None = None, planned_pit_losses_ms=()) -> Prediction:
+    """a race of a set number of laps: the laps left are known, the time to the flag projected.
+
+    the laps to go do not depend on pace, so they are given even when no pace
+    is known; the time to the flag is then left out, as it is when the time
+    already spent on the lap in progress is not known.
+    """
+    if completed_laps < 0 or race_laps < 1:
+        raise ValueError("a race has at least one lap, and laps completed cannot be negative")
+    pace = None if pace_ms is None else Fraction(pace_ms)
+    if pace is not None and pace <= 0:
+        raise ValueError("pace must be a positive lap time")
+    pit_losses = tuple(planned_pit_losses_ms)
+    if any(loss < 0 for loss in pit_losses):
+        raise ValueError("pit losses cannot be negative")
+    left = max(race_laps - completed_laps, 0)
+    pit_total = sum(pit_losses)
+
+    assumptions = [f"the race is {race_laps} laps, as the game or the driver said"]
+    to_flag = None
+    if left and pace is not None and current_lap_elapsed_ms is not None:
+        assumptions.append("the lap in progress and every later lap take the projected pace")
+        to_finish_current = pace - current_lap_elapsed_ms
+        if to_finish_current < 0:
+            to_finish_current = Fraction(0)
+            assumptions.append(
+                "the lap in progress is already longer than the projected pace; "
+                "it is assumed to finish now")
+        to_flag = to_finish_current + (left - 1) * pace + pit_total
+        if pit_losses:
+            assumptions.append(
+                f"{len(pit_losses)} planned pit stop(s) costing {pit_total} ms in total "
+                "all happen before the end")
+    return Prediction(
+        pace_ms=pace,
+        completed_laps=completed_laps,
+        additional_laps=left,
+        projected_total_laps=completed_laps + left,
+        current_lap_completes=left > 0,
+        lap_in_progress_at_expiry=False,
+        race_additional_laps=left,
+        race_total_laps=completed_laps + left,
+        overrun_ms=None,
+        time_to_last_lap_ms=to_flag,
+        unused_ms=Fraction(0),
         pit_loss_ms=pit_total,
         assumptions=tuple(assumptions),
     )

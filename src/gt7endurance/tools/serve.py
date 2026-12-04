@@ -13,7 +13,7 @@ while it runs it also serves a page for a phone on the same network
 can see everything and change one thing, the tyres.
 
 commands (fields in brackets are optional):
-    {"cmd": "new", "ip": ..., "minutes": ..., ["expected_lap_ms"], ["rolling_window"],
+    {"cmd": "new", "ip": ..., ["minutes": ...], ["laps": ...], ["expected_lap_ms"], ["rolling_window"],
      ["planned_pit_losses_ms"], ["start_now"], ["compound"], ["settings"], ["tyre_life"]}
     {"cmd": "resume", "ip": ...}
     {"cmd": "end"}
@@ -58,7 +58,9 @@ from pathlib import Path
 from gt7endurance import __version__
 from gt7endurance.power import KeepAwake
 from gt7endurance.calc import pace as pace_calc
-from gt7endurance.calc.prediction import Prediction, RaceState, predict, required_pace_ms
+from gt7endurance.calc.prediction import (
+    Prediction, RaceState, predict, predict_laps, required_pace_ms,
+)
 from gt7endurance.storage.store import SessionConfig, Store
 from gt7endurance.telemetry import TelemetryPipeline, TelemetryReceiver, asked_for, data_age_ns
 from gt7endurance.telemetry.protocol import KINDS_BY_SIZE
@@ -320,8 +322,12 @@ class Server:
         running = self.store.running_session()
         if running is not None:
             raise ValueError(f"session {running.id} is still running; resume or end it first")
+        # a race is timed, or a set number of laps. given neither, a lap race still gets its
+        # length from the game; a timed one is recorded without a projection
+        minutes = float(c.get("minutes") or 0)
         config = SessionConfig(
-            duration_ms=round(float(c["minutes"]) * 60_000),
+            duration_ms=round(minutes * 60_000) if minutes else None,
+            race_laps=int(c["laps"]) if c.get("laps") else None,
             expected_lap_ms=c.get("expected_lap_ms"),
             rolling_window=int(c.get("rolling_window", 5)),
             planned_pit_losses_ms=tuple(c.get("planned_pit_losses_ms", ())),
@@ -495,8 +501,11 @@ class Server:
         """what-if answers from the same engine as the live projection."""
         session = self.require_session()
         outlook = self.outlook()
+        if outlook.race_laps is not None:
+            raise ValueError(f"this race is {outlook.race_laps} laps: the calculator is for timed "
+                             "races, where the laps depend on the pace")
         if outlook.remaining_ms is None:
-            raise ValueError("the session clock has not started")
+            raise ValueError("the session clock has not started, or no race length was given")
         pits = tuple(int(v) for v in c["pit_losses_ms"]) if "pit_losses_ms" in c else outlook.pits
         current = outlook.current_lap_elapsed_ms
         state = RaceState(outlook.remaining_ms, outlook.completed_laps, current or 0)
@@ -581,7 +590,19 @@ class Server:
             return None if tyre_set is None else tyre_set.compound
 
         scenarios = []
-        if outlook.remaining_ms is not None and not outlook.finished:
+        lap_race = outlook.race_laps is not None
+        if lap_race and not outlook.finished and outlook.prediction is not None:
+            # the laps are settled; what differs with the pace is the time to the flag
+            for label, pace in (("Rolling average", outlook.pace.rolling_ms),
+                                ("Overall average", outlook.pace.overall_ms),
+                                ("Last lap", outlook.pace.last_ms),
+                                ("Fastest lap", outlook.pace.fastest_ms)):
+                if pace is not None:
+                    scenarios.append({"label": label, **prediction_dict(predict_laps(
+                        outlook.race_laps - outlook.prediction.race_additional_laps,
+                        outlook.race_laps, Fraction(pace), outlook.current_lap_elapsed_ms,
+                        outlook.pits))})
+        elif outlook.remaining_ms is not None and not outlook.finished:
             state = RaceState(outlook.remaining_ms, outlook.completed_laps,
                               outlook.current_lap_elapsed_ms or 0)
             for label, pace in (("Rolling average", outlook.pace.rolling_ms),
@@ -629,7 +650,10 @@ class Server:
                 "id": session.session_id,
                 "status": outlook.status,
                 "finished": outlook.finished,
+                # a timed race has a duration, a lap race a number of laps; a session may have
+                # neither, and then nothing is projected
                 "duration_ms": session.config.duration_ms,
+                "race_laps": outlook.race_laps,
                 "elapsed_ms": outlook.elapsed_ms,
                 "remaining_ms": outlook.remaining_ms,
                 "car": session.car,
@@ -834,8 +858,11 @@ class Server:
                 "pace_ms": ms(outlook.choice.pace_ms),
                 "lap_progress_known": outlook.prediction is not None,
                 "at_pace": prediction_dict(outlook.prediction),
-                "fewest": prediction_dict(outlook.fewest),
-                "most": prediction_dict(outlook.most),
+                # in a lap race the laps to go are known, so there is no range
+                "fewest": prediction_dict(outlook.fewest or (lap_race and outlook.prediction) or None),
+                "most": prediction_dict(outlook.most or (lap_race and outlook.prediction) or None),
+                # a lap race only: the projected time to the flag at this pace
+                "time_to_flag_ms": outlook.time_to_flag_ms,
             },
             "scenarios": scenarios,
         }

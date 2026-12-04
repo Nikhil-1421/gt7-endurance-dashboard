@@ -14,8 +14,9 @@ from gt7endurance.tracking.clock import ClockState, wall_clock_ms
 from gt7endurance.tracking.laps import LapEvent, TrackerState
 from gt7endurance.tracking.trace import LapTrace
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 MAX_DURATION_MS = 24 * 60 * 60 * 1000
+MAX_RACE_LAPS = 2000
 
 _SCHEMA = """
 create table sessions (
@@ -106,6 +107,12 @@ _TRACES = """
     );
 """
 
+# a race of a set number of laps. a session with no time limit keeps 0 in duration_ms, a
+# column older databases hold as not null
+_RACE_LAPS = """
+    alter table sessions add column race_laps integer;
+"""
+
 _MIGRATIONS = {
     1: """
         alter table sessions add column car_code integer;
@@ -146,25 +153,34 @@ _MIGRATIONS = {
         alter table sessions add column racing_line text;
     """,
     9: _TRACES,
+    10: _RACE_LAPS,
 }
 
 
 @dataclass(frozen=True)
 class SessionConfig:
-    """track and car are normally left empty and filled in from telemetry."""
+    """track and car are normally left empty and filled in from telemetry.
 
-    duration_ms: int
+    a race is timed (duration_ms), or a set number of laps (race_laps), which
+    the game reports and the tracker fills in. a session may be given neither:
+    it is recorded all the same, and a lap race gets its length from the game.
+    """
+
+    duration_ms: int | None = None
     track: str = ""
     car: str = ""
     expected_lap_ms: int | None = None
     rolling_window: int = 5
     planned_pit_losses_ms: tuple[int, ...] = ()
+    race_laps: int | None = None
 
     def __post_init__(self):
         if any(loss <= 0 for loss in self.planned_pit_losses_ms):
             raise ValueError("planned pit losses must be positive")
-        if not 0 < self.duration_ms <= MAX_DURATION_MS:
+        if self.duration_ms is not None and not 0 < self.duration_ms <= MAX_DURATION_MS:
             raise ValueError("duration must be between 1 ms and 24 hours")
+        if self.race_laps is not None and not 0 < self.race_laps <= MAX_RACE_LAPS:
+            raise ValueError(f"a race is from 1 to {MAX_RACE_LAPS} laps")
         if self.expected_lap_ms is not None and self.expected_lap_ms <= 0:
             raise ValueError("expected lap time must be positive")
         if self.rolling_window < 1:
@@ -257,7 +273,7 @@ class Store:
 
         version = self._db.execute("pragma user_version").fetchone()[0]
         if version == 0:
-            self._db.executescript(_SCHEMA + _TRACES)
+            self._db.executescript(_SCHEMA + _TRACES + _RACE_LAPS)
             version = SCHEMA_VERSION
         while version in _MIGRATIONS:
             self._db.executescript(_MIGRATIONS[version])
@@ -276,10 +292,11 @@ class Store:
         with self._db:
             cursor = self._db.execute(
                 "insert into sessions (created_wall_ms, track, car, duration_ms, expected_lap_ms,"
-                " rolling_window, tracker_state, planned_pit_losses) values (?, ?, ?, ?, ?, ?, ?, ?)",
-                (self._wall_ms(), config.track, config.car, config.duration_ms,
+                " rolling_window, tracker_state, planned_pit_losses, race_laps)"
+                " values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (self._wall_ms(), config.track, config.car, config.duration_ms or 0,
                  config.expected_lap_ms, config.rolling_window, json.dumps(asdict(TrackerState())),
-                 json.dumps(list(config.planned_pit_losses_ms))),
+                 json.dumps(list(config.planned_pit_losses_ms)), config.race_laps),
             )
             self._event(cursor.lastrowid, None, "session_created", asdict(config))
             return cursor.lastrowid
@@ -328,6 +345,14 @@ class Store:
             )
             self._event(session_id, elapsed_ms, "track_identified",
                         {"track_id": track_id, "name": name, **payload})
+
+    def set_race_laps(self, session_id: int, laps: int, payload: dict, elapsed_ms=None) -> None:
+        """the race is this many laps long: read from the game, or entered."""
+        if not 0 < laps <= MAX_RACE_LAPS:
+            raise ValueError(f"a race is from 1 to {MAX_RACE_LAPS} laps")
+        with self._db:
+            self._db.execute("update sessions set race_laps = ? where id = ?", (laps, session_id))
+            self._event(session_id, elapsed_ms, "race_length_set", {"laps": laps, **payload})
 
     def set_clock_mode(self, session_id: int, mode: str, payload: dict, elapsed_ms=None) -> None:
         with self._db:
@@ -678,12 +703,13 @@ class Store:
         return StoredSession(
             id=row["id"],
             config=SessionConfig(
-                track=row["track"], car=row["car"], duration_ms=row["duration_ms"],
+                track=row["track"], car=row["car"], duration_ms=row["duration_ms"] or None,
                 expected_lap_ms=row["expected_lap_ms"], rolling_window=row["rolling_window"],
                 planned_pit_losses_ms=tuple(json.loads(row["planned_pit_losses"])),
+                race_laps=row["race_laps"],
             ),
             clock=ClockState(
-                duration_ms=row["duration_ms"], started_wall_ms=row["started_wall_ms"],
+                duration_ms=row["duration_ms"] or None, started_wall_ms=row["started_wall_ms"],
                 adjust_ms=row["adjust_ms"], ended_elapsed_ms=row["ended_elapsed_ms"],
             ),
             tracker=TrackerState(**json.loads(row["tracker_state"])),

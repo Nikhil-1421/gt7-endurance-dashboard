@@ -408,7 +408,7 @@ function render(state) {
     sub.textContent = `${plural(laps.length, "lap")} recorded`;
   } else if (at) {
     big.textContent = String(at.laps_to_go);
-    sub.replaceChildren(el("strong", "", `${at.total_at_flag} at the flag`), document.createTextNode(` ${paceText}`));
+    sub.replaceChildren(el("strong", "", session.race_laps ? `of ${session.race_laps}` : `${at.total_at_flag} at the flag`), document.createTextNode(` ${paceText}`));
     if (at.lap_in_progress_at_expiry) chips.push(`${at.laps_before_time_runs_out} before the time runs out, plus the lap in progress then`);
     if (projection.fewest.laps_to_go !== projection.most.laps_to_go) chips.push(`${projection.fewest.laps_to_go} to ${projection.most.laps_to_go} across recent lap times`);
     if (projection.stops_included) chips.push(`includes ${plural(projection.stops_included, "stop")} still to make, ${(at.pit_loss_ms / 1000).toFixed(0)} s in all`);
@@ -423,11 +423,21 @@ function render(state) {
   }
   $("headline-chips").replaceChildren(...chips.map((text) => el("span", "chip", text)));
 
-  $("time-left").textContent = clock(session.remaining_ms);
-  $("progress").style.width = session.elapsed_ms == null ? "0%" : `${Math.min(100, 100 * session.elapsed_ms / session.duration_ms)}%`;
-  $("time-sub").textContent = session.elapsed_ms == null
-    ? `${clock(session.duration_ms)} race`
-    : `${clock(session.elapsed_ms)} elapsed of ${clock(session.duration_ms)}`;
+  if (session.race_laps) {
+    // a lap race: the time to the flag is a projection, and progress is by laps
+    const done = session.race_laps - (at ? at.laps_to_go : session.finished ? 0 : session.race_laps);
+    $("time-left").textContent = session.finished ? "0:00:00" : clock(projection.time_to_flag_ms);
+    $("progress").style.width = `${100 * done / session.race_laps}%`;
+    $("time-sub").textContent = `${clock(session.elapsed_ms)} elapsed, ${done} of ${session.race_laps} laps done, time to the flag projected`;
+  } else {
+    $("time-left").textContent = clock(session.remaining_ms);
+    $("progress").style.width = session.elapsed_ms == null || !session.duration_ms ? "0%" : `${Math.min(100, 100 * session.elapsed_ms / session.duration_ms)}%`;
+    $("time-sub").textContent = !session.duration_ms
+      ? "race length not given"
+      : session.elapsed_ms == null
+        ? `${clock(session.duration_ms)} race`
+        : `${clock(session.elapsed_ms)} elapsed of ${clock(session.duration_ms)}`;
+  }
 
   setValue("t-completed", String(laps.length));
   setValue("t-last", lap(pace.last_ms));

@@ -33,8 +33,10 @@ back.
 2. On the dashboard press **Find my PS5**. If it is not found, type the console's
    address: on the PS5 it is under Settings, Network, Connection Status, View
    Connection Status.
-3. Enter the race length. The race's settings (required tyres, refuelling speed, pit
-   stops) are optional and sharpen the projections.
+3. Enter the race length in hours and minutes for a timed race. For a race of a set
+   number of laps, leave it at zero: the game tells the app how many laps the race is.
+   The race's settings (required tyres, refuelling speed, pit stops) are optional and
+   sharpen the projections.
 4. Press **Start tracking** before the race starts. The clock starts itself when the
    race does, and the car and track are read from the game.
 5. **Phone** shows an address and a code for following the race on a phone on the same
@@ -51,7 +53,9 @@ back.
   sends nothing about you or your sessions.
 - If the track is not recognised after the first lap, pick it from the list that appears
   at the top of the dashboard.
-- Only one PlayStation is followed at a time, and only timed (Endurance) races.
+- Only one PlayStation is followed at a time.
+- Timed races and races of a set number of laps are both followed. Practice and
+  qualifying sessions are not yet.
 
 ## From source
 

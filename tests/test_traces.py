@@ -251,7 +251,8 @@ def test_a_database_from_before_traces_gains_the_table(tmp_path):
     path = tmp_path / "old.db"
     Store(path).close()
     raw = sqlite3.connect(path)
-    raw.executescript("drop table lap_traces; pragma user_version = 9;")
+    raw.executescript("drop table lap_traces; alter table sessions drop column race_laps;"
+                      " pragma user_version = 9;")
     raw.close()
     store = Store(path)
     assert store.traced_laps(1) == {} and store.lap_trace(1) is None

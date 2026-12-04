@@ -20,7 +20,7 @@ from typing import Callable
 from gt7endurance import catalog
 from gt7endurance.calc import pace as pace_calc
 from gt7endurance.calc.pace import PaceChoice, PaceLap, PaceSummary
-from gt7endurance.calc.prediction import Prediction, RaceState, predict
+from gt7endurance.calc.prediction import Prediction, RaceState, predict, predict_laps
 from gt7endurance.calc.scenarios import pace_range
 from gt7endurance.calc.stops import (
     FuelLap, FuelRange, FuelUse, NextStop, TyreRange, fuel_range, fuel_use, next_stop, stop_loss,
@@ -32,7 +32,7 @@ from gt7endurance.telemetry.pipeline import TelemetrySample
 from gt7endurance.tracking import clockrate
 from gt7endurance.tracking import layout as track_layout
 from gt7endurance.tracking.delta import LiveDelta, ReferenceLap
-from gt7endurance.tracking.clock import NOT_STARTED, RUNNING, SessionClock, wall_clock_ms
+from gt7endurance.tracking.clock import ENDED, NOT_STARTED, RUNNING, SessionClock, wall_clock_ms
 from gt7endurance.tracking.laps import KIND_START, LapEvent, LapTracker, TrackerState
 from gt7endurance.calc.stint import StintDelta, StintLap, stint_delta, suggested_life
 from gt7endurance.tracking.line import TICK_S, RacingLine, SectorTimer
@@ -89,6 +89,10 @@ class Outlook:
     # what one of them is taken to cost before refuelling, and the refuelling on top in all
     stop_loss_ms: Fraction | None = None
     refuel_ms: int = 0
+    # a race of a set number of laps: how many, and the projected time to the flag. in such a
+    # race remaining_ms is None, since no clock is counting down
+    race_laps: int | None = None
+    time_to_flag_ms: int | None = None
 
 
 @dataclass(frozen=True)
@@ -325,6 +329,7 @@ class SessionTracker:
 
     def on_sample(self, sample: TelemetrySample) -> None:
         self._lap_clock = (sample.packet.packet_id, sample.packet.lap_clock_ms)
+        self._read_race_length(sample.packet)
         if self.clock.status == NOT_STARTED:
             self._identify(sample, None)
             self._watch_for_start(sample)
@@ -776,19 +781,34 @@ class SessionTracker:
                 # own clock for it
                 current = self._lap_clock[1]
 
-        # a timed race is over once a lap has been completed after the time ran out
+        # a race of a set number of laps is over when that many are done; a timed race once a
+        # lap has been completed after the time ran out
+        race_laps = self.config.race_laps
         duration = self.config.duration_ms
-        finished = any(l.completed_elapsed_ms is not None
-                       and self.clock.scale(l.completed_elapsed_ms) >= duration for l in stored)
+        # the lap counter is not known until a packet has come
+        laps_done = max((self.laps.lap_count or 1) - 1, 0)
+        if race_laps is not None:
+            finished = laps_done >= race_laps
+        else:
+            finished = duration is not None and any(
+                l.completed_elapsed_ms is not None
+                and self.clock.scale(l.completed_elapsed_ms) >= duration for l in stored)
 
         prediction = fewest = most = None
         pits, stops_included, refuel_ms = (), 0, 0
         loss, refuel_lps, _ = self.stop_model()
-        if remaining is not None and choice.pace_ms is not None and not finished:
+        timed = race_laps is None and remaining is not None and choice.pace_ms is not None
+        if not finished and (race_laps is not None or timed):
             pits = self.config.planned_pit_losses_ms[len(stops):]
-            if current is not None:
-                state = RaceState(remaining, len(stored), current)
-                prediction = predict(state, choice.pace_ms, pits)
+            state = RaceState(remaining, len(stored), current or 0) if timed else None
+
+            def project(losses) -> Prediction:
+                if race_laps is not None:
+                    return predict_laps(laps_done, race_laps, choice.pace_ms, current, losses)
+                return predict(state, choice.pace_ms, losses)
+
+            if current is not None or race_laps is not None:
+                prediction = project(pits)
                 if not self.config.planned_pit_losses_ms and loss is not None:
                     # the fewest stops that are still enough once their own cost is counted
                     for stops_included in range(MAX_STOPS_ASSUMED + 1):
@@ -799,7 +819,7 @@ class SessionTracker:
                             each = round(loss) + (refuel_ms // stops_included
                                                   if stops_included else 0)
                             pits = (each,) * stops_included
-                            prediction = predict(state, choice.pace_ms, pits)
+                            prediction = project(pits)
                             stint = self._stint(True, prediction.race_additional_laps,
                                                 fuel_level, fuel_capacity)
                             short = stint.fuel.short_by if stint.fuel is not None else None
@@ -810,15 +830,21 @@ class SessionTracker:
                                 break
                         if stint.stops_needed is None or stint.stops_needed <= stops_included:
                             break
-                slow, fast = choice.pace_ms, choice.pace_ms
-                if choice.source == pace_calc.ROLLING:
-                    slow, fast = chosen_from.rolling_slowest_ms, chosen_from.rolling_fastest_ms
-                fewest, most = pace_range(state, fast, slow, pits)
+                if timed:
+                    slow, fast = choice.pace_ms, choice.pace_ms
+                    if choice.source == pace_calc.ROLLING:
+                        slow, fast = chosen_from.rolling_slowest_ms, chosen_from.rolling_fastest_ms
+                    fewest, most = pace_range(state, fast, slow, pits)
             else:
                 # lap progress unknown: it has either just begun or is about to end
                 fewest = predict(RaceState(remaining, len(stored), 0), choice.pace_ms, pits)
                 most = predict(RaceState(remaining, len(stored), int(choice.pace_ms)),
                                choice.pace_ms, pits)
+
+        to_flag = None
+        if race_laps is not None and prediction is not None \
+                and prediction.time_to_last_lap_ms is not None:
+            to_flag = round(prediction.time_to_last_lap_ms)
 
         return Outlook(
             status=self.clock.status,
@@ -839,6 +865,8 @@ class SessionTracker:
             stops_included=stops_included,
             stop_loss_ms=loss,
             refuel_ms=refuel_ms if stops_included else 0,
+            race_laps=race_laps,
+            time_to_flag_ms=to_flag,
         )
 
     def stop_losses(self) -> dict[tuple[int, int], Fraction | None]:
@@ -948,6 +976,18 @@ class SessionTracker:
             else:
                 reasons.append("")
         return StintLap(lap.lap_number, ms, tuple(reasons))
+
+    def _read_race_length(self, packet) -> None:
+        """the game says how many laps a lap race is, from the grid on; 0 in a timed race."""
+        laps = packet.total_laps
+        if laps <= 0 or laps == self.config.race_laps or packet.loading or self.clock.status == ENDED:
+            return
+        payload = {"by": "game"}
+        if self.config.race_laps is not None:
+            payload["was"] = self.config.race_laps
+        self.store.set_race_laps(self.session_id, laps, payload, self.clock.elapsed_ms())
+        self.config = self.store.session(self.session_id).config
+        self._notify(f"race: {laps} laps, as the game reports")
 
     # the reference lap
 

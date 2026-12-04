@@ -38,7 +38,7 @@ download, sign in to, and share laps through.
 | 2 | Car and track database | built; the repository is public, so updates can be fetched; not yet watched from an installed app |
 | 3 | Sector maps per track | built and run on the PS5; 34 layouts calibrated; the long packet still to be seen arriving |
 | 4 | Lap traces saved for every lap | built, with the live delta, and run on the PS5; a view to compare two laps comes with step 7 |
-| 5 | Session types: lap races, every game mode, practice and qualifying | not started |
+| 5 | Session types: lap races, every game mode, practice and qualifying | lap races built; the rest not started |
 | 6 | Tyres without typing | not started |
 | 7 | Home page, history and replay, and the clean race dashboard | not started |
 | 8 | Accounts and shared laps | not started |
@@ -264,24 +264,27 @@ a type, which all four parts below need, so it is built once. Lap races and game
 were added to the plan by Nikhil on 2026-12-04. Order within the step: lap races, then
 the game modes, then practice, then qualifying.
 
-Races of a set number of laps:
+Races of a set number of laps. **Built on 2026-12-04:**
 
-- Today only timed (Endurance) races are tracked. A session must be given a length in
-  time, and the headline figure, fuel to the flag and stops to the flag all count down
-  a clock. On a lap race they are wrong.
-- To build: a race that ends after a number of laps. The headline becomes laps to go
-  out of the total, with the time the race should take at the present pace. Fuel to the
-  flag, stops still needed, tyre life and the stint length all work from laps left
-  instead of time left. The pit stop, tyre, sector and delta work is unchanged: none of
-  it depends on how the race ends.
-- The game says which kind of race it is. The packet carries the race's lap count,
-  which is 0 in a timed race, so the tracker reads the kind and the number of laps
-  itself and nothing is typed. The race length is asked for only when the game does not
-  give one.
-- Seen on the PS5 on 2026-12-04, a 5-lap race at the Nürburgring GP: the packet's lap
-  count read 5 from the grid onward, and the lap counter went to 6 as the fifth lap
-  ended. So the race's length is read from the game, and a lap counter past the total
-  is the finish. Still to see: what the lap counter does when the leader finishes first.
+- The race's lap count is read from the game, from the grid onward, and stored with the
+  session. Nothing is typed: the race time on the start form may be left at zero, and a
+  time or a lap count typed wrongly gives way to what the game reports.
+- Laps to go are the race's laps less the laps done, counted and not projected, with no
+  range. The time tile becomes the projected time to the flag. The race is over when the
+  last lap is completed.
+- Fuel to the flag, stops still needed and the lap the race ends on work from the laps
+  left. The pit stop, tyre, sector and delta work is unchanged.
+- A session may be given neither a time nor a lap count. If the game then reports no
+  lap count it is a timed race of unknown length: recorded in full, with no laps to go.
+- Tested with the five-lap race Nikhil recorded on the PS5 (Nürburgring GP), kept in the
+  repository packed without loss, and run through the app in a browser.
+
+Not yet:
+
+- Setting or correcting the race length once a session is running.
+- What the lap counter does when the leader finishes first and the race ends a lap
+  early for a car behind: not recorded.
+- The clock-shift buttons still show in a lap race, where they do nothing useful.
 
 Every game mode, not only online lobbies:
 
