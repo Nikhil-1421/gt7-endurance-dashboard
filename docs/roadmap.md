@@ -426,6 +426,9 @@ For Friday-night sprint races in a lobby (asked for on 2026-12-04, built the sam
   from the two grids recorded, 236 m from the rolling start, 482 m out of the pits in a
   lobby.
 
+- **A race's length can be given while it runs**, in laps or minutes, where the game
+  gives no distance and none was typed. It carries to the races that follow.
+
 Still to do here, and next in line after the review screen:
 
 - **Knowing the track before the first lap is over** when nothing carried it: by

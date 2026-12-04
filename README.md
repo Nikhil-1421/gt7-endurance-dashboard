@@ -278,6 +278,10 @@ The clock starts on the packet where the lap counter goes from 0 to 1. Around th
   the warm-up in the last one ends and a new one begins. One start cannot be told from
   a car leaving the pits: a timed race from a rolling start, with no length given. For
   that there is a button under the headline, **These laps are the race**.
+- **A race with no length.** If the game gives no distance and you typed none, the
+  headline asks how long the race is, in laps or minutes, and counts down from then
+  on. A length you gave holds for every race of the night without making races of the
+  laps between them.
 - **The place in the race** is shown where the game reports it: a pill in the header
   (P5 / 12), a tile on the short-race page, and beside each lap as it ended. It has
   been seen to follow the race in single-player races, and not yet in a lobby.
