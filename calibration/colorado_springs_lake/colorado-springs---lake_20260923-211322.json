@@ -1,0 +1,20 @@
+{
+  "track": "Colorado Springs - Lake",
+  "recorded": "20260923-211322",
+  "csv": "colorado-springs---lake_20260923-211322.csv",
+  "samples": 8534,
+  "laps": {
+    "1": 113.289
+  },
+  "best_lap_from_telemetry": 113.289,
+  "best_lap_as_shown": 113.289,
+  "sector_times": [
+    36.75,
+    53.595,
+    22.944
+  ],
+  "sector_count": 3,
+  "sector_count_source": "assumed - not in the table",
+  "sector_best_laps": {},
+  "verdict": "single lap - these all came from your best lap"
+}

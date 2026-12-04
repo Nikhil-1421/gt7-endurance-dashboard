@@ -34,7 +34,7 @@ download, sign in to, and share laps through.
 | 1 | PS5 discovery and a connection that holds for the whole race | long-run tests built; checks on the PS5 outstanding |
 | 1b | First downloadable release | released as v0.2.0 for macOS and Windows; not yet used against the PS5 |
 | 2 | Car and track database | not started |
-| 3 | Sector maps per track | source received 2026-12-03; not started |
+| 3 | Sector maps per track | sector work brought into the repository; not yet wired into the tracker |
 | 4 | Lap traces saved for every lap | not started |
 | 5 | Practice and qualifying modes | not started |
 | 6 | Tyres without typing | not started |
@@ -129,10 +129,24 @@ What it holds:
   the second source.
 - A table of sector counts for every layout in the game, 2 to 16.
 
+Brought in on 2026-12-03, as it stood, and not yet used by the tracker:
+
+- `src/gt7endurance/sectors/` (map, delta, tyres, packet, live session and
+  `sector_map.json`), the capture, build and check tools under `tools/`, and the 33
+  recordings in `calibration/`.
+- His checks are now tests: all 33 laps give back the game's sector times within 4 ms,
+  and the map is exactly what the build tool makes from the recordings.
+- One fault found and fixed. A layout that is not calibrated was often named as one
+  that is: half the five-second stretches of the Red Bull Ring lap recorded on the PS5
+  were taken for another track. A run of positions now has to sit within 12 m of a
+  line on average to be that track.
+- Not brought in: the Bokeh panel that drew this in gt7dashboard, and gt7dashboard
+  itself.
+- Still unconfirmed in the 368-byte packet: the surface under each wheel and the car's
+  category. Only the lap clock is borne out by the recordings.
+
 To build:
 
-- Bring the sector map, its build and capture tools and the calibration recordings
-  into this repository, with his tests replaying the recordings.
 - The game's sectors become the named ones, S1 upward. The tracker's finer gates stay
   inside them for the stint delta, so a pit stop still spoils only a small part of a
   lap.

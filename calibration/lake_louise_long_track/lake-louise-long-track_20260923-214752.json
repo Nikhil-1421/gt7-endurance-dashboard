@@ -1,0 +1,20 @@
+{
+  "track": "Lake Louise Long Track",
+  "recorded": "20260923-214752",
+  "csv": "lake-louise-long-track_20260923-214752.csv",
+  "samples": 10272,
+  "laps": {
+    "1": 129.791
+  },
+  "best_lap_from_telemetry": 129.791,
+  "best_lap_as_shown": 129.791,
+  "sector_times": [
+    40.193,
+    38.275,
+    51.323
+  ],
+  "sector_count": 3,
+  "sector_count_source": "assumed - not in the table",
+  "sector_best_laps": {},
+  "verdict": "single lap - these all came from your best lap"
+}

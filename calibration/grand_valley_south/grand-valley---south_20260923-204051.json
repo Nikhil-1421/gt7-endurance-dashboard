@@ -1,0 +1,20 @@
+{
+  "track": "Grand Valley - South",
+  "recorded": "20260923-204051",
+  "csv": "grand-valley---south_20260923-204051.csv",
+  "samples": 7245,
+  "laps": {
+    "1": 77.491
+  },
+  "best_lap_from_telemetry": 77.491,
+  "best_lap_as_shown": 77.491,
+  "sector_times": [
+    21.458,
+    21.385,
+    34.648
+  ],
+  "sector_count": 3,
+  "sector_count_source": "assumed - not in the table",
+  "sector_best_laps": {},
+  "verdict": "single lap - these all came from your best lap"
+}

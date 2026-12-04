@@ -1,0 +1,20 @@
+{
+  "track": "Circuit Gilles-Villeneuve",
+  "recorded": "20260923-180214",
+  "csv": "circuit-gilles-villeneuve_20260923-180214.csv",
+  "samples": 7770,
+  "laps": {
+    "1": 103.125
+  },
+  "best_lap_from_telemetry": 103.125,
+  "best_lap_as_shown": 103.125,
+  "sector_times": [
+    27.308,
+    33.835,
+    41.982
+  ],
+  "sector_count": 3,
+  "sector_count_source": "assumed - not in the table",
+  "sector_best_laps": {},
+  "verdict": "single lap - these all came from your best lap"
+}

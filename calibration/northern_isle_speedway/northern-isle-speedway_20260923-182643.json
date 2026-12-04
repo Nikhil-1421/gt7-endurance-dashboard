@@ -1,0 +1,19 @@
+{
+  "track": "Northern Isle Speedway",
+  "recorded": "20260923-182643",
+  "csv": "northern-isle-speedway_20260923-182643.csv",
+  "samples": 2046,
+  "laps": {
+    "1": 15.475
+  },
+  "best_lap_from_telemetry": 15.475,
+  "best_lap_as_shown": 15.475,
+  "sector_times": [
+    6.952,
+    8.523
+  ],
+  "sector_count": 2,
+  "sector_count_source": "from the table",
+  "sector_best_laps": {},
+  "verdict": "single lap - these all came from your best lap"
+}

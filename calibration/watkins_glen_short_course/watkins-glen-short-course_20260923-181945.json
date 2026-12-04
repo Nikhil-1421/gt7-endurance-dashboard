@@ -1,0 +1,20 @@
+{
+  "track": "Watkins Glen Short Course",
+  "recorded": "20260923-181945",
+  "csv": "watkins-glen-short-course_20260923-181945.csv",
+  "samples": 5717,
+  "laps": {
+    "1": 75.212
+  },
+  "best_lap_from_telemetry": 75.212,
+  "best_lap_as_shown": 75.212,
+  "sector_times": [
+    30.813,
+    24.503,
+    19.896
+  ],
+  "sector_count": 3,
+  "sector_count_source": "assumed - not in the table",
+  "sector_best_laps": {},
+  "verdict": "single lap - these all came from your best lap"
+}

@@ -1,0 +1,20 @@
+{
+  "track": "Lake Louise Tri-Oval",
+  "recorded": "20260923-212613",
+  "csv": "lake-louise-tri-oval_20260923-212613.csv",
+  "samples": 7067,
+  "laps": {
+    "1": 78.723
+  },
+  "best_lap_from_telemetry": 78.723,
+  "best_lap_as_shown": 78.723,
+  "sector_times": [
+    32.705,
+    20.005,
+    26.013
+  ],
+  "sector_count": 3,
+  "sector_count_source": "assumed - not in the table",
+  "sector_best_laps": {},
+  "verdict": "single lap - these all came from your best lap"
+}

@@ -19,7 +19,7 @@ gt7-endurance = "gt7endurance.tools.app:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-gt7endurance = ["data/*.csv", "web/*.html"]
+gt7endurance = ["data/*.csv", "web/*.html", "sectors/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

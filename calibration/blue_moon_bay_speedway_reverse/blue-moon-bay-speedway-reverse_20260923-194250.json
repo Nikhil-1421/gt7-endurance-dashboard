@@ -1,0 +1,19 @@
+{
+  "track": "Blue Moon Bay Speedway Reverse",
+  "recorded": "20260923-194250",
+  "csv": "blue-moon-bay-speedway-reverse_20260923-194250.csv",
+  "samples": 4799,
+  "laps": {
+    "1": 55.772
+  },
+  "best_lap_from_telemetry": 55.772,
+  "best_lap_as_shown": 55.772,
+  "sector_times": [
+    28.599,
+    27.173
+  ],
+  "sector_count": 2,
+  "sector_count_source": "you entered it",
+  "sector_best_laps": {},
+  "verdict": "single lap - these all came from your best lap"
+}

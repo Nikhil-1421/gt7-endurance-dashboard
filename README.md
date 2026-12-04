@@ -328,6 +328,35 @@ race runs with the other tests. The eight-hour one takes about three minutes:
 python -m pytest -m soak
 ```
 
+## The game's sectors
+
+GT7 sends no sector times and no distance round the lap. `src/gt7endurance/sectors/`
+supplies both for the 33 layouts that have been calibrated, each from a lap recorded on
+a PS5 with the sector times the game showed for it typed in afterwards. Replaying those
+laps gives back the game's own sector times to within 4 ms.
+
+- `sector_map.json`: for each layout, a reference line at 5 m spacing and where each
+  sector ends. Two to six sectors a layout.
+- `map.py`: where the car is on the lap, which layout it is on from the shape of its
+  path, and a sector timer.
+- `delta.py`: the live delta against a reference lap, by distance.
+- `tyres.py`: wheel slip, and the stress put on the tyres over a stint.
+- `packet.py`: the game's packet in all four lengths. The longest, asked for with
+  heartbeat `C`, carries a live lap clock.
+- `calibration/`: the recordings the map was built from.
+
+To calibrate another layout, from the project folder:
+
+```bash
+python -m gt7endurance.tools.sector_capture      # drive a lap, then type the sector times the game shows
+python -m gt7endurance.tools.sector_build        # rebuild sector_map.json from calibration/
+python -m gt7endurance.tools.sector_check <ip>   # watch the splits land where the game's do
+```
+
+**The tracker does not use any of this yet.** It still times its own equal-time gates
+and still asks for the 296-byte packet. Wiring this in is step 3 of
+[docs/roadmap.md](docs/roadmap.md).
+
 ## Layout
 
 ```
@@ -360,6 +389,7 @@ src/gt7endurance/calc/
     scenarios.py    comparisons and what-ifs
 src/gt7endurance/storage/
     store.py        SQLite: sessions, laps, pit stops, tyre sets, audit log
+src/gt7endurance/sectors/     the game's sectors: map, positioning, delta, slip (not yet wired in)
 src/gt7endurance/catalog.py   car and track tables
 src/gt7endurance/power.py     keep the computer awake while tracking
 src/gt7endurance/data/        bundled car, track and track-bounds data
@@ -369,14 +399,18 @@ src/gt7endurance/tools/
     record.py       capture to a file
     track.py        track a session in the terminal
     serve.py        the tracker driven by the dashboard, over a pipe or over http
+    sector_capture.py   record a calibration lap and the sector times the game showed
+    sector_build.py     build the sector map from the calibration laps
+    sector_check.py     check the sector map against the game, live or from a recording
     app.py          the app of its own: tracker, page and a small window
 src/gt7endurance/web/
     dashboard.html  the dashboard page
     local.py        web server for the dashboard on this computer
     share.py        web server for the phone view
     phone.html      the phone page
+calibration/        the 33 laps the sector map was built from
 packaging/          pyinstaller recipe and a check for built apps
-tests/              525 tests and an eight-hour simulated race, fixtures (including a
+tests/              576 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why

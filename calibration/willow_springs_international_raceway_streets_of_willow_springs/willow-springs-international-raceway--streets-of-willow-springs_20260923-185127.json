@@ -1,0 +1,21 @@
+{
+  "track": "Willow Springs International Raceway: Streets of Willow Springs",
+  "recorded": "20260923-185127",
+  "csv": "willow-springs-international-raceway--streets-of-willow-springs_20260923-185127.csv",
+  "samples": 6031,
+  "laps": {
+    "1": 79.03
+  },
+  "best_lap_from_telemetry": 79.03,
+  "best_lap_as_shown": 79.03,
+  "sector_times": [
+    16.059,
+    19.664,
+    23.317,
+    19.99
+  ],
+  "sector_count": 4,
+  "sector_count_source": "you entered it",
+  "sector_best_laps": {},
+  "verdict": "single lap - these all came from your best lap"
+}

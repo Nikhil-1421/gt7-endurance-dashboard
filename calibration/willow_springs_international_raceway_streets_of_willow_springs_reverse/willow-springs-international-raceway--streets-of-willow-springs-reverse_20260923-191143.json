@@ -1,0 +1,21 @@
+{
+  "track": "Willow Springs International Raceway: Streets of Willow Springs Reverse",
+  "recorded": "20260923-191143",
+  "csv": "willow-springs-international-raceway--streets-of-willow-springs-reverse_20260923-191143.csv",
+  "samples": 7866,
+  "laps": {
+    "1": 96.079
+  },
+  "best_lap_from_telemetry": 96.079,
+  "best_lap_as_shown": 96.07900000000001,
+  "sector_times": [
+    20.14,
+    34.1,
+    22.889,
+    18.95
+  ],
+  "sector_count": 4,
+  "sector_count_source": "you entered it",
+  "sector_best_laps": {},
+  "verdict": "single lap - these all came from your best lap"
+}

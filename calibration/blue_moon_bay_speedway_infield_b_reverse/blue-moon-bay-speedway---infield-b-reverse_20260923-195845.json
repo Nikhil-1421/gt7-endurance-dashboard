@@ -1,0 +1,19 @@
+{
+  "track": "Blue Moon Bay Speedway - Infield B Reverse",
+  "recorded": "20260923-195845",
+  "csv": "blue-moon-bay-speedway---infield-b-reverse_20260923-195845.csv",
+  "samples": 6383,
+  "laps": {
+    "1": 59.191
+  },
+  "best_lap_from_telemetry": 59.191,
+  "best_lap_as_shown": 59.191,
+  "sector_times": [
+    31.268,
+    27.923
+  ],
+  "sector_count": 2,
+  "sector_count_source": "from the table",
+  "sector_best_laps": {},
+  "verdict": "single lap - these all came from your best lap"
+}

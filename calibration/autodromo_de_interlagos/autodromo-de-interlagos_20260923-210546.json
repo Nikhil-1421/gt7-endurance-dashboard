@@ -1,0 +1,20 @@
+{
+  "track": "Autodromo de Interlagos",
+  "recorded": "20260923-210546",
+  "csv": "autodromo-de-interlagos_20260923-210546.csv",
+  "samples": 8626,
+  "laps": {
+    "1": 106.836
+  },
+  "best_lap_from_telemetry": 106.836,
+  "best_lap_as_shown": 106.836,
+  "sector_times": [
+    27.891,
+    52.174,
+    26.771
+  ],
+  "sector_count": 3,
+  "sector_count_source": "assumed - not in the table",
+  "sector_best_laps": {},
+  "verdict": "single lap - these all came from your best lap"
+}

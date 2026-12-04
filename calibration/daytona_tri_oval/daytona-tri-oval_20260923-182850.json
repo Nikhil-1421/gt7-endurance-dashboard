@@ -1,0 +1,20 @@
+{
+  "track": "Daytona Tri-Oval",
+  "recorded": "20260923-182850",
+  "csv": "daytona-tri-oval_20260923-182850.csv",
+  "samples": 4800,
+  "laps": {
+    "1": 49.883
+  },
+  "best_lap_from_telemetry": 49.883,
+  "best_lap_as_shown": 49.883,
+  "sector_times": [
+    18.811,
+    12.167,
+    18.905
+  ],
+  "sector_count": 3,
+  "sector_count_source": "assumed - not in the table",
+  "sector_best_laps": {},
+  "verdict": "single lap - these all came from your best lap"
+}

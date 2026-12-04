@@ -1,0 +1,20 @@
+{
+  "track": "Grand Valley - Highway 1 Reverse",
+  "recorded": "20260923-203316",
+  "csv": "grand-valley---highway-1-reverse_20260923-203316.csv",
+  "samples": 9377,
+  "laps": {
+    "1": 127.081
+  },
+  "best_lap_from_telemetry": 127.081,
+  "best_lap_as_shown": 127.081,
+  "sector_times": [
+    38.789,
+    41.668,
+    46.624
+  ],
+  "sector_count": 3,
+  "sector_count_source": "assumed - not in the table",
+  "sector_best_laps": {},
+  "verdict": "single lap - these all came from your best lap"
+}

@@ -1,0 +1,20 @@
+{
+  "track": "WeatherTech Raceway Laguna Seca",
+  "recorded": "20260923-201901",
+  "csv": "weathertech-raceway-laguna-seca_20260923-201901.csv",
+  "samples": 7640,
+  "laps": {
+    "1": 100.895
+  },
+  "best_lap_from_telemetry": 100.895,
+  "best_lap_as_shown": 100.89500000000001,
+  "sector_times": [
+    24.802,
+    46.839,
+    29.254
+  ],
+  "sector_count": 3,
+  "sector_count_source": "assumed - not in the table",
+  "sector_best_laps": {},
+  "verdict": "single lap - these all came from your best lap"
+}

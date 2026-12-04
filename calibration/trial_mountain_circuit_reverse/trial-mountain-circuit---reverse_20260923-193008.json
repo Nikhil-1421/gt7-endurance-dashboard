@@ -1,0 +1,20 @@
+{
+  "track": "Trial Mountain Circuit - Reverse",
+  "recorded": "20260923-193008",
+  "csv": "trial-mountain-circuit---reverse_20260923-193008.csv",
+  "samples": 11598,
+  "laps": {
+    "1": 150.523
+  },
+  "best_lap_from_telemetry": 150.523,
+  "best_lap_as_shown": 150.523,
+  "sector_times": [
+    55.134,
+    54.486,
+    40.903
+  ],
+  "sector_count": 3,
+  "sector_count_source": "assumed - not in the table",
+  "sector_best_laps": {},
+  "verdict": "single lap - these all came from your best lap"
+}

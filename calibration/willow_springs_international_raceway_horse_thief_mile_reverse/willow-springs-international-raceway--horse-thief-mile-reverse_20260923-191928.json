@@ -1,0 +1,19 @@
+{
+  "track": "Willow Springs International Raceway: Horse Thief Mile Reverse",
+  "recorded": "20260923-191928",
+  "csv": "willow-springs-international-raceway--horse-thief-mile-reverse_20260923-191928.csv",
+  "samples": 5054,
+  "laps": {
+    "1": 68.21
+  },
+  "best_lap_from_telemetry": 68.21,
+  "best_lap_as_shown": 68.21000000000001,
+  "sector_times": [
+    32.421,
+    35.789
+  ],
+  "sector_count": 2,
+  "sector_count_source": "you entered it",
+  "sector_best_laps": {},
+  "verdict": "single lap - these all came from your best lap"
+}

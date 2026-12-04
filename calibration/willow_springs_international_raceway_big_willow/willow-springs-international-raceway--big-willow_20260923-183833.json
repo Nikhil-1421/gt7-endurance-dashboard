@@ -1,0 +1,20 @@
+{
+  "track": "Willow Springs International Raceway: Big Willow",
+  "recorded": "20260923-183833",
+  "csv": "willow-springs-international-raceway--big-willow_20260923-183833.csv",
+  "samples": 6278,
+  "laps": {
+    "1": 81.143
+  },
+  "best_lap_from_telemetry": 81.143,
+  "best_lap_as_shown": 81.143,
+  "sector_times": [
+    25.531,
+    28.643,
+    26.969
+  ],
+  "sector_count": 3,
+  "sector_count_source": "assumed - not in the table",
+  "sector_best_laps": {},
+  "verdict": "single lap - these all came from your best lap"
+}

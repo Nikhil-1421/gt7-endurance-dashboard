@@ -1,0 +1,20 @@
+{
+  "track": "Trial Mountain Circuit",
+  "recorded": "20260923-192448",
+  "csv": "trial-mountain-circuit_20260923-192448.csv",
+  "samples": 12252,
+  "laps": {
+    "1": 150.033
+  },
+  "best_lap_from_telemetry": 150.033,
+  "best_lap_as_shown": 150.03300000000002,
+  "sector_times": [
+    41.887,
+    53.805,
+    54.341
+  ],
+  "sector_count": 3,
+  "sector_count_source": "assumed - not in the table",
+  "sector_best_laps": {},
+  "verdict": "single lap - these all came from your best lap"
+}

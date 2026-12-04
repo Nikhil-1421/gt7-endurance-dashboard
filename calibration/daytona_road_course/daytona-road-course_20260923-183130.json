@@ -1,0 +1,22 @@
+{
+  "track": "Daytona Road Course",
+  "recorded": "20260923-183130",
+  "csv": "daytona-road-course_20260923-183130.csv",
+  "samples": 8623,
+  "laps": {
+    "1": 104.123
+  },
+  "best_lap_from_telemetry": 104.123,
+  "best_lap_as_shown": 104.12299999999999,
+  "sector_times": [
+    28.622,
+    23.75,
+    14.24,
+    16.418,
+    21.093
+  ],
+  "sector_count": 5,
+  "sector_count_source": "from the table",
+  "sector_best_laps": {},
+  "verdict": "single lap - these all came from your best lap"
+}

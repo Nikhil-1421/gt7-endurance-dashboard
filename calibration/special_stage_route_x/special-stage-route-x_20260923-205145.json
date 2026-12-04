@@ -1,0 +1,23 @@
+{
+  "track": "Special Stage Route X",
+  "recorded": "20260923-205145",
+  "csv": "special-stage-route-x_20260923-205145.csv",
+  "samples": 28644,
+  "laps": {
+    "1": 429.875
+  },
+  "best_lap_from_telemetry": 429.875,
+  "best_lap_as_shown": 429.875,
+  "sector_times": [
+    72.423,
+    70.351,
+    73.515,
+    69.849,
+    70.007,
+    73.73
+  ],
+  "sector_count": 6,
+  "sector_count_source": "from the table",
+  "sector_best_laps": {},
+  "verdict": "single lap - these all came from your best lap"
+}
