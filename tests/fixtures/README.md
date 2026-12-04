@@ -11,6 +11,12 @@ recorded from a PS5.
 
 | `captures/ps5-20261127-154926.gt7cap` | 11,227 datagrams (187 s) recorded from a PS5 on 2026-11-27 with `tools/record.py`. An online lobby at the Red Bull Ring in an AMG GT3 '20, one car on track, kind A packets, two completed laps, no pit stop, never paused. The first lap began away from where later laps were counted. Findings are in `docs/telemetry-protocol.md`. |
 | `captures/ps5-nurburgring-gp-5-laps-20261204.gt7p` | 39,547 packets (11 minutes) recorded from a PS5 on 2026-12-04 by the tracker itself: a five-lap single-player race at the Nürburgring GP in a BMW M6 GT3, from the grid to ten seconds past the flag, with a stop for fuel and tyres at the end of lap 3 and an off on that lap. Kind A packets. `total_laps` reads 5 throughout. Kept decrypted and packed (`tests/packed.py`), which loses nothing: unpacking gives back every packet byte for byte. |
+| `captures/ps5-before-the-start-20261204.gt7p` | 1,934 packets from the same evening: the minute before a custom race at Interlagos. The game drives the car round behind the menu with the lap counter going 0 to 1 and the "car on track" flag clear; then two packets with the flag set, the loading flag, the grid, a pause, and the start with nine seconds of lap 1. Two recordings joined, with the gap between them left as missing packets. |
+| `captures/ps5-joined-on-lap-2-20261204.gt7p` | 5,105 packets: tracking begun with a two-car race already on lap 2. Two seconds of that lap, the two seconds before lap 3, all of lap 3 and two seconds of lap 4; the middle of lap 2 is cut out. |
+| `captures/ps5-race-restarted-20261204.gt7p` | 7,496 packets at Interlagos: grid, start, 75 s of lap 1, a pause, the race restarted from the pause menu (loading, lap counter back to 0), the new start and 20 s of lap 1. Two recordings joined. |
+
+The three cuts are made by a script from the tracker's own recordings of that evening
+and packed the same way; the whole recordings are on Nikhil's computer.
 
 To add another capture, record one with `python -m gt7endurance.tools.record <ps5-ip>`
 and put the `.gt7cap` file here. See `docs/telemetry-protocol.md`, "Open questions",
