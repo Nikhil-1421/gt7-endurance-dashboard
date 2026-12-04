@@ -9,7 +9,9 @@ from builders import build_datagram
 from gt7endurance.telemetry.monitor import LinkStatus
 from gt7endurance.telemetry.pipeline import TelemetryPipeline
 from gt7endurance.telemetry.protocol import KIND_A, KIND_B, KIND_C, KIND_TILDE
-from gt7endurance.telemetry.receiver import ARRIVING_NS, TURN, TelemetryReceiver, asked_for
+from gt7endurance.telemetry.receiver import (
+    ARRIVING_NS, FALTERING_NS, TURN, TelemetryReceiver, asked_for,
+)
 
 LOOPBACK = "127.0.0.1"
 SECOND_NS = 1_000_000_000
@@ -321,12 +323,41 @@ def test_one_packet_is_asked_for_at_a_time_and_then_whichever_arrives():
             h.now_ns += ARRIVING_NS
             assert await asked(h, TURN + 1) == [b"C"] * TURN + [b"A"]
 
-            # the short packet arrives instead: that is what keeps being asked for
+            # the short packet arrives instead. the long one is asked for a few more times, in
+            # case the game changes over, and when it does not the short one is settled for
             await h.send(packet_id=2)
             assert h.receiver.receiving_size == KIND_A.size
-            assert set(await asked(h, 2 * TURN)) == {b"A"}
+            assert await asked(h, 2 * TURN + 2) == [b"C"] * TURN + [b"A"] * (TURN + 2)
 
     run(scenario)
+
+
+def test_a_stream_someone_else_began_is_asked_to_change_over_once():
+    """the console search, or the app before a restart, may have left the short packet arriving."""
+    async def asked(h, count):
+        h.console.drain()
+        h.console.heartbeats.clear()
+        await until(lambda: len(h.console.drain()) >= count)
+        return [payload for payload, _ in h.console.heartbeats[:count]]
+
+    async def changes_over():
+        async with Harness(kind=KIND_C, fallback=KIND_A) as h:
+            await h.send(packet_id=1)
+            assert (await asked(h, 2))[-1] == b"C"
+            # the game changes over: the long one from then on
+            await h.send(kind=KIND_C, packet_id=2)
+            assert set(await asked(h, 2 * TURN)) == {b"C"}
+
+    async def falters():
+        async with Harness(kind=KIND_C, fallback=KIND_A) as h:
+            await h.send(packet_id=1)
+            assert (await asked(h, 2))[-1] == b"C"
+            # no packet since: the game is not keeping the stream going for that heartbeat
+            h.now_ns += FALTERING_NS + 1
+            assert set(await asked(h, 2 * TURN)) == {b"A"}
+
+    run(changes_over)
+    run(falters)
 
 
 def test_the_tools_ask_for_the_longest_packet_unless_told():

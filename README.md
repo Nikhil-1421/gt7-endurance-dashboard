@@ -447,10 +447,16 @@ the one already named, and otherwise falls back to its own gates.
 ### The longest packet
 
 The tools ask the game for its 368-byte packet (heartbeat `C`), with the 296-byte one
-as the fallback for a game that does not answer `C`. Only one is asked for at a time:
-while nothing is arriving the long one is asked for alone for three seconds, then the
-short one for three, and so on, and once packets arrive the tracker keeps asking for
-whichever kind they are. The dashboard's packet count says which, `(C)` or `(A)`.
+as the fallback for a game that does not answer `C`. Only one is asked for at a time.
+While nothing is arriving the long one is asked for alone for three seconds, then the
+short one for three, and so on. The search for the console asks in the same order, so
+that the stream the tracker finds running when it takes over is already the long one.
+
+If the short packet is what arrives, the tracker asks for the long one for three more
+heartbeats, once, in case the game changes over. If the stream falters it goes straight
+back to asking for the short one, and if it carries on unchanged it settles for that.
+The dashboard's packet count says which kind is arriving, `(C)` or `(A)`, and which is
+being asked for when that differs. Each change is written to the session's event log.
 
 From the long packet the tracker takes one thing: the game's clock for the lap in
 progress, which gives the time into the lap after the app is restarted partway round.
@@ -459,10 +465,11 @@ packet of the lap time the game then reports. The other fields said to be in tha
 packet, the surface under each wheel and the car's category, are not used until they
 have been checked on the PS5.
 
-Tried on the PS5 on 2026-12-04, an earlier version asked for both kinds together every
-second, and the game sent the short one throughout. Asking for the long one alone has
-not been tried from the tracker since. `GT7_PACKET=A` in the environment asks for the
-296-byte packet only.
+On the PS5 so far (2026-12-04) the tracker has only ever received the short packet:
+first when it asked for both kinds together, then when it asked for one at a time but
+the console search had already started a stream of the short kind. Nikhil's capture
+tool, which asks for `C` from its first heartbeat, received the long one throughout.
+`GT7_PACKET=A` in the environment asks for the 296-byte packet only.
 
 ## Layout
 

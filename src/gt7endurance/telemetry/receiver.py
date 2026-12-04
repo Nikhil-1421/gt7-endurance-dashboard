@@ -10,8 +10,14 @@ given a fallback kind, for a game that does not answer the kind it wants. only
 one kind is ever asked for at a time: asked for two together, the ps5 sent the
 shorter (seven sessions on 2026-12-04, every packet 296 bytes). so while
 nothing is arriving the receiver asks for the wanted kind alone for a few
-seconds, then the fallback alone for a few, and so on; once packets arrive it
-keeps asking for whichever kind they are.
+seconds, then the fallback alone for a few, and so on.
+
+when the fallback kind is what arrives, it may be a stream somebody else
+began: the console search asks for telemetry too, and so did whatever ran
+before a restart. the receiver then asks for the wanted kind for a few
+heartbeats, once, to see whether the game changes over. if the stream falters
+instead it goes straight back to asking for what was arriving, and if the
+stream simply carries on unchanged it settles for that.
 """
 
 import asyncio
@@ -29,6 +35,8 @@ REBIND_DELAY_S = 1.0
 ARRIVING_NS = 3_000_000_000
 # with nothing arriving, each kind is asked for alone for this many heartbeats in turn
 TURN = 3
+# while asking a fallback stream to change over, no packet for this long means it is stopping
+FALTERING_NS = 250_000_000
 
 
 def asked_for(environ=os.environ) -> dict:
@@ -95,6 +103,9 @@ class TelemetryReceiver:
         self.receiving_size: int | None = None
         self._received_ns: int | None = None
         self._silent_beats = 0
+        # heartbeats spent asking a stream of the fallback kind to change over; None once settled
+        self._change_beats: int | None = 0
+        self.asked: PacketKind | None = None
 
         self._transport: asyncio.DatagramTransport | None = None
         self._wake: asyncio.Event | None = None
@@ -149,20 +160,32 @@ class TelemetryReceiver:
             pass
 
     def _send_heartbeat(self) -> None:
-        self._transport.sendto(self.asking().heartbeat, (self.console_ip, self.heartbeat_port))
+        self.asked = self.asking()
+        self._transport.sendto(self.asked.heartbeat, (self.console_ip, self.heartbeat_port))
         self.heartbeats_sent += 1
 
     def asking(self) -> PacketKind:
         """the kind the next heartbeat asks for."""
         if self.fallback is None:
             return self.kind
-        if self._received_ns is not None and self.clock_ns() - self._received_ns < ARRIVING_NS:
-            # whatever is arriving: changing the kind asked for is not known to change the stream
-            self._silent_beats = 0
-            return self.fallback if self.receiving_size == self.fallback.size else self.kind
-        turn = (self._silent_beats // TURN) % 2
-        self._silent_beats += 1
-        return self.fallback if turn else self.kind
+        since = None if self._received_ns is None else self.clock_ns() - self._received_ns
+        if since is None or since >= ARRIVING_NS:
+            # nothing arriving: each kind in turn, and a stream that then begins may be tried once
+            turn = (self._silent_beats // TURN) % 2
+            self._silent_beats += 1
+            self._change_beats = 0
+            return self.fallback if turn else self.kind
+        self._silent_beats = 0
+        if self.receiving_size != self.fallback.size:
+            return self.kind
+        if self._change_beats is None:
+            return self.fallback
+        if self._change_beats >= TURN or (self._change_beats and since > FALTERING_NS):
+            # it carried on unchanged, or it is stopping: keep what there is
+            self._change_beats = None
+            return self.fallback
+        self._change_beats += 1
+        return self.kind
 
     def _on_datagram(self, data: bytes, addr) -> None:
         if addr[0] != self.console_ip:

@@ -13,6 +13,7 @@ import pytest
 from builders import build_datagram
 from gt7endurance.telemetry import discover
 from gt7endurance.telemetry.discover import Console, Search, parse_reply, search
+from gt7endurance.telemetry.protocol import KIND_A, KIND_C
 
 ON = (b"HTTP/1.1 200 Ok\nhost-id:0123456789AB\nhost-type:PS5\nhost-name:PS5-824\n"
       b"host-request-port:997\ndevice-discovery-protocol-version:00030010\n"
@@ -63,10 +64,12 @@ def in_loop(test):
 class FakeConsole(asyncio.DatagramProtocol):
     """answers a discovery search, and a heartbeat with telemetry when the game is running."""
 
-    def __init__(self, reply=ON, game=True, telemetry_port=None):
+    def __init__(self, reply=ON, game=True, telemetry_port=None, answers=b"A"):
         self.reply, self.game, self.telemetry_port = reply, game, telemetry_port
         self.searches = self.heartbeats = 0
         self.search_from = None
+        # the heartbeats this game answers, and every one it was sent
+        self.answers, self.asked = answers, []
 
     def connection_made(self, transport):
         self.transport = transport
@@ -77,11 +80,15 @@ class FakeConsole(asyncio.DatagramProtocol):
             self.search_from = addr[1]
             if self.reply is not None:
                 self.transport.sendto(self.reply, addr)
-        elif data == b"A":
+        elif data in (b"A", b"C"):
+            self.asked.append(data)
+            if data not in self.answers:
+                return
             self.heartbeats += 1
             if self.game:
                 # telemetry goes to the fixed port on the machine that sent the heartbeat
-                self.transport.sendto(build_datagram(packet_id=self.heartbeats),
+                kind = KIND_C if data == b"C" else KIND_A
+                self.transport.sendto(build_datagram(kind, packet_id=self.heartbeats),
                                       (addr[0], self.telemetry_port))
 
 
@@ -116,6 +123,22 @@ async def test_a_console_running_the_game_is_found_and_picked():
     assert console.searches >= 1 and console.heartbeats >= 1
     assert result.as_dict()["pick"] == "127.0.0.1"
     assert result.consoles[0].describe() == "PS5-824 at 127.0.0.1: sending GT7 telemetry"
+    # this game answers only the short packet: the long one was asked for first, then that
+    assert console.asked[0] == b"C" and console.asked[-1] == b"A"
+    assert console.asked == sorted(console.asked, reverse=True)
+
+
+@in_loop
+async def test_a_game_that_sends_the_long_packet_is_never_asked_for_the_short_one():
+    """so the stream the tracker finds running when it takes over is the one it wants."""
+    console = FakeConsole(answers=b"AC")
+    result = await run_search(console)
+    assert result.consoles[0].telemetry is True
+    assert len(console.asked) >= 3 and set(console.asked) == {b"C"}
+    # told to ask for one kind only, it asks for nothing else
+    console = FakeConsole(answers=b"AC")
+    await run_search(console, ask={"kind": KIND_A})
+    assert set(console.asked) == {b"A"}
 
 
 @in_loop

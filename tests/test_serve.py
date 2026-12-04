@@ -260,7 +260,7 @@ def test_serve_runs_a_session_from_commands_and_reports_state(tmp_path):
         # a receiver holds the telemetry port, so the game is not asked
         assert lived["link"]["console"] == "127.0.0.1"
         # asked for both packets, the stand-in console sends the one asked for last
-        assert lived["link"]["packet"] == "C"
+        assert (lived["link"]["packet"], lived["link"]["asking"]) == ("C", "C")
         # every lap seen from its start has its trace, and one can be fetched whole
         assert all(l["traced"] for l in lived["laps"])
         asked = lived["laps"][-1]

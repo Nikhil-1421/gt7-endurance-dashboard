@@ -156,6 +156,7 @@ class Server:
         self.share_url: str | None = None
         self.last_state: dict | None = None
         self.seq = 0
+        self.packets_noted = None
         self.console_ip: str | None = None
         self.searching: asyncio.Task | None = None
         self.awake = KeepAwake()
@@ -252,15 +253,28 @@ class Server:
                 # a failure to describe the session must not stop the dashboard updating
                 try:
                     self.last_state = self.state()
+                    self.note_packets(self.last_state["link"])
                 except Exception as error:
                     self.emit({"type": "error", "cmd": "state", "id": None,
                                "message": f"could not work out the state: {error!r}"})
                     continue
                 self.emit(self.last_state)
 
+    def note_packets(self, link: dict) -> None:
+        """write down which packet the game sends and which was asked for, whenever either changes."""
+        now = (link["packet"], link["asking"])
+        if link["packet"] is None or now == self.packets_noted:
+            return
+        self.packets_noted = now
+        self.store.log_event(self.session.session_id, "packets",
+                             {"arriving": link["packet"], "asked": link["asking"]},
+                             self.session.clock.elapsed_ms() if self.session.clock.status == RUNNING
+                             else None)
+
     async def attach(self, session: SessionTracker, ip: str) -> None:
         # refused here, before the receiver, so a mistyped address is an error and not a silence
         ip = checked_address(ip)
+        self.packets_noted = None
         # the new capture file is opened first: if it cannot be, what is attached now stays
         capture = CaptureWriter(capture_path(session.session_id, self.captures))
         await self.detach()
@@ -606,6 +620,8 @@ class Server:
                 # which of the game's packets is arriving: C has the lap clock, A does not
                 "packet": getattr(KINDS_BY_SIZE.get(receiver.receiving_size if receiver else None),
                                   "name", None),
+                # and which the last heartbeat asked for
+                "asking": getattr(receiver.asked if receiver else None, "name", None),
                 # how this computer is being kept from sleeping; None when it is not
                 "kept_awake": self.awake.how,
             },

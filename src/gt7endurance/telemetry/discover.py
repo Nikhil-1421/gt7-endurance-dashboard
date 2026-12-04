@@ -20,7 +20,8 @@ import sys
 from dataclasses import asdict, dataclass
 
 from gt7endurance.telemetry.crypto import DecryptError, decrypt
-from gt7endurance.telemetry.protocol import HEARTBEAT_PORT, KIND_A, TELEMETRY_PORT
+from gt7endurance.telemetry.protocol import HEARTBEAT_PORT, TELEMETRY_PORT
+from gt7endurance.telemetry.receiver import asked_for
 
 BROADCAST = "255.255.255.255"
 DDP_PORTS = {"PS5": 9302, "PS4": 987}
@@ -140,12 +141,19 @@ async def search(
     heartbeat_port: int = HEARTBEAT_PORT,
     telemetry_port: int | None = TELEMETRY_PORT,
     ddp_local_port: int = DDP_LOCAL_PORT,
+    ask: dict | None = None,
 ) -> Search:
     """ask the network which consoles are there. `also` are addresses to ask directly as well.
 
     with telemetry_port None the gt7 heartbeat is not sent, for when a tracker
     already holds that port.
+
+    the heartbeat asks for the packet the tracker will want, so that the stream
+    it finds running when it takes over is already of that kind. for the
+    second half of the search, if no telemetry has come, it asks for the
+    fallback instead, for a game that does not answer the first.
     """
+    ask = asked_for() if ask is None else ask
     loop = asyncio.get_running_loop()
     notes = []
 
@@ -177,17 +185,22 @@ async def search(
             refused[target] = error
 
     try:
-        deadline = loop.time() + seconds
+        began = loop.time()
+        deadline = began + seconds
+        kind = ask["kind"]
         while True:
+            if ask.get("fallback") and kind is ask["kind"] and loop.time() - began >= seconds / 2 \
+                    and not any(is_telemetry(data) for data, _ in game.received):
+                kind = ask["fallback"]
             for target in dict.fromkeys((*targets, *also)):
                 for port in ddp_ports:
                     send(ddp_sock, SEARCH, target, port)
                 if game_sock is not None:
-                    send(game_sock, KIND_A.heartbeat, target, heartbeat_port)
+                    send(game_sock, kind.heartbeat, target, heartbeat_port)
             left = deadline - loop.time()
             if left <= 0:
                 break
-            await asyncio.sleep(min(RESEND_SECONDS, left))
+            await asyncio.sleep(min(RESEND_SECONDS, seconds / 4, left))
     finally:
         for transport in transports:
             transport.close()
