@@ -1133,7 +1133,9 @@ function renderLiveDelta(delta) {
   } else {
     $("ld-last").replaceChildren(...sectorChips(`lap ${last.lap} ${signed(last.ms)}`, last.sectors));
   }
-  $("ld-note").textContent = delta.behind_ms == null ? "Nothing to show on this lap: it began out of the pits and not at the line, or it was not seen from its start, or the car is off the reference lap's path." : "Time against the reference lap at this point of the track. The bar is two seconds either side.";
+  $("ld-note").textContent = delta.behind_ms == null ? "Not on the reference lap's path, or this lap was not seen from its start."
+    : delta.began ? `This lap began ${delta.began > 0 ? `${(delta.began * 100).toFixed(0)}% of a lap past the line` : "on the grid, short of the line"}, so the time is against the reference lap over the road driven since. The bar is two seconds either side.`
+    : "Time against the reference lap at this point of the track. The bar is two seconds either side.";
 }
 
 function renderDelta(state) {

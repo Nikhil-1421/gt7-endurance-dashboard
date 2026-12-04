@@ -10,7 +10,7 @@ import pytest
 from builders import FakeTime, build_plain
 from gt7endurance.storage.store import Store
 from gt7endurance.telemetry.packet import decode
-from gt7endurance.tracking.delta import LOST_M, LiveDelta, ReferenceLap, begins_like, same_road
+from gt7endurance.tracking.delta import LOST_M, LiveDelta, ReferenceLap, began_at, same_road
 from gt7endurance.tracking.session import SessionTracker
 from gt7endurance.tracking.trace import LapTrace, TraceRecorder
 from test_game_sectors import datagram, flying_lap, recording, send, tracker
@@ -114,19 +114,31 @@ def test_ahead_and_behind_are_read_at_the_place_the_car_is():
     assert all(abs(live.update(t, x, z)) < 0.5 for t, x, z in zip(wide.ticks, wide.x, wide.z))
 
 
-def test_only_a_lap_from_the_line_or_a_grid_is_set_against_the_reference():
+def test_a_lap_that_began_part_way_round_is_read_over_the_road_it_has_driven():
     reference = ReferenceLap.of(circle_trace(), 3000)
+    lap = circle_trace()
 
-    def began(share, radius=400.0):
-        angle = 2 * math.pi * share
-        return begins_like(reference, radius * math.cos(angle), radius * math.sin(angle))
+    def driven_from(first, packets, pace=1):
+        """the delta at each packet of a lap begun at this packet of the round."""
+        live = LiveDelta(reference)
+        began = began_at(reference, lap.x[first], lap.z[first])
+        return began, [live.update(n * pace, lap.x[(first + n) % 3000], lap.z[(first + n) % 3000], began)
+                       for n in range(packets)]
 
-    # at the line, and on a grid a few seconds of flying lap short of it
-    assert began(0.0) and began(0.002) and began(0.97) and began(0.92)
-    # out of the pits, seven seconds round: the lap would be ahead by road it never drove
-    assert not began(0.08) and not began(0.02) and not began(0.5)
-    # and from somewhere that is not this road at all
-    assert not began(0.0, radius=600.0)
+    # at the line, a packet either side of it included: read as it always was
+    assert [driven_from(first, 1)[0] for first in (0, 2, 2998)] == [0.0, 0.0, 0.0]
+    # out of the pits a tenth of the way round, at the reference lap's pace: level, where
+    # a reading from the line would have it 300 packets ahead
+    began, seen = driven_from(300, 2700)
+    assert began == pytest.approx(300, abs=0.01) and max(abs(v) for v in seen) < 0.01
+    # from a grid 90 packets short of the line: level before the line and after it
+    began, seen = driven_from(2910, 1500)
+    assert began == pytest.approx(-90, abs=0.01) and max(abs(v) for v in seen) < 0.01
+    # a rolling start let go 4% round, at half the pace: behind by as long again
+    began, seen = driven_from(120, 1000, pace=2)
+    assert seen[500] == pytest.approx(500, abs=0.01)
+    # and a lap begun somewhere that is not this road has no reading
+    assert began_at(reference, 600.0, 0.0) is None
 
 
 def test_two_laps_are_of_one_road_by_where_they_went():

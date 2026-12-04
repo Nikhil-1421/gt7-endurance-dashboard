@@ -37,7 +37,7 @@ from gt7endurance.storage.store import PRACTICE, QUALIFYING, RACE, SessionConfig
 from gt7endurance.telemetry.pipeline import TelemetrySample
 from gt7endurance.tracking import clockrate
 from gt7endurance.tracking import layout as track_layout
-from gt7endurance.tracking.delta import LiveDelta, ReferenceLap, begins_like, same_road
+from gt7endurance.tracking.delta import LiveDelta, ReferenceLap, began_at, same_road
 from gt7endurance.tracking.clock import ENDED, NOT_STARTED, RUNNING, SessionClock, wall_clock_ms
 from gt7endurance.tracking.laps import KIND_START, LapEvent, LapTracker, TrackerState
 from gt7endurance.calc.stint import StintDelta, StintLap, stint_delta, suggested_life
@@ -229,10 +229,10 @@ class SessionTracker:
         self._reference_lap = None
         self._live: LiveDelta | None = None
         self._behind_ticks: float | None = None
-        # where the lap in progress began, and whether it can be set against the reference
+        # where the lap in progress began, and how far into the reference lap that is
         self._lap_origin: tuple | None = None
         self._lap_origin_of: int | None = None
-        self._comparable: tuple | None = None
+        self._lap_began: tuple | None = None
         if clock.status == RUNNING:
             self._choose_reference()
         # the packets of the lap in progress, kept until there is a racing line
@@ -1440,21 +1440,23 @@ class SessionTracker:
                 else None
         if self._live is None:
             return
-        behind = None if ticks is None else self._live.update(ticks, x, z)
-        if behind is not None and not self._begins_like_the_reference():
-            behind = None
+        began = self._began_at()
+        behind = None if ticks is None or began is None else self._live.update(ticks, x, z, began)
         # the pit lane runs beside the track, close enough to be taken for it
         self._behind_ticks = None if self._lane.in_pit else behind
 
-    def _begins_like_the_reference(self) -> bool:
-        """a lap out of the pits is not set against a lap from the line. worked out once
-        for each lap and reference."""
+    def _began_at(self) -> float | None:
+        """how far into the reference lap the lap in progress began: 0 at the line; None
+        when it began off the reference lap's road. worked out once for each lap and
+        reference. a lap not caught as it began is taken to be from the line."""
+        if self._live is None:
+            return None
         if self._lap_origin is None:
-            return True
+            return 0.0
         key = (self._lap_origin_of, id(self._live))
-        if self._comparable is None or self._comparable[0] != key:
-            self._comparable = (key, begins_like(self._live.reference, *self._lap_origin))
-        return self._comparable[1]
+        if self._lap_began is None or self._lap_began[0] != key:
+            self._lap_began = (key, began_at(self._live.reference, *self._lap_origin))
+        return self._lap_began[1]
 
     def behind_ms(self) -> int | None:
         """behind the reference lap at this place, on the session's clock; negative when ahead."""
@@ -1476,7 +1478,13 @@ class SessionTracker:
                              "lap": reference.lap_number, "ms": reference.duration_ms,
                              # the session it is from when that is an earlier one
                              "session": self.reference_session},
-               "behind_ms": self.behind_ms(), "sectors": [], "last": None}
+               "behind_ms": self.behind_ms(), "sectors": [], "last": None,
+               # how far round the reference lap this lap began, as a share of it, when
+               # that was not at the line: the time is then over the road driven since
+               "began": None}
+        began = self._began_at()
+        if began:
+            out["began"] = round(began / self._live.reference.lap_ticks, 4)
         line, timer = self._line, self._sectors
         mine = (reference.sectors or {}).get("ms")
         if line is None or timer is None or not mine or len(mine) != line.sectors or None in mine:

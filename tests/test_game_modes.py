@@ -466,10 +466,11 @@ def test_a_race_in_the_room_its_warm_up_was_in_has_the_track_and_a_lap_to_beat_f
     assert on_lap_1["track_id"] == ring and on_lap_1["laps"] == []
     assert on_lap_1["delta"]["reference"]["session"] == 1
     assert on_lap_1["delta"]["reference"]["ms"] == whole
-    # these laps being the room's, lap 1 began out of the pits: nothing is read off a lap
-    # that began seven seconds round. a race's lap 1 begins on its grid, as in the test of
-    # the lap to beat below
-    assert on_lap_1["delta"]["behind_ms"] is None
+    # these laps being the room's, lap 1 began out of the pits, a tenth of the way round. it
+    # is read over the road driven since: forty seconds in, 1.7 s down on the whole lap over
+    # the same road, where a reading from the line would have it nine seconds ahead
+    assert on_lap_1["delta"]["began"] == pytest.approx(0.102, abs=0.002)
+    assert on_lap_1["delta"]["behind_ms"] == pytest.approx(1_680, abs=60)
     # lap 2 of the race is that same lap again, packet for packet: level with it
     assert on_lap_2["delta"]["reference"]["session"] == 1
     assert on_lap_2["delta"]["behind_ms"] == pytest.approx(0, abs=20)

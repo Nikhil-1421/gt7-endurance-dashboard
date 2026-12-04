@@ -84,20 +84,37 @@ def same_road(lap: ReferenceLap, other: ReferenceLap) -> bool:
     return on >= SAME_SHARE * len(places)
 
 
-# a lap is timed from where it began. one that began at the line, or on a grid short of it,
-# can be set against a lap timed from the line; one that began further round, out of the
-# pits, cannot: it would be ahead by the road it never drove. as shares of the reference lap
-AT_THE_LINE = 0.005
-GRID_BEFORE_THE_LINE = 0.10
+# a lap is timed from where it began, and that is not always the line: a grid puts the
+# front of the field past it, a rolling start lets the cars go further round still, and a
+# lap out of the pits begins where the pit lane ends. read against a lap timed from the
+# line, such a lap would be ahead by the road it never drove. so it is read over the road
+# it has driven: against what the reference lap took from the same place to here.
+# a beginning this near the line is the line, seen a packet early or late
+AT_THE_LINE_TICKS = 3
 
 
-def begins_like(reference: ReferenceLap, x: float, z: float) -> bool:
-    """whether a lap that began here can be set against the reference lap."""
+def began_at(reference: ReferenceLap, x: float, z: float) -> float | None:
+    """packets into the reference lap at the place a lap began: 0 at the line, negative on
+    a grid short of it, positive past it. None when that place is not on its path."""
     off, index, along = reference.nearest(x, z, 0, len(reference.ticks))
     if off > LOST_M:
-        return False
-    share = reference.ticks_at(index, along) / reference.lap_ticks
-    return share <= AT_THE_LINE or share >= 1 - GRID_BEFORE_THE_LINE
+        return None
+    at = reference.ticks_at(index, along)
+    if at > reference.lap_ticks / 2:
+        at -= reference.lap_ticks
+    return 0.0 if abs(at) <= AT_THE_LINE_TICKS else at
+
+
+def behind_since(ticks: int, here: float, began: float, lap_ticks: int) -> float | None:
+    """packets behind the reference lap over the road driven since this lap began.
+
+    here is how far into the reference lap this place is, began how far into
+    it the lap began. the line may lie between the two or not.
+    """
+    since = (here - began) % lap_ticks
+    behind = ticks - since
+    # the start and the end of a lap are the same place: half a lap out is the wrong one
+    return behind if abs(behind) < lap_ticks / 2 else None
 
 
 class LiveDelta:
@@ -117,15 +134,19 @@ class LiveDelta:
         self._at = None
         self._off_for = 0
 
-    def update(self, ticks: int, x: float, z: float) -> float | None:
-        """packets behind the reference lap here, negative when ahead; None off its path.
-
-        ticks is how many packets the lap in progress has taken to this one.
-        """
+    def place(self, x: float, z: float) -> float | None:
+        """how many packets into the reference lap this place is; None off its path."""
         reference = self.reference
         off, index, along = math.inf, 0, 0.0
         if self._at is not None:
             off, index, along = reference.nearest(x, z, self._at - BEHIND, self._at + AHEAD)
+            past = self._at + AHEAD - (len(reference.ticks) - 2)
+            if past > 0:
+                # the end of the lap runs on into its beginning: a lap begun on a grid short
+                # of the line crosses it with no change of lap to say so
+                over = reference.nearest(x, z, 0, past)
+                if over[0] < off:
+                    off, index, along = over
         if off > LOST_M:
             self._at = None
             self._off_for += 1
@@ -135,6 +156,15 @@ class LiveDelta:
             if off > LOST_M:
                 return None
         self._at, self._off_for = index, 0
-        behind = ticks - reference.ticks_at(index, along)
-        # the start and the end of a lap are the same place: half a lap out is the wrong one
-        return behind if abs(behind) < reference.lap_ticks / 2 else None
+        return reference.ticks_at(index, along)
+
+    def update(self, ticks: int, x: float, z: float, began: float = 0.0) -> float | None:
+        """packets behind the reference lap here, negative when ahead; None off its path.
+
+        ticks is how many packets the lap in progress has taken to this one,
+        began where it began as began_at gives it.
+        """
+        here = self.place(x, z)
+        if here is None:
+            return None
+        return behind_since(ticks, here, began, self.reference.lap_ticks)
