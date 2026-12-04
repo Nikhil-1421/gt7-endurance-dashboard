@@ -32,9 +32,9 @@ download, sign in to, and share laps through.
 | # | Step | Status |
 |---|---|---|
 | 1 | PS5 discovery and a connection that holds for the whole race | long-run tests built; checks on the PS5 outstanding |
-| 1b | First downloadable release | built; not yet built or run on macOS or Windows |
+| 1b | First downloadable release | released as v0.2.0 for macOS and Windows; not yet used against the PS5 |
 | 2 | Car and track database | not started |
-| 3 | Sector maps per track | not started |
+| 3 | Sector maps per track | source received 2026-12-03; not started |
 | 4 | Lap traces saved for every lap | not started |
 | 5 | Practice and qualifying modes | not started |
 | 6 | Tyres without typing | not started |
@@ -87,8 +87,8 @@ Linux. Not yet built or run on macOS or Windows: that happens the first time the
 release build runs on GitHub. The apps are unsigned, so each system warns on first
 opening; signing needs paid developer accounts and can wait for step 9.
 
-Still to do for the release itself: merge to `main`, run the build once by hand, then
-tag `v0.2.0`.
+Released as `v0.2.0` on 2026-12-03: both apps built and passed their check on the first
+run. Not yet opened and used against the PS5.
 
 ### 2. Car and track database
 
@@ -101,21 +101,51 @@ tag `v0.2.0`.
 
 ### 3. Sector maps per track
 
-Ported from `gt7-race-engineer` (`app/track_store.py`, `app/analysis.py`), which is
-Nikhil's own work.
+The source is Nikhil's own sector work in his local copy of gt7dashboard, uploaded as
+`gt7dashboard-main.zip` on 2026-12-03. None of it was ever committed: it is not in
+`gt7-dashboard` or `gt7-race-engineer` on GitHub. (An earlier version of this section
+planned three equal-distance sectors from `gt7-race-engineer`. That was the wrong
+source and is dropped.)
 
-- A map stored once per track and loaded in every later session: lap length, reference
-  line, best lap, pit-lane loss.
-- Three named sectors of equal distance, S1 to S3. The tracker's finer gates, about
-  thirty seconds apart, sit inside them, so the stint delta keeps its resolution and a
-  pit stop spoils only a small part of a lap. S1 to S3 times are the sums of their parts.
-- The tracks already mapped are imported from the race engineer's own file. On a Mac
-  that is `~/Library/Application Support/GT7RaceEngineer/tracks.json`. Its tracks are
-  keyed by typed name and are matched to track ids on import.
-- Nikhil maps the remaining tracks by driving them.
-- The analysis: two laps lined up by distance, the zones where time is lost, each with
-  its sector and a cause (braking point, mid-corner speed, throttle, coasting). Written
-  without numpy.
+What it holds:
+
+- **The game's own sectors for 33 layouts** (`sector_data/sector_map.json`). Each was
+  calibrated on 2026-09-23 by driving a lap with `gt7capture.py` and entering the
+  sector times the game displayed; `build_sector_map.py` places each boundary where
+  that much time had passed on the lap. Two to six sectors a track. Each track has a
+  reference line at 5 m spacing, its length, and each boundary as a distance, a
+  position and a heading. The 33 calibration recordings are in `sector_mapping/`.
+- **`gt7sectors.py`**: where the car is along the lap, which track it is on from the
+  shape of its path, and a sector timer that interpolates each crossing between
+  packets. No dependencies.
+- **`gt7delta.py`**: the live delta against a reference lap, by distance, overall and
+  per sector.
+- **`gt7tyres.py`**: slip ratio per wheel from rolling radius and rotation, and stress
+  on the tyres over a stint.
+- **`gt7packet.py`**: the 368-byte packet, asked for with heartbeat `C`, which carries
+  a live lap clock (0x15C), the surface under each wheel (0x158) and the car's
+  category. The tracker refuses that packet today as single-source. These 33
+  recordings, each with a lap clock that ends on the lap time the game reported, are
+  the second source.
+- A table of sector counts for every layout in the game, 2 to 16.
+
+To build:
+
+- Bring the sector map, its build and capture tools and the calibration recordings
+  into this repository, with his tests replaying the recordings.
+- The game's sectors become the named ones, S1 upward. The tracker's finer gates stay
+  inside them for the stint delta, so a pit stop still spoils only a small part of a
+  lap.
+- Use his path matching to name the track where a layout is mapped. That replaces the
+  GPL-3.0 track-bounds file for those layouts.
+- Accept the 368-byte packet, falling back to the 296-byte one, and use its lap clock
+  for the lap in progress and its surface readings for leaving the track.
+- The live delta against a reference lap, and where time is lost by sector.
+- Nikhil maps the remaining layouts with the capture tool. A layout with no map keeps
+  the tracker's own equal-time gates, as now.
+
+Only his own files are ported. The folder they sit in is a copy of gt7dashboard, which
+is GPL-3.0.
 
 ### 4. Lap traces
 
