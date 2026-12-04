@@ -323,8 +323,26 @@ class SessionTracker:
                    if s.run == run and s.from_lap > lap]
         return max(waiting, default=lap)
 
+    def between_runs(self) -> bool:
+        """practice and qualifying: a run is over and the next has not begun.
+
+        the game's lap counter is back at 0 after a run of more than its lap out
+        of the pits, or the car has left the road after one. tyres picked now
+        are the ones going on for the next run, not a change to the run behind.
+        """
+        if self.config.mode == RACE or self.clock.status != RUNNING:
+            return False
+        state = self.laps.state
+        back_in = state.reset_from is not None and state.reset_from > 1 and state.lap_count == 0
+        return back_in or (not self._on_road and (state.lap_count or 0) >= 2)
+
     def set_tyres(self, compound: str, from_lap: int | None = None) -> int:
         """enter the tyres on the car, from the lap a pit stop now would put them on."""
+        if from_lap is None and self.between_runs():
+            if compound not in tyre_rules.COMPOUNDS:
+                raise ValueError(f"compound must be one of {', '.join(tyre_rules.COMPOUNDS)}")
+            return self.store.set_tyres(self.session_id, self.laps.state.run + 1, 1, compound,
+                                        self.clock.real_elapsed_ms())
         if from_lap is None:
             from_lap = self.lap_for_new_tyres()
         return set_tyres(self.store, self.session_id, compound, from_lap,

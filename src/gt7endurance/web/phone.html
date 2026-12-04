@@ -181,7 +181,7 @@ button.small { padding: 8px 12px; font-size: 13px; }
         <div class="tyre" id="ty-rr"><span>RR</span><b>–</b></div>
       </div>
       <div class="fitted"><span id="ty-ring"></span><b id="ty-fitted">compound not set</b> <span id="ty-age"></span></div>
-      <div class="note">measured: blue at 40 °C to red at 110 °C. the compound is as entered</div>
+      <div class="note" id="ty-note"></div>
     </div>
   </div>
   <div class="panel">
@@ -295,11 +295,13 @@ function renderPad(tyres, session) {
     more.onclick = () => { pad.all = !pad.all; renderPad(pad.tyres, pad.session); };
     $("pad-buttons").replaceChildren(...buttons, more);
   }
-  for (const button of $("pad-buttons").querySelectorAll("button[data-code]")) button.classList.toggle("on", Boolean(latest) && button.dataset.code === latest.compound);
+  // in the pits between runs, what was tapped is waiting for the next run
+  const waiting = tyres ? tyres.next_run : null;
+  for (const button of $("pad-buttons").querySelectorAll("button[data-code]")) button.classList.toggle("on", waiting ? button.dataset.code === waiting.compound : Boolean(latest) && button.dataset.code === latest.compound);
 
   const lapNow = tyres ? tyres.lap_in_progress : null, fresh = Boolean(latest) && latest.from_lap >= lapNow;
   const unentered = tyres ? tyres.unassigned_change_lap : null;
-  $("pad-status").textContent = unentered != null ? `New tyres went on at the stop, from lap ${unentered}. Tap which.` : fresh ? `${latest.name} from lap ${latest.from_lap}, ${latest.from_lap > lapNow ? "the next lap" : "this lap"}`
+  $("pad-status").textContent = waiting ? `${waiting.name} for the next run` : unentered != null ? `New tyres went on at the stop, from lap ${unentered}. Tap which.` : fresh ? `${latest.name} from lap ${latest.from_lap}, ${latest.from_lap > lapNow ? "the next lap" : "this lap"}`
     : current ? `${current.name}, ${plural(current.laps, "lap")} done since lap ${current.from_lap}` : "Not set";
   const actionKey = fresh ? `${latest.id}:${latest.from_lap}:${lapNow}:${session.status}` : "";
   if (actionKey !== pad.actionKey) {
@@ -347,18 +349,40 @@ function renderDelta(delta) {
   });
   $("sd-rows").replaceChildren(...rows);
 }
-function tyreTint(celsius) {
-  // colour only places the reading on a 40 to 110 degree scale; it does not judge it
-  const position = Math.min(1, Math.max(0, (celsius - 40) / 70));
-  const cool = [36, 64, 92], hot = [162, 59, 42];
-  return `rgb(${cool.map((c, i) => Math.round(c + (hot[i] - c) * position)).join(" ")})`;
+// a tyre's colour is how far it is from its own usual temperature on these tyres: no colour
+// within 5 degrees, full blue 20 colder, full red 20 hotter. a fixed scale said little: every
+// tyre sat in the same part of it for the whole race
+const TINT_QUIET = 5, TINT_FULL = 20;
+function tyreTint(celsius, usual) {
+  if (usual == null) return "";
+  const off = celsius - usual, size = Math.abs(off);
+  if (size <= TINT_QUIET) return "";
+  const strength = Math.min(1, (size - TINT_QUIET) / (TINT_FULL - TINT_QUIET));
+  const calm = [38, 42, 50], far = off > 0 ? [176, 52, 40] : [34, 92, 168];
+  return `rgb(${calm.map((c, i) => Math.round(c + (far[i] - c) * strength)).join(" ")})`;
 }
-function showTyres(temps) {
+// what each tyre has averaged over the laps seen whole on the set now fitted, or over the
+// session when that set has none yet
+function usualTemps(state) {
+  const laps = ((state && state.laps) || []).filter((l) => l.tyre_temps && l.tyre_temps.complete);
+  const tyres = state ? state.tyres : null, set = tyres && tyres.sets ? tyres.sets.find((s) => s.id === tyres.current_set_id) : null;
+  const onSet = set ? laps.filter((l) => l.run === set.run && l.number >= set.from_lap) : laps.filter((l) => tyres && l.run === tyres.run);
+  const from = onSet.length ? onSet : laps;
+  if (!from.length) return null;
+  return [0, 1, 2, 3].map((i) => from.reduce((sum, l) => sum + l.tyre_temps.average[i], 0) / from.length);
+}
+function showTyres(temps, state) {
+  const usual = usualTemps(state);
   ["ty-fl", "ty-fr", "ty-rl", "ty-rr"].forEach((id, i) => {
     const cell = $(id), value = temps ? temps[i] : null;
     cell.querySelector("b").textContent = value == null ? "–" : value.toFixed(0);
-    cell.style.background = value == null ? "" : tyreTint(value);
+    cell.style.background = value == null ? "" : tyreTint(value, usual ? usual[i] : null);
+    cell.title = value == null || !usual ? "" : `Usually ${usual[i].toFixed(0)} °C on these tyres; ${value - usual[i] >= 0 ? "+" : "−"}${Math.abs(value - usual[i]).toFixed(0)} now`;
   });
+  const note = $("ty-note");
+  if (note) note.textContent = usual
+    ? `Colour is against each tyre's own average on these tyres (${usual.map((t) => t.toFixed(0)).join(", ")} °C): none within ${TINT_QUIET}°, blue colder, red hotter, full at ${TINT_FULL}°.`
+    : "No colour until a lap has been seen whole: it shows each tyre against its own average.";
 }
 function plural(n, word) { return `${n} ${word}${n === 1 ? "" : "s"}`; }
 function notice(text) {
@@ -469,7 +493,7 @@ function render(state) {
   setValue("s-fuel", racing && fuel && fuel.laps_in_tank != null ? `${fuel.laps_in_tank.toFixed(1)} laps` : "–", true);
   $("s-fuel-note").textContent = !fuel || fuel.per_lap == null ? "" : `${fuel.per_lap.toFixed(2)} l a lap${racing && fuel.last_lap != null ? `, to lap ${fuel.last_lap}` : ""}${racing && fuel.short_by > 0 ? `, ${fuel.short_by.toFixed(1)} l short` : ""}`;
   $("t-fuel-note").textContent = live ? `of ${live.fuel_capacity.toFixed(0)} l` : "";
-  showTyres(live ? live.tyre_temps : null);
+  showTyres(live ? live.tyre_temps : null, state);
   const fitted = state.tyres ? state.tyres.sets.find((s) => s.id === state.tyres.current_set_id) : null;
   $("ty-ring").replaceChildren(...(fitted ? [ring(fitted.compound, "small")] : []));
   $("ty-fitted").textContent = fitted ? fitted.name : "compound not set";

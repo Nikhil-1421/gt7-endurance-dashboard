@@ -161,6 +161,16 @@ every widget with a tick to show or hide it, arrows to move it earlier or later,
 choice is kept on the device, so the Mac app and a browser each have their own, and
 **Back to the default** undoes it.
 
+Races, practice and qualifying each have their own arrangement, with what matters to
+that kind of session leading the page, and **Layout** edits the one in use. Each row is
+stretched to fill the width: whatever a row has to spare is shared among its widgets,
+so hiding one never leaves a hole.
+
+**Tyre colours.** Each tyre tile is coloured by how far that tyre is from its own
+average on the set now fitted: no colour within 5 °C, blue when colder, red when
+hotter, full colour 20 °C away. A fixed scale put every tyre in the same reddish part
+of it for a whole race. There is no colour until a lap has been seen whole.
+
 The default puts laps to go, the tyre surface temperatures and the time remaining on
 the first row, the tyre buttons beside the stint delta on the second, and everything
 else below. Hidden by default: current lap, rolling average, the pace calculator, the
@@ -268,7 +278,9 @@ lapping.
 
 - **A stint** is a run (out of the pits and back), or the laps between tyre changes.
   A new run is taken to be on the compound the last one ended on; tap the tyre buttons
-  when they were changed.
+  when they were changed. Tapped in the pits between runs, the tyres are for the run
+  about to begin ("Racing Hard for the next run") and the run just driven keeps its
+  own; tapped on the lap out, they are that run's.
 - **A fade** is what the stint delta already looks for: three laps in a row losing time,
   or the last three laps more than 0.8% off the stint's best three. It is put at the lap
   it began on.
@@ -631,7 +643,7 @@ src/gt7endurance/web/
     phone.html      the phone page
 calibration/        the 34 laps the sector map was built from
 packaging/          pyinstaller recipe and a check for built apps
-tests/              710 tests and an eight-hour simulated race, fixtures (including a
+tests/              712 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why

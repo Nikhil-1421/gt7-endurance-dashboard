@@ -373,6 +373,29 @@ Assumed, until a lobby qualifying session has been recorded through to the race 
 Not built: fade detection without sector times (a stint on a lap with no racing line
 yet is not judged); the place in the race kept with each lap.
 
+From Nikhil's first practice session on the PS5 (2026-12-04, Big Willow, a lobby):
+
+- **Fixed.** Tyres tapped in the pits between runs were entered for the run just
+  driven, which was then counted on the wrong compound. They are now for the run about
+  to begin.
+- **Fixed.** The note "Session ended" stayed at the top after a new session was started.
+- **Changed.** Tyre tiles are coloured against each tyre's own average on the set
+  fitted, not on a fixed 40 to 110 °C scale, on which everything looked red.
+- **Changed.** Races, practice and qualifying each have their own arrangement of the
+  dashboard, and rows are stretched to fill the width so that hiding a widget leaves no
+  hole.
+- **Asked for, not built: what was changed between runs.** He wants to say per run
+  what the car was set to (traction control, brake balance and the like) and have that
+  count in the suggestion, and for the tracker to cope when a lobby's settings change
+  during a session. Both come to the same thing: a run is driven under conditions (the
+  lobby's tyre wear and fuel rates, the car's settings), and stints under different
+  conditions should not be averaged together. To build: conditions kept per run, the
+  lobby's taken from the race settings as they stood when the run began (each change
+  is already logged with its time) and the car's entered on a small form in the pits;
+  the suggestion for a compound drawn from the stints under the conditions now in
+  force, with the others shown beside it. To settle with him first: which car settings
+  he wants to record, and which lobby changes he meant.
+
 ### 6. Tyres without typing
 
 The game does not report the compound: across the soft-to-medium stop recorded at Le

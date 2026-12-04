@@ -931,6 +931,12 @@ class Server:
                 # estimate from speed: how far round the lap the car is
                 "lap_fraction": None if lap_fraction is None else round(lap_fraction, 3),
                 "next_from_lap": session.lap_for_new_tyres(),
+                # practice and qualifying, in the pits after a run: a tap now is for the next
+                # run, and this is what has been tapped for it
+                "between_runs": session.between_runs(),
+                "next_run": next(({"id": s.id, "compound": s.compound,
+                                   "name": tyre_rules.COMPOUNDS.get(s.compound, s.compound)}
+                                  for s in tyre_sets if s.run == run + 1), None),
                 "current_set_id": None if current_set is None else current_set.id,
                 "sets": [
                     {"id": s.tyre_set.id, "run": s.tyre_set.run, "from_lap": s.tyre_set.from_lap,

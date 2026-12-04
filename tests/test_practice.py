@@ -177,6 +177,58 @@ def test_a_practice_session_has_no_race_and_carries_its_tyres_from_run_to_run(tm
     assert [(s["run"], s["compound"]) for s in third["practice"]["stints"]][-1] == (3, "RS")
 
 
+def test_tyres_tapped_in_the_pits_between_runs_are_for_the_next_run(tmp_path):
+    """found on the ps5 on 2026-12-04: hards tapped in a lobby's pits before going out again
+    were entered for the run just driven, and that run's laps were then counted as hards."""
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1", "mode": "practice",
+                              "compound": "RM"})
+        await send(packets([(0, None, 5), (1, None, 300), (2, 89_000, 300), (3, 80_000, 60)]))
+        lapping = server.state()["tyres"]
+        # back in the pits: the lap counter is at 0 and the next run has not begun
+        await send(packets([(0, None, 60)], first_id=20_000))
+        await server.cmd_tyres({"cmd": "tyres", "compound": "RS"})
+        await server.cmd_tyres({"cmd": "tyres", "compound": "RH"})
+        waiting = server.state()
+        await send(packets([(1, None, 300), (2, 91_000, 60)], first_id=20_060))
+        out = server.state()
+        # the same with the game showing the pit menu, the car off the road, on lap 2
+        await send(packets([(2, 91_000, 30)], first_id=30_000, flags=0))
+        await server.cmd_tyres({"cmd": "tyres", "compound": "RS"})
+        return server, said, lapping, waiting, out, server.state()
+
+    server, said, lapping, waiting, out, menu = asyncio.run(scenario())
+    assert (lapping["between_runs"], lapping["next_run"]) == (False, None)
+    assert waiting["tyres"]["between_runs"]
+    # tapped twice: the second tap is the one that stands, and the run behind keeps its tyres
+    assert waiting["tyres"]["next_run"]["compound"] == "RH"
+    assert [(s["run"], s["compound"], s["laps"]) for s in waiting["practice"]["stints"]] == [
+        (1, "RM", 2)]
+    # the run that then begins is on what was tapped, with nothing carried over it
+    assert (out["tyres"]["between_runs"], out["tyres"]["next_run"]) == (False, None)
+    assert [(s["run"], s["compound"], s["laps"]) for s in out["practice"]["stints"]] == [
+        (1, "RM", 2), (2, "RH", 1)]
+    assert not any("taken to be on" in n for n in notices(said))
+    assert menu["tyres"]["between_runs"] and menu["tyres"]["next_run"]["compound"] == "RS"
+    assert [(s.run, s.from_lap, s.compound) for s in server.store.tyre_sets(1)] == [
+        (1, 1, "RM"), (2, 1, "RH"), (3, 1, "RS")]
+
+
+def test_a_race_is_never_between_runs(tmp_path):
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1", "minutes": 30, "compound": "RM"})
+        await send(packets([(0, None, 5), (1, None, 300), (2, 89_000, 300), (3, 80_000, 30)]))
+        await send(packets([(3, 80_000, 30)], first_id=30_000, flags=0))
+        await server.cmd_tyres({"cmd": "tyres", "compound": "RH"})
+        return server.state()["tyres"]
+
+    tyres = asyncio.run(scenario())
+    assert not tyres["between_runs"] and tyres["next_run"] is None
+    assert [(s["run"], s["compound"]) for s in tyres["sets"]] == [(1, "RM"), (1, "RH")]
+
+
 def test_the_driver_decides_the_stint_length(tmp_path):
     async def scenario():
         server, said, send, time = rig(tmp_path)

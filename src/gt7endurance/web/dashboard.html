@@ -342,8 +342,8 @@ td.actions { text-align: right; }
 <dialog id="layout-dialog">
   <form method="dialog">
     <div>
-      <h2>Layout</h2>
-      <p class="hint">Choose what is on the dashboard, in what order, and how wide each piece is: the dashboard is 12 columns across. Kept on this device.</p>
+      <h2 id="layout-title">Layout</h2>
+      <p class="hint">Choose what is on the dashboard, in what order, and how wide each piece is: the dashboard is 12 columns across, and each row is stretched to fill it, so nothing you hide leaves a gap. Races, practice and qualifying each keep their own arrangement. Kept on this device.</p>
     </div>
     <div class="layout-list" id="layout-list"></div>
     <div class="row"><button class="primary" type="submit">Done</button><button type="button" id="layout-reset">Back to the default</button></div>
@@ -457,7 +457,7 @@ td.actions { text-align: right; }
           <span id="ty-ring"></span>
           <span class="fitted-text"><b id="ty-name">Compound not set</b><span id="ty-age"></span></span>
         </div>
-        <div class="note">Measured: blue 40 °C to red 110 °C. Compound as entered.</div>
+        <div class="note" id="ty-note"></div>
       </div>
 
       <div class="widget" data-w="time_remaining">
@@ -656,18 +656,40 @@ function setText(id, text, estimate = false) {
 }
 function plural(n, word) { return `${n} ${word}${n === 1 ? "" : "s"}`; }
 
-function tyreTint(celsius) {
-  // colour only places the reading on a 40 to 110 degree scale; it does not judge it
-  const position = Math.min(1, Math.max(0, (celsius - 40) / 70));
-  const cool = [36, 64, 92], hot = [162, 59, 42];
-  return `rgb(${cool.map((c, i) => Math.round(c + (hot[i] - c) * position)).join(" ")})`;
+// a tyre's colour is how far it is from its own usual temperature on these tyres: no colour
+// within 5 degrees, full blue 20 colder, full red 20 hotter. a fixed scale said little: every
+// tyre sat in the same part of it for the whole race
+const TINT_QUIET = 5, TINT_FULL = 20;
+function tyreTint(celsius, usual) {
+  if (usual == null) return "";
+  const off = celsius - usual, size = Math.abs(off);
+  if (size <= TINT_QUIET) return "";
+  const strength = Math.min(1, (size - TINT_QUIET) / (TINT_FULL - TINT_QUIET));
+  const calm = [38, 42, 50], far = off > 0 ? [176, 52, 40] : [34, 92, 168];
+  return `rgb(${calm.map((c, i) => Math.round(c + (far[i] - c) * strength)).join(" ")})`;
 }
-function showTyres(temps) {
+// what each tyre has averaged over the laps seen whole on the set now fitted, or over the
+// session when that set has none yet
+function usualTemps(state) {
+  const laps = (state?.laps || []).filter((l) => l.tyre_temps?.complete);
+  const tyres = state?.tyres, set = tyres?.sets?.find((s) => s.id === tyres.current_set_id);
+  const onSet = set ? laps.filter((l) => l.run === set.run && l.number >= set.from_lap) : laps.filter((l) => l.run === tyres?.run);
+  const from = onSet.length ? onSet : laps;
+  if (!from.length) return null;
+  return [0, 1, 2, 3].map((i) => from.reduce((sum, l) => sum + l.tyre_temps.average[i], 0) / from.length);
+}
+function showTyres(temps, state) {
+  const usual = usualTemps(state);
   ["ty-fl", "ty-fr", "ty-rl", "ty-rr"].forEach((id, i) => {
     const cell = $(id), value = temps ? temps[i] : null;
     cell.querySelector("b").textContent = value == null ? "–" : value.toFixed(0);
-    cell.style.background = value == null ? "" : tyreTint(value);
+    cell.style.background = value == null ? "" : tyreTint(value, usual?.[i]);
+    cell.title = value == null || !usual ? "" : `Usually ${usual[i].toFixed(0)} °C on these tyres; ${value - usual[i] >= 0 ? "+" : "−"}${Math.abs(value - usual[i]).toFixed(0)} now`;
   });
+  const note = $("ty-note");
+  if (note) note.textContent = usual
+    ? `Colour is against each tyre's own average on these tyres (${usual.map((t) => t.toFixed(0)).join(", ")} °C): none within ${TINT_QUIET}°, blue colder, red hotter, full at ${TINT_FULL}°.`
+    : "No colour until a lap has been seen whole: it shows each tyre against its own average.";
 }
 const COMPOUNDS = [
   ["RH", "Racing Hard"], ["RM", "Racing Medium"], ["RS", "Racing Soft"], ["IM", "Intermediate"], ["W", "Heavy Wet"],
@@ -721,14 +743,26 @@ const WIDGETS = [
   { id: "tyre_sets", name: "Tyre sets, as entered", span: 8, show: false },
   { id: "race_rules", name: "Race rules", span: 4, show: false, modes: ["race"] },
 ];
-const LAYOUT_KEY = "layout.1";
-function defaultLayout() {
-  return WIDGETS.map((w) => ({ id: w.id, show: w.show !== false, span: w.span, compact: w.compact ?? null }));
+// each kind of session has its own arrangement, kept apart: what leads the page in practice is
+// not what leads it in a race. a race keeps the key it always had
+const LAYOUT_KEYS = { race: "layout.1", practice: "layout.practice.1", qualifying: "layout.qualifying.1" };
+// what leads in practice and qualifying, with widths; the rest follow in the usual order
+const MODE_FIRST = {
+  practice: [["practice", 12], ["tyre_pad", 5], ["tyre_surface", 7], ["stint_delta", 7], ["laps", 5], ["live_delta", 12]],
+  qualifying: [["qualifying", 7], ["time_remaining", 5], ["laps_to_go", 4], ["tyre_pad", 4], ["tyre_surface", 4], ["live_delta", 12], ["stint_delta", 7], ["laps", 5]],
+};
+function layoutMode() { return LAYOUT_KEYS[app.mode] ? app.mode : "race"; }
+function allowed(widget, mode) { return !widget.modes || widget.modes.includes(mode); }
+function defaultLayout(mode = layoutMode()) {
+  const first = new Map(MODE_FIRST[mode] || []);
+  const mine = WIDGETS.filter((w) => allowed(w, mode));
+  const ordered = [...[...first.keys()].map((id) => mine.find((w) => w.id === id)).filter(Boolean), ...mine.filter((w) => !first.has(w.id))];
+  return ordered.map((w) => ({ id: w.id, show: w.show !== false, span: first.get(w.id) ?? w.span, compact: w.compact ?? null }));
 }
-function loadLayout() {
+function loadLayout(mode = layoutMode()) {
   let saved = [];
-  try { saved = JSON.parse(store.get(LAYOUT_KEY, "[]")) || []; } catch { saved = []; }
-  const known = new Map(WIDGETS.map((w) => [w.id, w]));
+  try { saved = JSON.parse(store.get(LAYOUT_KEYS[mode], "[]")) || []; } catch { saved = []; }
+  const known = new Map(WIDGETS.filter((w) => allowed(w, mode)).map((w) => [w.id, w]));
   const layout = [];
   for (const item of Array.isArray(saved) ? saved : []) {
     const widget = known.get(item?.id);
@@ -737,7 +771,7 @@ function loadLayout() {
     layout.push({ id: widget.id, show: item.show !== false, span, compact: widget.compact == null ? null : Boolean(item.compact) });
   }
   // a widget added since the layout was saved goes in after the one before it in the default order
-  defaultLayout().forEach((item, position, defaults) => {
+  defaultLayout(mode).forEach((item, position, defaults) => {
     if (layout.some((l) => l.id === item.id)) return;
     const before = defaults.slice(0, position).reverse().map((d) => layout.findIndex((l) => l.id === d.id)).find((i) => i >= 0);
     layout.splice(before == null ? 0 : before + 1, 0, item);
@@ -756,23 +790,43 @@ function applyLayout() {
   const order = app.layout.map((item) => item.id).join();
   const reorder = order !== app.layoutOrder;
   app.layoutOrder = order;
+  const columns = mode === "wide" ? 12 : mode === "mid" ? 6 : 2;
+  const mine = new Set(app.layout.map((item) => item.id));
+  // a widget that belongs to another kind of session is not in this arrangement at all
+  for (const node of grid.querySelectorAll("[data-w]")) if (!mine.has(node.dataset.w)) node.classList.add("hidden");
+  const shown = [];
   for (const item of app.layout) {
     const node = grid.querySelector(`[data-w="${item.id}"]`);
     if (!node) continue;
     if (reorder) grid.append(node);
-    const modes = WIDGETS.find((w) => w.id === item.id)?.modes;
-    node.classList.toggle("hidden", !item.show || Boolean(modes && !modes.includes(app.mode || "race")));
+    node.classList.toggle("hidden", !item.show);
     node.classList.toggle("compact", Boolean(item.compact));
     const span = mode === "wide" ? item.span : mode === "mid" ? (item.span <= 2 ? 2 : item.span <= 6 ? 3 : 6) : (item.span <= 3 ? 1 : 2);
-    node.style.gridColumn = `span ${span}`;
+    if (item.show) shown.push({ node, span: Math.min(span, columns) });
   }
+  // rows are filled: whatever a row has to spare is shared out among its widgets, so hiding
+  // one never leaves a hole
+  let row = [], used = 0;
+  const fill = () => {
+    for (let spare = columns - used, at = 0; spare > 0 && row.length; spare--, at++) row[at % row.length].span++;
+    for (const placed of row) placed.node.style.gridColumn = `span ${placed.span}`;
+    row = [];
+    used = 0;
+  };
+  for (const placed of shown) {
+    if (used + placed.span > columns) fill();
+    row.push(placed);
+    used += placed.span;
+  }
+  fill();
 }
 function saveLayout() {
-  store.set(LAYOUT_KEY, JSON.stringify(app.layout));
+  store.set(LAYOUT_KEYS[layoutMode()], JSON.stringify(app.layout));
   applyLayout();
   drawLayoutList();
 }
 function drawLayoutList() {
+  $("layout-title").textContent = { race: "Layout for races", practice: "Layout for practice", qualifying: "Layout for qualifying" }[layoutMode()];
   const names = Object.fromEntries(WIDGETS.map((w) => [w.id, w.name]));
   const rows = [];
   app.layout.forEach((item, position) => {
@@ -857,7 +911,9 @@ function renderPad(tyres, session) {
     more.title = app.padAll ? "Show only this race's tyres" : "Show every compound";
     $("pad-buttons").replaceChildren(...buttons, more);
   }
-  for (const button of $("pad-buttons").querySelectorAll("button[data-code]")) button.classList.toggle("on", button.dataset.code === latest?.compound);
+  // in the pits between runs, what was tapped is waiting for the next run
+  const waiting = tyres?.next_run;
+  for (const button of $("pad-buttons").querySelectorAll("button[data-code]")) button.classList.toggle("on", button.dataset.code === (waiting ? waiting.compound : latest?.compound));
 
   // where the race stands against its tyre and pit stop rules
   const owed = [];
@@ -870,13 +926,15 @@ function renderPad(tyres, session) {
 
   const lapNow = tyres?.lap_in_progress, fresh = latest && latest.from_lap >= lapNow;
   const unentered = tyres?.unassigned_change_lap;
-  $("pad-status").textContent = unentered != null ? `New tyres went on at the stop, from lap ${unentered}. Tap which.` : fresh ? `${latest.name} from lap ${latest.from_lap}, ${latest.from_lap > lapNow ? "the next lap" : "this lap"}`
+  $("pad-status").textContent = waiting ? `${waiting.name} for the next run` : unentered != null ? `New tyres went on at the stop, from lap ${unentered}. Tap which.` : fresh ? `${latest.name} from lap ${latest.from_lap}, ${latest.from_lap > lapNow ? "the next lap" : "this lap"}`
     : current ? `${current.name}, ${plural(current.laps, "lap")} done since lap ${current.from_lap}` : "Not set";
-  const actionKey = fresh && !app.sample ? `${latest.id}:${latest.from_lap}:${lapNow}:${session.status}` : "";
+  const actionKey = app.sample ? "" : waiting ? `next:${waiting.id}` : fresh ? `${latest.id}:${latest.from_lap}:${lapNow}:${session.status}` : "";
   if (actionKey !== app.padActionKey) {
     app.padActionKey = actionKey;
     const actions = [];
-    if (actionKey) {
+    if (waiting && actionKey) {
+      actions.push(actionButton("Undo", () => send({ cmd: "tyres_remove", tyre_set_id: waiting.id }), "small"));
+    } else if (actionKey) {
       const other = latest.from_lap > lapNow ? lapNow : lapNow + 1;
       if (session.status === "running") actions.push(actionButton(`Lap ${other} instead`, () => send({ cmd: "tyres_move", tyre_set_id: latest.id, from_lap: other }), "small"));
       actions.push(actionButton("Undo", () => send({ cmd: "tyres_remove", tyre_set_id: latest.id }), "small"));
@@ -884,7 +942,7 @@ function renderPad(tyres, session) {
     $("pad-actions").replaceChildren(...actions);
   }
   const next = tyres?.next_from_lap;
-  const hint = next == null ? "" : unentered != null ? `The tyre change was seen in the game's data, so a tap counts from lap ${unentered}.` : session.status !== "running" ? "Tap what is on the car. Before the start it counts from lap 1."
+  const hint = next == null ? "" : tyres.between_runs ? "In the pits between runs: a tap now is for the next run. The run just driven keeps its tyres." : unentered != null ? `The tyre change was seen in the game's data, so a tap counts from lap ${unentered}.` : session.status !== "running" ? "Tap what is on the car. Before the start it counts from lap 1."
     : tyres.lap_fraction == null ? `Tap what goes on in the pits. A tap now counts from lap ${next}, the lap in progress: how far round the car is will not be known until the next lap.`
     : next > lapNow ? `Tap what goes on in the pits. A tap now counts from lap ${next}: the car is past halfway round lap ${lapNow}.`
     : `Tap what goes on in the pits. A tap now counts from lap ${next}: the car is in the first half of it.`;
@@ -1631,7 +1689,7 @@ function render() {
 
   const { session, link, live, pace, projection, laps } = state;
   const mode = session.mode || "race";
-  if (mode !== app.mode) { app.mode = mode; applyLayout(); }
+  if (mode !== app.mode) { app.mode = mode; app.layout = loadLayout(); applyLayout(); }
   $("place-pill").classList.toggle("hidden", !live?.position);
   if (live?.position) $("place-pill").textContent = `P${live.position}${live.cars ? ` / ${live.cars}` : ""}`;
   renderOffer(state);
@@ -1742,7 +1800,7 @@ function render() {
   setText("t-fastest", lap(pace.fastest_ms));
   setText("t-fuel", live ? `${live.fuel_level.toFixed(1)} l` : "–");
   $("t-fuel-note").textContent = live ? `of ${live.fuel_capacity.toFixed(0)} l${live.is_live ? "" : ", last known"}` : "";
-  showTyres(live?.tyre_temps);
+  showTyres(live?.tyre_temps, state);
   renderFitted(state.tyres);
   renderPad(state.tyres, session);
   renderStint(state);
@@ -1920,6 +1978,8 @@ function send(command) {
 }
 function onMessage(message) {
   if (message.type === "state") {
+    // a session is being followed again: the note about the one that ended has had its say
+    if (app.endedNote) { app.endedNote = false; banner(""); }
     app.state = message;
     render();
     askCalculator();
@@ -1939,7 +1999,7 @@ function onMessage(message) {
     showAnswer(message);
   } else if (message.type === "notice") {
     logLine(message.message);
-    if (message.message === "session ended") { app.state = null; app.endArmed = false; banner(app.desktop?.local ? "Session ended. Its laps are saved on this computer." : "Session ended. Its laps are saved in the project's data folder."); render(); }
+    if (message.message === "session ended") { app.state = null; app.endArmed = false; app.endedNote = true; banner(app.desktop?.local ? "Session ended. Its laps are saved on this computer." : "Session ended. Its laps are saved in the project's data folder."); render(); }
   } else if (message.type === "error") {
     // an older tracker has no track list to give: the page simply offers none
     if (message.cmd === "catalog") return;
