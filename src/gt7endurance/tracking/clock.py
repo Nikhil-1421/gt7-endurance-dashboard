@@ -5,6 +5,10 @@ a monotonic clock does not survive a restart, so the wall-clock time of the
 start is persisted and used once, on recovery, to re-anchor the monotonic
 clock. drift_ms() exposes any disagreement between the two clocks (a
 sleeping laptop, an adjusted system clock) instead of hiding it.
+
+a monotonic clock stops while the computer sleeps. the wall clock alone is
+not trusted to say so, since it can be set by hand; catch_up() is for when
+something else agrees with it (tracking/session.py).
 """
 
 import time
@@ -77,6 +81,14 @@ class SessionClock:
         if self.status != RUNNING:
             raise RuntimeError(f"cannot adjust a clock that is {self.status}")
         self._state = replace(self._state, adjust_ms=self._state.adjust_ms + delta_ms)
+
+    def catch_up(self, missed_ms: int) -> None:
+        """move elapsed time on by time the monotonic clock did not count, as when the computer slept."""
+        if self.status != RUNNING:
+            raise RuntimeError(f"cannot move on a clock that is {self.status}")
+        if missed_ms < 0:
+            raise ValueError("a clock is only ever moved on")
+        self._anchor_ns -= missed_ms * 1_000_000
 
     def end(self) -> None:
         if self.status != RUNNING:

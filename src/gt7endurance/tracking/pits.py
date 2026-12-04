@@ -15,6 +15,13 @@ PitLane reports that, and with a racing line to measure against it also says
 where the car left the line and where it rejoined. a pit lane driven at the
 limiter with no such hand-over, which an online lobby may show, is recognised
 by position alone; that path has not been checked against a recording.
+
+a stop is not always watched from start to finish: the app can be closed, or
+packets can stop arriving, while the car is in its box. fuel only ever goes up
+in the pits, so a level higher than the last one known says a stop was made,
+and such a stop is reported as partly seen with the fuel that is known to
+have gone in as a least figure. nothing is said about its tyres unless they
+were seen to change.
 """
 
 from dataclasses import dataclass
@@ -23,6 +30,8 @@ from gt7endurance.telemetry.pipeline import TelemetrySample
 
 STILL_MPS = 1.0
 MIN_FUEL_ADDED = 0.5
+# this many packets missing in a row and the car may have been to the pits unwatched
+UNWATCHED_PACKETS = 60
 TEMP_JUMP = 1.0
 TEMPS_EQUAL = 0.01
 
@@ -39,12 +48,31 @@ class PitService:
     tyres_changed: bool
     # packets on which the fuel level went up: how long the refuelling took
     fuel_packets: int = 0
+    # the stop began, or all of it happened, while no packets were being received:
+    # the fuel is a least figure, and tyres not seen to change may still have been changed
+    partly_seen: bool = False
 
 
 class PitDetector:
     def __init__(self):
         self._previous_temps = None
+        self._last_fuel = None
+        self._last_lap = None
+        self._reference = None
+        self._unwatched = True
         self._reset()
+
+    def resumed(self, fuel_before: float | None, lap_count: int | None = None) -> None:
+        """watching begins again after a time away.
+
+        fuel_before is the last level known, if any, and lap_count the lap
+        counter that went with it.
+        """
+        self._reset()
+        self._previous_temps = None
+        self._reference = fuel_before
+        self._last_lap = lap_count
+        self._unwatched = True
 
     def _reset(self) -> None:
         self._started = None
@@ -54,21 +82,36 @@ class PitDetector:
         self._fuel_packets = 0
         self._tyres = False
         self._lap = None
+        self._partly = False
 
     def process(self, sample: TelemetrySample) -> PitService | None:
         """feed every packet of a running race; returns a stop when the car moves off after one."""
         p = sample.packet
         if sample.stream_restarted:
-            self._reset()
-            self._previous_temps = None
+            # a new game session: the fuel in the car now says nothing about before
+            self.resumed(None)
+            self._last_fuel = None
         if p.lap_count < 1 or p.paused:
             return None
+        if self._last_lap is not None and p.lap_count < self._last_lap:
+            # the lap counter went back: a new race, with whatever fuel it starts on
+            self.resumed(None)
+            self._last_fuel = None
+        elif sample.missed_before >= UNWATCHED_PACKETS and self._started is None:
+            self._reference, self._unwatched = self._last_fuel, True
+        self._last_lap = p.lap_count
+        self._last_fuel = p.fuel_level
 
         service = None
         if p.speed_mps < STILL_MPS:
             if self._started is None:
                 self._started = p.packet_id
                 self._low = p.fuel_level
+                if self._unwatched:
+                    # already standing when watching began: how it got here was not seen
+                    self._partly = True
+                    if self._reference is not None:
+                        self._low = min(self._low, self._reference)
             self._packets += 1 + sample.missed_before
             if self._level is not None and p.fuel_level > self._level:
                 self._fuel_packets += 1 + sample.missed_before
@@ -86,8 +129,16 @@ class PitDetector:
                 refuelled = self._added >= MIN_FUEL_ADDED
                 service = PitService(self._lap, self._started, p.packet_id, self._packets,
                                      self._added if refuelled else 0.0, self._tyres,
-                                     self._fuel_packets if refuelled else 0)
+                                     self._fuel_packets if refuelled else 0, self._partly)
             self._reset()
+            self._unwatched = False
+        else:
+            if self._unwatched and self._reference is not None \
+                    and p.fuel_level - self._reference >= MIN_FUEL_ADDED:
+                # more fuel than when last seen, and the car is back at speed: it stopped unseen
+                service = PitService(p.lap_count, p.packet_id, p.packet_id, 0,
+                                     p.fuel_level - self._reference, False, 0, True)
+            self._unwatched = False
         self._previous_temps = p.tyre_temps
         return service
 

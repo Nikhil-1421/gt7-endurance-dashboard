@@ -1,0 +1,70 @@
+# builds the downloadable app for macos and windows.
+#
+# push a tag like v0.2.0 and the two downloads are attached to a release of that
+# name. run it by hand from the Actions tab to get the downloads without a release.
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ".[dev]"
+      - run: python -m pytest -q
+  build:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            download: GT7-Endurance-Tracker-macOS.zip
+          - os: windows-latest
+            download: GT7-Endurance-Tracker-Windows.zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install . pyinstaller
+      - name: Build
+        run: pyinstaller packaging/gt7-endurance-tracker.spec --noconfirm
+      - name: Check that the built app starts and can follow a session
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            python packaging/smoke.py "dist/GT7 Endurance Tracker.app/Contents/MacOS/GT7EnduranceTracker"
+          else
+            python packaging/smoke.py dist/GT7EnduranceTracker/GT7EnduranceTracker.exe
+          fi
+      - name: Zip
+        shell: bash
+        run: |
+          cd dist
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            ditto -c -k --keepParent "GT7 Endurance Tracker.app" "${{ matrix.download }}"
+          else
+            7z a "${{ matrix.download }}" GT7EnduranceTracker
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.download }}
+          path: dist/${{ matrix.download }}
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes || true
+          gh release upload "$GITHUB_REF_NAME" "dist/${{ matrix.download }}" --clobber

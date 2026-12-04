@@ -224,6 +224,7 @@ button.pick:disabled { opacity: 0.3; cursor: default; }
 .estimate::before { content: "~"; color: var(--dim); margin-right: 1px; }
 .stale-data .value, .stale-data #time-left, .stale-data .tyre b { opacity: 0.55; }
 #track-pick { padding: 8px 18px; border-bottom: 1px solid var(--line); background: var(--panel); display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.pill.sleepy { border-color: var(--warn); color: var(--warn); }
 .pill.pit { border-color: var(--projection); color: var(--projection); font-weight: 600; letter-spacing: 0.06em; }
 
 .scroll { overflow: auto; min-height: 0; max-height: 380px; }
@@ -259,6 +260,7 @@ td.actions { text-align: right; }
   <div class="subject"><span id="car">GT7 Endurance Tracker</span><span class="at" id="track"></span></div>
   <span class="spacer"></span>
   <span class="pill pit hidden" id="pit-pill">IN THE PIT LANE</span>
+  <span class="pill sleepy hidden" id="sleep-pill" title="This computer could not be asked to stay awake. If it sleeps, nothing is received until it wakes. Set it not to sleep while the race is on.">may go to sleep</span>
   <span class="pill" id="clock-pill" title="Which clock the game is timing this session on"><span id="clock-text">clock not checked yet</span></span>
   <span class="pill waiting" id="link-pill"><span class="dot"></span><span id="link-text">not connected</span></span>
   <button id="find-ps5" class="hidden" type="button" title="Ask this network where the PlayStation is">Find the PS5</button>
@@ -272,7 +274,7 @@ td.actions { text-align: right; }
   <div>
     <div class="eyebrow">Watch on your phone</div>
     <div class="phone-url" id="phone-url"></div>
-    <p>Scan the code or type the address into the phone's browser. The phone has to be on the same Wi-Fi as this Mac. It shows the race and has the tyre buttons, so you can tap the new tyres in the pits; nothing else can be changed from it. Set the phone's screen not to lock while you race.</p>
+    <p>Scan the code or type the address into the phone's browser. The phone has to be on the same Wi-Fi as this computer. It shows the race and has the tyre buttons, so you can tap the new tyres in the pits; nothing else can be changed from it. Set the phone's screen not to lock while you race.</p>
   </div>
 </div>
 <dialog id="settings-dialog">
@@ -332,7 +334,7 @@ td.actions { text-align: right; }
         <label>and minutes<input id="minutes" inputmode="numeric" value="0"></label>
         <label>Expected lap time, optional<input id="expected" placeholder="1:15.0" autocomplete="off"></label>
         <label>Starting tyres, optional<select id="compound"></select></label>
-        <label class="wide">Project folder<input id="folder" value="~/gt7-endurance-dashboard" autocomplete="off"></label>
+        <label class="wide" id="folder-field">Project folder<input id="folder" value="~/gt7-endurance-dashboard" autocomplete="off"></label>
       </div>
       <div class="row" style="align-items: center; margin-top: 12px;">
         <button class="small" type="button" id="find-button">Find my PS5</button>
@@ -1214,13 +1216,15 @@ function renderStops(state) {
     const lane = el("td", "num", stop.lane_ms == null ? "–" : `${(stop.lane_ms / 1000).toFixed(1)} s`);
     if (stop.lane_loss_ms != null) lane.title = `${(stop.lane_loss_ms / 1000).toFixed(1)} s longer than the same stretch of track on the racing line`;
     row.append(lane);
-    row.append(el("td", "num", stop.box_ms == null || stop.serviced === false ? "–" : `${(stop.box_ms / 1000).toFixed(1)} s`));
-    const fuel = el("td", "num", stop.fuel_added == null ? "–" : stop.fuel_added ? `${stop.fuel_added.toFixed(1)} l` : "none");
-    if (stop.fuel_added && stop.fuel_seconds) fuel.title = `in ${stop.fuel_seconds.toFixed(1)} s: ${(stop.fuel_added / stop.fuel_seconds).toFixed(2)} l/s`;
+    const partly = stop.partly_seen;
+    row.append(el("td", "num", stop.box_ms == null || stop.serviced === false || (partly && !stop.box_ms) ? "–" : `${partly ? "≥ " : ""}${(stop.box_ms / 1000).toFixed(1)} s`));
+    const fuel = el("td", "num", stop.fuel_added == null ? "–" : stop.fuel_added ? `${partly ? "≥ " : ""}${stop.fuel_added.toFixed(1)} l` : partly ? "–" : "none");
+    if (partly) fuel.title = "Not all of this stop was seen. At least this much fuel went in.";
+    else if (stop.fuel_added && stop.fuel_seconds) fuel.title = `in ${stop.fuel_seconds.toFixed(1)} s: ${(stop.fuel_added / stop.fuel_seconds).toFixed(2)} l/s`;
     row.append(fuel);
     const tyres = el("td");
     if (stop.compound) tyres.append(ring(stop.compound, "small"));
-    tyres.append(document.createTextNode(stop.tyres_changed ? (stop.compound ? "changed" : "changed, not entered") : stop.serviced === false ? "kept, nothing done" : stop.seen ? "kept" : "entered by you"));
+    tyres.append(document.createTextNode(stop.tyres_changed ? (stop.compound ? "changed" : "changed, not entered") : partly ? (stop.compound ? "entered by you" : "not seen") : stop.serviced === false ? "kept, nothing done" : stop.seen ? "kept" : "entered by you"));
     row.append(tyres);
     const loss = el("td", "time", stop.loss_ms == null ? "–" : `${(stop.loss_ms / 1000).toFixed(1)} s`);
     if (stop.loss_ms == null) loss.title = "Worked out once both laps and a normal lap are timed";
@@ -1318,6 +1322,8 @@ function render() {
   $("settings-button").classList.toggle("hidden", !state);
   $("layout-button").classList.toggle("hidden", !state);
   $("pit-pill").classList.toggle("hidden", !state?.live?.in_pit);
+  // shown only when the tracker says it could not: an older tracker says nothing either way
+  $("sleep-pill").classList.toggle("hidden", !state || app.sample || state.session.status === "ended" || state.link.kept_awake !== null);
   $("find-ps5").classList.toggle("hidden", !state || app.sample || !app.child || state.link.status === "connected");
   watchLink(state);
   renderTrackPick(state);
@@ -1554,7 +1560,7 @@ function onMessage(message) {
     showAnswer(message);
   } else if (message.type === "notice") {
     logLine(message.message);
-    if (message.message === "session ended") { app.state = null; app.endArmed = false; banner("Session ended. Its laps are saved in the project's data folder."); render(); }
+    if (message.message === "session ended") { app.state = null; app.endArmed = false; banner(app.desktop?.local ? "Session ended. Its laps are saved on this computer." : "Session ended. Its laps are saved in the project's data folder."); render(); }
   } else if (message.type === "error") {
     if (message.cmd === "calc") { $("c-answer").replaceChildren(el("div", "line", message.message)); $("c-answer").classList.remove("hidden"); }
     else if (message.cmd === "discover") { const asked = app.findAsked; resetFindButton(); if (asked) banner(message.message, true); }
@@ -1658,7 +1664,7 @@ function showFound(result) {
     return true;
   }
   if (!result.consoles.length) {
-    $("find-note").textContent = `No PlayStation answered. Check that it is on, and on the same network as this Mac, or type its address: on the PS5 it is under Settings, Network, Connection Status, View Connection Status.${notes}`;
+    $("find-note").textContent = `No PlayStation answered. Check that it is on, and on the same network as this computer, or type its address: on the PS5 it is under Settings, Network, Connection Status, View Connection Status.${notes}`;
     return false;
   }
   $("find-note").textContent = `More than one console answered. Which is yours?${notes}`;
@@ -1715,7 +1721,7 @@ function onConsoles(result) {
   // a search the app made by itself says nothing more
   if (!asked) return;
   if (!result.consoles.length) {
-    banner("No PlayStation answered on this network. Check that it is on, and on the same network as this Mac.", true);
+    banner("No PlayStation answered on this network. Check that it is on, and on the same network as this computer.", true);
   } else if (pick && pick.address === result.current) {
     banner(`${where(pick)}: the address is right. ${pick.power === "rest mode" ? "Wake the console and open GT7." : "If no data is arriving, check that GT7 is open."}`);
   } else {
@@ -1947,8 +1953,57 @@ function showSample(text, actions = []) {
   render();
 }
 
-const desktop = await (window.claude?.use ? window.claude.use("desktop").catch(() => null) : null);
+// the page served by the tracker itself, in a browser: the tracker is already running on this
+// computer, so "starting" it is connecting to it, and it does the searching and the file work.
+// it stands in for the few things the desktop app is asked for, and nothing else changes.
+function localTracker() {
+  if (!document.querySelector('meta[name="gt7-local"]')) return null;
+  const post = async (path, body) => {
+    const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const answer = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(answer.error || `the tracker answered ${response.status}`);
+    return answer;
+  };
+  const listeners = () => {
+    const heard = {};
+    return { on(name, handler) { (heard[name] ||= []).push(handler); }, tell(name, value) { for (const handler of heard[name] || []) handler(value); } };
+  };
+  function spawn(_python, args) {
+    const child = listeners();
+    child.stdout = listeners();
+    child.stderr = listeners();
+    if (args.includes("gt7endurance.tools.find")) {
+      post("/find", { also: args.slice(3) })
+        .then((result) => { child.stdout.tell("data", JSON.stringify(result) + "\n"); child.tell("exit", 0); })
+        .catch((error) => child.tell("error", error));
+      return child;
+    }
+    const events = new EventSource("/events");
+    let open = true;
+    const stop = (code) => { if (!open) return; open = false; events.close(); if (code != null) child.tell("exit", code); };
+    events.onmessage = (event) => child.stdout.tell("data", event.data + "\n");
+    // the connection going away is the tracker having stopped
+    events.onerror = () => stop(1);
+    child.stdin = { write: (text) => post("/command", JSON.parse(text)) };
+    child.kill = async () => stop(null);
+    return child;
+  }
+  const nothing = async () => {};
+  return {
+    local: true,
+    fs: { exists: async () => true },
+    os: { homedir: async () => "" },
+    childProcess: { spawn },
+    app: { dock: { setIcon: nothing } },
+    window: { setOptions: nothing },
+    permissions: { state: async () => "granted", manage: nothing },
+    install: { state: async () => "unavailable", request: nothing },
+  };
+}
+
+const desktop = await (window.claude?.use ? window.claude.use("desktop").catch(() => null) : null) || localTracker();
 app.desktop = desktop;
+if (desktop?.local) $("folder-field").classList.add("hidden");
 if (desktop?.fs) {
   desktop.app.dock.setIcon(drawIcon()).catch(() => {});
   desktop.window.setOptions({ width: 1240, height: 820, minWidth: 880, minHeight: 600, backgroundColor: "#14161a" }).catch(() => {});

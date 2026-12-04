@@ -46,6 +46,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from gt7endurance import __version__
+from gt7endurance.power import KeepAwake
 from gt7endurance.calc import pace as pace_calc
 from gt7endurance.calc.prediction import Prediction, RaceState, predict, required_pace_ms
 from gt7endurance.storage.store import SessionConfig, Store
@@ -70,14 +71,14 @@ def emit(message: dict) -> None:
     print(json.dumps(message), flush=True)
 
 
-def capture_path(session_id: int) -> Path:
+def capture_path(session_id: int, folder: Path = CAPTURES) -> Path:
     """a file name not yet used: two attachments can fall in the same second."""
-    CAPTURES.mkdir(parents=True, exist_ok=True)
+    folder.mkdir(parents=True, exist_ok=True)
     stem = time.strftime(f"session-{session_id}-%Y%m%d-%H%M%S")
-    path, extra = CAPTURES / f"{stem}.gt7cap", 1
+    path, extra = folder / f"{stem}.gt7cap", 1
     while path.exists():
         extra += 1
-        path = CAPTURES / f"{stem}-{extra}.gt7cap"
+        path = folder / f"{stem}-{extra}.gt7cap"
     return path
 
 
@@ -112,9 +113,20 @@ def prediction_dict(p: Prediction | None) -> dict | None:
 
 
 class Server:
-    def __init__(self):
-        DATABASE.parent.mkdir(exist_ok=True)
-        self.store = Store(DATABASE)
+    """the tracker, driven by json commands and answering with json messages.
+
+    folder is where sessions and recordings are kept; send is what each message
+    is handed to. by default that is this folder and standard output, which is
+    how the dashboard app runs it. the downloadable app (tools/app.py) keeps the
+    data in the user's own folder and passes the messages on to browsers.
+    """
+
+    def __init__(self, folder: Path | None = None, send=emit):
+        self.database = DATABASE if folder is None else folder / DATABASE
+        self.captures = CAPTURES if folder is None else folder / CAPTURES
+        self.emit = send
+        self.database.parent.mkdir(parents=True, exist_ok=True)
+        self.store = Store(self.database)
         self.session: SessionTracker | None = None
         self.receiver: TelemetryReceiver | None = None
         self.receiver_task: asyncio.Task | None = None
@@ -127,46 +139,67 @@ class Server:
         self.seq = 0
         self.console_ip: str | None = None
         self.searching: asyncio.Task | None = None
+        self.awake = KeepAwake()
 
     # lifecycle
 
-    async def run(self) -> None:
+    def hello(self) -> dict:
+        """what a newly connected dashboard is told first: is a session still running?
+
+        a session waiting for the race to start counts too while this process
+        is following it, so that a dashboard opened again picks it up.
+        """
         running = self.store.running_session()
-        share_port = await self.share.start()
-        emit({
+        if running is None and self.session is not None and self.receiver is not None:
+            running = self.store.session(self.session.session_id)
+        return {
             "type": "hello",
             "version": __version__,
-            "share_port": share_port,
+            "share_port": self.share.port,
             "running_session": None if running is None else {
                 "id": running.id, "car": running.config.car or None,
                 "track": running.config.track or None, "duration_ms": running.config.duration_ms,
                 "laps": len(self.store.laps(running.id)),
             },
-        })
-        ticker = asyncio.create_task(self.tick())
+        }
+
+    async def start(self) -> None:
+        await self.share.start()
+        self.ticker = asyncio.create_task(self.tick())
+
+    async def close(self) -> None:
+        self.ticker.cancel()
+        await self.detach()
+        self.awake.release()
+        await self.share.stop()
+
+    async def run(self) -> None:
+        await self.start()
+        self.emit(self.hello())
         try:
             await self.read_commands()
         finally:
-            ticker.cancel()
-            await self.detach()
-            await self.share.stop()
+            await self.close()
 
     async def read_commands(self) -> None:
         loop = asyncio.get_running_loop()
         reader = asyncio.StreamReader()
         await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)
         while line := await reader.readline():
-            if not line.strip():
-                continue
-            command = {}
-            try:
-                command = json.loads(line)
-                await self.handle(command)
-            except Exception as exc:
-                emit({"type": "error", "cmd": command.get("cmd") if isinstance(command, dict)
-                      else None, "id": command.get("id") if isinstance(command, dict) else None,
-                      "message": str(exc) or exc.__class__.__name__})
-            self.dirty.set()
+            if line.strip():
+                await self.command(line)
+
+    async def command(self, line: bytes | str | dict) -> None:
+        """carry out one command. a command that fails is answered with an error message."""
+        command = {}
+        try:
+            command = line if isinstance(line, dict) else json.loads(line)
+            await self.handle(command)
+        except Exception as exc:
+            known = command if isinstance(command, dict) else {}
+            self.emit({"type": "error", "cmd": known.get("cmd"), "id": known.get("id"),
+                       "message": str(exc) or exc.__class__.__name__})
+        self.dirty.set()
 
     async def tick(self) -> None:
         while True:
@@ -183,28 +216,31 @@ class Server:
                 try:
                     self.last_state = self.state()
                 except Exception as error:
-                    emit({"type": "error", "cmd": "state", "id": None,
-                          "message": f"could not work out the state: {error!r}"})
+                    self.emit({"type": "error", "cmd": "state", "id": None,
+                               "message": f"could not work out the state: {error!r}"})
                     continue
-                emit(self.last_state)
+                self.emit(self.last_state)
 
     async def attach(self, session: SessionTracker, ip: str) -> None:
         # refused here, before the receiver, so a mistyped address is an error and not a silence
         ip = checked_address(ip)
         # the new capture file is opened first: if it cannot be, what is attached now stays
-        capture = CaptureWriter(capture_path(session.session_id))
+        capture = CaptureWriter(capture_path(session.session_id, self.captures))
         await self.detach()
         self.session = session
         self.console_ip = ip
         self.capture = capture
         address = lan_address(ip)
         self.share_url = f"http://{address}:{self.share.port}" if address and self.share.port else None
-        session.on_change = lambda text: (emit({"type": "notice", "message": text}),
-                                          self.dirty.set())
+        session.on_change = lambda text: (self.emit({"type": "notice", "message": text}),
+                                               self.dirty.set())
         session.on_lap = lambda lap: self.dirty.set()
         self.receiver = TelemetryReceiver(ip, TelemetryPipeline(on_sample=session.on_sample),
                                           on_datagram=self.capture.write)
         self.receiver_task = asyncio.create_task(self.receiver.run())
+        if self.awake.how is None and self.awake.hold() is None:
+            self.emit({"type": "notice", "message": "this computer could not be kept awake from "
+                       "here: set it not to sleep while the race is on"})
 
     async def detach(self) -> None:
         if self.receiver is not None:
@@ -257,6 +293,11 @@ class Server:
 
     async def cmd_resume(self, c: dict) -> None:
         running = self.store.running_session()
+        following = self.session is not None and self.receiver is not None
+        if following and checked_address(c["ip"]) == self.console_ip \
+                and (running is None or running.id == self.session.session_id):
+            # already being followed at that address: a dashboard that was reopened
+            return
         if running is None:
             raise ValueError("no session is running")
         await self.attach(SessionTracker.resume(self.store, running.id), c["ip"])
@@ -274,11 +315,20 @@ class Server:
             result = await discover.search(
                 also=(self.console_ip,) if self.console_ip else (),
                 telemetry_port=None if attached else discover.TELEMETRY_PORT)
-            emit({"type": "consoles", **result.as_dict(), "current": self.console_ip,
-                  "asked_for_telemetry": not attached})
+            self.emit({"type": "consoles", **result.as_dict(), "current": self.console_ip,
+                       "asked_for_telemetry": not attached})
         except Exception as error:
-            emit({"type": "error", "cmd": "discover", "id": None,
-                  "message": f"could not search the network: {error}"})
+            self.emit({"type": "error", "cmd": "discover", "id": None,
+                       "message": f"could not search the network: {error}"})
+
+    async def find(self, also: tuple = ()) -> dict:
+        """search the network for consoles and answer with what was found, as tools/find.py does."""
+        # a receiver holds the telemetry port, so only the consoles' own answer is asked for
+        attached = self.receiver is not None
+        result = await discover.search(
+            also=tuple(checked_address(address) for address in also),
+            telemetry_port=None if attached else discover.TELEMETRY_PORT)
+        return result.as_dict()
 
     async def cmd_console(self, c: dict) -> None:
         session = self.require_session()
@@ -287,17 +337,18 @@ class Server:
             return
         # the same path as reopening the app mid-race: what is stored carries the session over
         await self.attach(SessionTracker.resume(self.store, session.session_id), ip)
-        emit({"type": "notice", "message": f"now listening to the console at {ip}"})
+        self.emit({"type": "notice", "message": f"now listening to the console at {ip}"})
 
     async def cmd_end(self, c: dict) -> None:
         session = self.require_session()
         if session.clock.status == RUNNING:
             session.end()
-        emit(self.state())
+        self.emit(self.state())
         await self.detach()
+        self.awake.release()
         self.session = None
         self.last_state = None
-        emit({"type": "notice", "message": "session ended"})
+        self.emit({"type": "notice", "message": "session ended"})
 
     async def cmd_adjust(self, c: dict) -> None:
         self.require_session().adjust_clock(int(c["delta_ms"]))
@@ -390,7 +441,7 @@ class Server:
                 "pace_to_count_at_flag_under_ms": ms(flag),
                 "any_pace_counts_at_flag": laps == 1,
             }
-        emit(reply)
+        self.emit(reply)
 
     # state
 
@@ -491,6 +542,8 @@ class Server:
                 if stats else 0,
                 "handler_errors": receiver.handler_errors if receiver else 0,
                 "last_error": receiver.last_error if receiver else None,
+                # how this computer is being kept from sleeping; None when it is not
+                "kept_awake": self.awake.how,
             },
             "session": {
                 "id": session.session_id,
@@ -663,6 +716,10 @@ class Server:
                  if (run, lap) in seen else None,
                  "serviced": not seen[run, lap].detail.get("no_service", False)
                  if (run, lap) in seen else None,
+                 # the stop began or happened while nothing was being received: the fuel is
+                 # a least figure and tyres not seen to change may still have been changed
+                 "partly_seen": bool(seen[run, lap].detail.get("partly_seen"))
+                 if (run, lap) in seen else False,
                  "loss_ms": ms(loss)}
                 for (run, lap), loss in losses.items()
             ],

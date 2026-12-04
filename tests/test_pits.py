@@ -37,14 +37,16 @@ class Feed:
         self.found = []
 
     def run(self, packets, speed=0.0, fuel=50.0, temps=(70.0, 71.0, 66.0, 67.0), lap=5,
-            flags=1, restarted=False, fuel_step=0.0):
+            flags=1, restarted=False, fuel_step=0.0, missed=0):
+        """missed is the number of packets that never arrived before the first of these."""
+        self.packet_id += missed
         for index in range(packets):
             self.packet_id += 1
             packet = decode(build_plain(
                 packet_id=self.packet_id, lap_count=lap, speed_mps=speed, flags=flags,
                 fuel_level=fuel + fuel_step * index, tyre_temps=temps))
-            service = self.detector.process(
-                TelemetrySample(packet, self.packet_id, 0, restarted and index == 0))
+            service = self.detector.process(TelemetrySample(
+                packet, self.packet_id, missed if index == 0 else 0, restarted and index == 0))
             if service is not None:
                 self.found.append(service)
         return self
@@ -126,4 +128,73 @@ def test_nothing_is_looked_at_before_the_race_or_while_paused():
 def test_a_break_in_the_stream_drops_a_half_seen_stop():
     feed = Feed().run(60, speed=40.0).run(100, fuel=50.0, fuel_step=0.05)
     feed.run(50, fuel=90.0, restarted=True).run(5, speed=20.0, fuel=90.0)
+    assert feed.found == []
+
+
+# stops that were not watched from start to finish
+
+
+def test_reopened_with_the_car_in_its_box_the_stop_is_partly_seen():
+    feed = Feed()
+    # the last level stored was 12 l at the end of lap 36; the car is now standing, half filled
+    feed.detector.resumed(12.0, 37)
+    feed.run(400, lap=37, fuel=60.0, fuel_step=0.1).run(5, speed=20.0, lap=37, fuel=100.0)
+    (stop,) = feed.found
+    assert stop.partly_seen and not stop.tyres_changed
+    # from the level last known, not from the level when watching began
+    assert stop.fuel_added == pytest.approx(88.0, abs=0.2)
+    assert stop.lap_count == 37
+
+
+def test_reopened_after_the_whole_stop_the_fuel_gives_it_away():
+    feed = Feed()
+    feed.detector.resumed(12.0, 37)
+    feed.run(5, speed=40.0, lap=37, fuel=99.0)
+    (stop,) = feed.found
+    assert (stop.partly_seen, stop.tyres_changed, stop.stationary_packets) == (True, False, 0)
+    assert stop.fuel_added == pytest.approx(87.0, abs=0.01)
+    # and it is reported once
+    feed.run(600, speed=40.0, lap=37, fuel=98.9)
+    assert len(feed.found) == 1
+
+
+def test_a_stop_made_while_no_packets_arrived_is_found_from_the_fuel():
+    feed = Feed().run(60, speed=40.0, fuel=12.0)
+    feed.run(60, speed=40.0, fuel=98.5, missed=3000)
+    (stop,) = feed.found
+    assert stop.partly_seen and stop.fuel_added == pytest.approx(86.5, abs=0.01)
+
+
+def test_tyres_seen_to_change_after_a_gap_are_still_reported():
+    feed = Feed().run(60, speed=40.0, fuel=12.0)
+    feed.run(50, fuel=40.0, missed=600)
+    feed.run(50, fuel=40.0, temps=(60.0, 60.0, 60.0, 60.0)).run(5, speed=20.0, fuel=40.0)
+    (stop,) = feed.found
+    assert stop.partly_seen and stop.tyres_changed
+    assert stop.fuel_added == pytest.approx(28.0, abs=0.01)
+
+
+def test_a_gap_with_no_more_fuel_afterwards_is_not_a_stop():
+    feed = Feed().run(60, speed=40.0, fuel=30.0).run(60, speed=40.0, fuel=27.0, missed=3000)
+    assert feed.found == []
+    # a handful of lost packets is not time away at all
+    feed = Feed().run(60, speed=40.0, fuel=30.0).run(60, speed=40.0, fuel=31.0, missed=20)
+    assert feed.found == []
+
+
+def test_a_new_race_on_a_full_tank_is_not_a_refuel():
+    feed = Feed().run(60, speed=40.0, fuel=12.0, lap=30)
+    feed.run(60, speed=40.0, fuel=100.0, lap=1, missed=3000)
+    assert feed.found == []
+    # nor after reopening the app to find a new race under way
+    feed = Feed()
+    feed.detector.resumed(12.0, 30)
+    feed.run(60, speed=40.0, fuel=100.0, lap=2)
+    assert feed.found == []
+
+
+def test_reopened_with_no_level_known_nothing_is_claimed():
+    feed = Feed()
+    feed.detector.resumed(None, None)
+    feed.run(60, speed=40.0, fuel=99.0)
     assert feed.found == []

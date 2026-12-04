@@ -9,6 +9,9 @@ and remaining-lap calculations work and are tested, including against PS5 record
 The dashboard app has tracked a 40-minute race at Le Mans with a pit stop. What the
 recordings showed is in [docs/telemetry-protocol.md](docs/telemetry-protocol.md).
 
+Where the project goes from here, and in what order, is in
+[docs/roadmap.md](docs/roadmap.md).
+
 ## Setup
 
 ```bash
@@ -102,11 +105,38 @@ python -m gt7endurance.tools.watch 127.0.0.1
 
 ## Dashboard app
 
-The dashboard is a Claude artifact, [GT7 Endurance Tracker](https://claude.ai/artifact/MG47KrMyz2Uq4HzMTcsu43),
+The dashboard shows what the tracker reports: laps to go, time remaining, live tyre
+temperatures, the stint delta, fuel to the flag, pit stops, pace, and the lap list.
+It is one page, `src/gt7endurance/web/dashboard.html`, and there are two ways to run it.
+
+**As an app of its own.** This is what a release contains, and what anyone else uses.
+[QUICKSTART.md](QUICKSTART.md) is the page for them.
+
+```bash
+python -m gt7endurance
+```
+
+It starts the tracker, serves the page to this computer only, opens it in the browser
+and shows a small window to reopen it from and to quit with. Sessions and recordings go
+to the user's own data folder (`GT7_DATA_DIR` moves it), not this one. The page talks to
+the tracker over local HTTP (`web/local.py`): commands are posted, messages arrive as a
+stream.
+
+**As a Claude artifact**, [GT7 Endurance Tracker](https://claude.ai/artifact/MG47KrMyz2Uq4HzMTcsu43),
 installed as a Mac app from the Claude desktop app. Installed, it starts the tracker
-itself (`python -m gt7endurance.tools.serve` from this folder's `.venv`) and shows what
-it reports: laps to go, time remaining, live tyre temperatures, the stint delta, fuel
-to the flag, pit stops, pace, and the lap list.
+itself (`python -m gt7endurance.tools.serve` from this folder's `.venv`) and keeps its
+data in this folder's `data/`. This only works on the Mac that has the project.
+
+The same page serves both. It uses the desktop app when there is one, and the tracker
+that served it otherwise.
+
+### Building a release
+
+`.github/workflows/release.yml` builds the app for macOS and Windows with PyInstaller
+(`packaging/`), starts each built app and has it follow a session
+(`packaging/smoke.py`), and attaches the two zips to a release when a tag like `v0.2.0`
+is pushed. Run by hand from the Actions tab it only produces the zips. The apps are not
+signed.
 
 ### Finding the PS5
 
@@ -248,7 +278,7 @@ Initial Fuel is not asked for, because the fuel in the tank is read from the car
 fuel consumption rate needs no entry either: it shows in the fuel used per lap. Tyre
 wear cannot be measured at all, so the rate is only a note; the laps a set lasts is the
 figure the app uses.
-Its source is `app/index.html`.
+Its source is `src/gt7endurance/web/dashboard.html`.
 
 It needs this project folder with its `.venv` set up as above, and it only works as the
 installed app: a web page cannot reach the tracker. Closing the app stops the tracker
@@ -271,6 +301,32 @@ That is the only thing the phone can change: it cannot end the session, move the
 or touch a lap. The page is plain HTTP on the local network with no password, so anyone
 on that Wi-Fi who has the address can see it and can change the entered tyres. Every
 change is in the audit log.
+
+## Long races
+
+A session is meant to run for eight hours without attention.
+
+- **The computer is kept awake** while a session is attached (`caffeinate` on a Mac, a
+  system call on Windows, `systemd-inhibit` on Linux). Closing a laptop's lid still
+  puts it to sleep.
+- **If it sleeps anyway**, the session clock is moved on by the time asleep. The wall
+  clock and the game's own packet count both have to say so. The audit log records it
+  as `computer_slept`.
+- **Closing the app does not end the session.** Reopening it carries on from what is
+  stored. Laps that ended while it was closed are recorded with no time, apart from the
+  last one, which the game still reports.
+- **A pit stop that was not watched from start to finish** is found from the fuel
+  level, which only ever goes up in the pits. It is recorded as partly seen: the fuel is
+  shown as a least figure (≥), the tyres as not seen unless they were seen to change,
+  and the stop is left out of the measured stop time and refuelling rate.
+
+`tests/test_endurance.py` simulates a whole race packet by packet with all of the above
+happening and sets the stored record against what the simulated car did. A forty-minute
+race runs with the other tests. The eight-hour one takes about three minutes:
+
+```bash
+python -m pytest -m soak
+```
 
 ## Layout
 
@@ -305,19 +361,25 @@ src/gt7endurance/calc/
 src/gt7endurance/storage/
     store.py        SQLite: sessions, laps, pit stops, tyre sets, audit log
 src/gt7endurance/catalog.py   car and track tables
+src/gt7endurance/power.py     keep the computer awake while tracking
 src/gt7endurance/data/        bundled car, track and track-bounds data
 src/gt7endurance/tools/
     find.py         which consoles are on the network
     watch.py        live status in the terminal
     record.py       capture to a file
     track.py        track a session in the terminal
-    serve.py        the tracker driven by the dashboard app
+    serve.py        the tracker driven by the dashboard, over a pipe or over http
+    app.py          the app of its own: tracker, page and a small window
 src/gt7endurance/web/
+    dashboard.html  the dashboard page
+    local.py        web server for the dashboard on this computer
     share.py        web server for the phone view
     phone.html      the phone page
-app/index.html      the dashboard artifact's page
-tests/              499 tests, fixtures (including a PS5 capture), and a fake console
+packaging/          pyinstaller recipe and a check for built apps
+tests/              525 tests and an eight-hour simulated race, fixtures (including a
+                    PS5 capture), and a fake console
 docs/
+    roadmap.md              what is being built, in what order, and why
     assessment.md           architecture, feature mapping, gaps, plan
     calculations.md         pace and remaining-lap method, worked examples
     telemetry-protocol.md   packet format, sources, open questions
@@ -331,6 +393,10 @@ docs/
 2. A race with two or more stops, to see the measured stop time carried into the
    projection, and a stint long enough for the tyres to fade.
 3. Qualifying sessions in online lobbies.
-4. Milestone 5: eight-hour reliability runs, history and export.
+4. `python -m gt7endurance.tools.find` on the PS5 with GT7 open, with GT7 closed, and
+   with the console in rest mode.
+5. The first release: merge to `main`, run the release build once by hand to see the
+   macOS and Windows apps build and pass their check, then tag `v0.2.0`.
 
-The full plan is in [docs/assessment.md](docs/assessment.md).
+The order of everything after that is in [docs/roadmap.md](docs/roadmap.md). The
+original plan is in [docs/assessment.md](docs/assessment.md).
