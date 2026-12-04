@@ -32,11 +32,11 @@ download, sign in to, and share laps through.
 | # | Step | Status |
 |---|---|---|
 | 1 | PS5 discovery and a connection that holds for the whole race | long-run tests built; checks on the PS5 outstanding |
-| 1b | First downloadable release | not started |
+| 1b | First downloadable release | built; not yet built or run on macOS or Windows |
 | 2 | Car and track database | not started |
 | 3 | Sector maps per track | not started |
 | 4 | Lap traces saved for every lap | not started |
-| 5 | Practice mode | not started |
+| 5 | Practice and qualifying modes | not started |
 | 6 | Tyres without typing | not started |
 | 7 | Clean race dashboard | not started |
 | 8 | Accounts and shared laps | not started |
@@ -70,10 +70,25 @@ Still needed, on the PS5:
 
 ### 1b. First downloadable release
 
-- The tracker serves the dashboard page itself and opens it in the browser.
-- A GitHub Actions build for macOS and Windows on each tagged release, as in
-  `gt7-race-engineer`.
-- A one-page quick start.
+Built on 2026-12-03:
+
+- `python -m gt7endurance` starts the tracker, serves the dashboard page to this
+  computer only and opens it in the browser, with a small window to reopen it from and
+  to quit with. The same page still works as the installed Claude artifact.
+- Data goes to the user's own folder, not beside the program.
+- A session carries on when the browser tab is closed, and a reopened page picks it
+  up, including one still waiting for the race to start.
+- A PyInstaller recipe and a GitHub Actions build for macOS and Windows, each of which
+  starts the built app and has it follow a session before zipping it.
+- [QUICKSTART.md](../QUICKSTART.md) for someone who has only the download.
+
+Checked in a real browser against the stand-in console, and as a packaged build on
+Linux. Not yet built or run on macOS or Windows: that happens the first time the
+release build runs on GitHub. The apps are unsigned, so each system warns on first
+opening; signing needs paid developer accounts and can wait for step 9.
+
+Still to do for the release itself: merge to `main`, run the build once by hand, then
+tag `v0.2.0`.
 
 ### 2. Car and track database
 
@@ -107,7 +122,12 @@ Nikhil's own work.
 Speed, throttle, brake and position stored for each lap. The analysis in step 3, lap
 comparison and sharing all need them.
 
-### 5. Practice mode
+### 5. Practice and qualifying modes
+
+Both are sessions without a race clock, made of short runs on a declared tyre, so the
+session type is built once and both modes sit on it.
+
+Practice:
 
 - The driver enters the race settings, says the session is practice, and says which
   compound is fitted.
@@ -118,6 +138,19 @@ comparison and sharing all need them.
 
 The stint delta, fade detection and suggested stint length already exist for races.
 Practice mode is a session without a race clock built around them.
+
+Qualifying in an online lobby (agreed as the next step on 2026-11-28, placed here on
+2026-12-03):
+
+- Today a qualifying session is treated as a short timed race: the clock starts on the
+  first out lap rather than with the qualifying timer, each run needs its tyres tapped
+  again, race-only widgets mislead, and qualifying and the race need separate sessions.
+- To build: runs told apart (out lap, timed laps, return to the pits), the best lap and
+  each run's laps shown in place of the race widgets, tyres carried across runs, and
+  the hand-over into the race in the same lobby without starting a new session.
+- Wanted first: a recording of a lobby qualifying session with two runs and a return
+  to the pits, left running into the race start. What the lap counter and the clock do
+  across that hand-over is not known.
 
 ### 6. Tyres without typing
 

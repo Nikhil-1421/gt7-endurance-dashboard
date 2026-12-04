@@ -37,8 +37,15 @@ class KeepAwake:
         self._popen = popen
         self._windows_state = windows_state
         self._helper = None
-        # how the computer is being kept awake; None when it is not
-        self.how: str | None = None
+        self._how: str | None = None
+
+    @property
+    def how(self) -> str | None:
+        """how the computer is being kept awake; None when it is not."""
+        if self._helper is not None and self._helper.poll() is not None:
+            # the helper has gone, and its request with it
+            self._helper, self._how = None, None
+        return self._how
 
     def hold(self) -> str | None:
         """ask the system not to sleep. returns how, or None when there is no way to ask."""
@@ -48,23 +55,23 @@ class KeepAwake:
             if self.platform == "darwin" and self._which(MAC):
                 # idle sleep and display sleep, for as long as this process lives
                 self._helper = self._popen([MAC, "-d", "-i", "-w", str(os.getpid())])
-                self.how = MAC
+                self._how = MAC
             elif self.platform == "win32":
                 if self._windows_state(_ES_CONTINUOUS | _ES_SYSTEM_REQUIRED | _ES_DISPLAY_REQUIRED):
-                    self.how = WINDOWS
+                    self._how = WINDOWS
             elif self.platform.startswith("linux") and self._which(LINUX):
                 self._helper = self._popen(
                     [LINUX, "--what=idle:sleep", "--who=gt7endurance",
                      "--why=tracking a race", "sleep", "infinity"],
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                self.how = LINUX
+                self._how = LINUX
         except OSError:
-            self._helper, self.how = None, None
-        return self.how
+            self._helper, self._how = None, None
+        return self._how
 
     def release(self) -> None:
-        if self.how == WINDOWS:
+        if self._how == WINDOWS:
             self._windows_state(_ES_CONTINUOUS)
         if self._helper is not None:
             self._helper.terminate()
-        self._helper, self.how = None, None
+        self._helper, self._how = None, None

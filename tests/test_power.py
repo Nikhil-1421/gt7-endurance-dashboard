@@ -5,6 +5,10 @@ class Helper:
     def __init__(self, command, **options):
         self.command = command
         self.terminated = False
+        self.exited = None
+
+    def poll(self):
+        return self.exited
 
     def terminate(self):
         self.terminated = True
@@ -66,3 +70,13 @@ def test_a_helper_that_cannot_be_started_is_not_reported_as_holding():
 
     awake = KeepAwake("darwin", lambda name: name, popen)
     assert awake.hold() is None
+
+
+def test_a_helper_that_has_stopped_is_no_longer_counted_as_holding():
+    awake, started, _ = keeper("linux", installed=("systemd-inhibit",))
+    assert awake.hold() == "systemd-inhibit"
+    # no session bus to talk to, say: the helper exits at once
+    started[0].exited = 1
+    assert awake.how is None
+    # and asking again tries again
+    assert awake.hold() == "systemd-inhibit" and len(started) == 2
