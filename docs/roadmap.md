@@ -235,8 +235,8 @@ Built on 2026-12-04:
   roughly 10 to 15 MB. A lap not seen from its start has no trace.
 - The live delta: the lap in progress against the fastest lap that counts and was seen
   whole, read at the place the car is. It uses the reference lap's own path, not a map,
-  so it works on every layout. Sent to the dashboard ten times a second (four at first; raised after
-  Nikhil saw it lag on the PS5).
+  so it works on every layout. Sent to the dashboard ten times a second (four at first;
+  raised after Nikhil saw it lag on the PS5).
 - By sector: this lap's finished sectors and the whole of the last lap against the
   reference, in the game's sectors where the layout is calibrated.
 - A **Live delta** tile on the dashboard, and `{"cmd": "trace"}` to fetch one lap's
@@ -363,7 +363,8 @@ Qualifying:
 
 Assumed, until a lobby qualifying session has been recorded through to the race start:
 
-- that a run out of the pits takes the lap counter from 0 to 1, as in a lobby's free run;
+- that a run out of the pits takes the lap counter from 0 to 1, as in a lobby's free
+  run;
 - that the qualifying clock may be started with the first lap out and lined up by hand,
   the lobby's own timer not being in the telemetry;
 - that nothing in the telemetry marks the change from qualifying to the race, which is
