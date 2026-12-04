@@ -38,7 +38,7 @@ download, sign in to, and share laps through.
 | 2 | Car and track database | built; the repository is public, so updates can be fetched; not yet watched from an installed app |
 | 3 | Sector maps per track | built and run on the PS5; 34 layouts calibrated; the long packet still to be seen arriving |
 | 4 | Lap traces saved for every lap | built, with the live delta, and run on the PS5; a view to compare two laps comes with step 7 |
-| 5 | Session types: lap races, every game mode, practice and qualifying | built, except what needs recordings that do not exist yet: rolling starts, the lobby hand-over from qualifying to the race, and the modes not yet driven |
+| 5 | Session types: lap races, every game mode, practice and qualifying | built, except what needs recordings that do not exist yet: a whole night in a lobby, the lobby hand-over from qualifying to the race, and the modes not yet driven |
 | 6 | Tyres without typing | not started |
 | 7 | Home page, history and replay, and the clean race dashboard | not started |
 | 8 | Accounts and shared laps | not started |
@@ -204,7 +204,8 @@ Nürburgring GP):
 - **Asked for both packets together, the game sent the short one**, in every session.
   The receiver now asks for one kind at a time, the long one first. Whether the tracker
   then receives the long one has still to be seen on the PS5.
-- **A grid start puts the car about 30 m past the finish line when lap 1 begins**, so
+- **A grid start puts the car past the finish line when lap 1 begins**, 27 m at
+  Interlagos and 120 m at the Red Bull Ring, so
   lap 1 is short of a lap and cannot be the racing line. The sectors come from lap 2,
   or the first lap after it with no pit lane in it: at Interlagos, where the stop came
   on laps 2 and 3, that was lap 4. The track is still named at the end of lap 1.
@@ -310,13 +311,16 @@ recordings go:**
 - **The place in the race** is in the telemetry after all, in single-player races: the
   field the sources call the pre-race position follows the race. It is shown in the
   header as the game gives it.
-- **Rolling starts.** The race settings have a Start field, grid or rolling, kept with
-  the session. It still changes nothing, because a rolling start has never been
-  recorded: on the grid starts recorded, lap 1 began about 30 m past the line, and where
-  a rolling start begins lap 1 is not known.
+- **Standing and rolling starts** are told apart by what the car did with the lap
+  counter at 0, and the session keeps which it was. Three of the five starts recorded on
+  2026-12-04 were rolling, which the notes of that day had missed: at Interlagos twice
+  and at the Nürburgring GP the car never stood still and crossed into lap 1 at about
+  140 km/h, 236 m past the line at the Nürburgring. The two standing starts stood for
+  six and ten seconds and began lap 1 within 5 m of where they stood. The Start field
+  in the race settings, which changed nothing, is gone.
 
 Not yet, for want of a recording of each: a Sport mode race, a time trial, a whole race
-in an online lobby, a rolling start. The session type the driver chooses settles what
+in an online lobby, a timed race from a rolling start. The session type the driver chooses settles what
 telemetry cannot: a race waits for a start or joins at a lap, practice and qualifying
 record whatever the car does.
 
@@ -411,6 +415,26 @@ For Friday-night sprint races in a lobby (asked for on 2026-12-04, built the sam
 - **The place in the race is kept with each lap** (storage schema 14).
 - If following a restart or the next race fails for any reason, the session carries on
   as before and nothing stops being recorded.
+- **Warm-up laps.** Laps with no race on, in a session set up for races, are a warm-up
+  and not a race of their own: see "Warm-up laps" in the README. The race that forms
+  out of one is a new session that takes the track with it, for the first lap to bear
+  out, rename or drop.
+- **A lap to beat from lap 1.** The live delta is against the fastest whole lap in this
+  car at this track from any session, so a race has one from its first lap when the
+  warm-up before it, or an earlier night, had a whole lap. A lap is read over the road
+  driven since it began, because lap 1 never begins at the line: 27 m and 120 m past it
+  from the two grids recorded, 236 m from the rolling start, 482 m out of the pits in a
+  lobby.
+
+Still to do here, and next in line after the review screen:
+
+- **Knowing the track before the first lap is over** when nothing carried it: by
+  finding, among the laps kept for this car, the one whose road the car is on. Until
+  then a race with no warm-up before it, at a track driven on an earlier night, gets
+  its lap to beat at the end of lap 1 and not at its start.
+- **A warm-up that moves to another track** without a race in between is one session
+  filed under the first track. The check on the lap to beat keeps wrong numbers off the
+  screen; the session itself should be split, as it is when the car changes.
 
 Still to do for sprint races, after the first whole lobby race has been recorded: a
 screen for looking at a race afterwards (laps, sectors, and two laps laid over each

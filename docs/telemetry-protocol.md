@@ -96,7 +96,8 @@ the only one that answered. Otherwise the driver chooses.
 | `total_laps` is 0 outside a lap-count race | Whole capture |
 | `total_laps` is the race's lap count in a lap race, from before the start | A 5-lap single-player race at the Nürburgring GP on 2026-12-04: 5 in every packet, the grid included. `lap_count` went to 6 as the fifth lap ended |
 | Single-player races are timed at 1/60 s a packet, online lobbies at 1001/60000 | Three single-player races on 2026-12-04: 5,500 packets for a lap reported as 91,655 ms. The lobby recording above: 5,455 packets for 91,000 ms |
-| On a grid start the lap counter goes to 1 with the car ahead of the finish line | Interlagos, Red Bull Ring and Nürburgring GP on 2026-12-04: lap 1 began about 30 m past the line, so it is short of a lap |
+| Lap 1 never begins at the finish line | Measured along lap 2 of each recording of 2026-12-04, from where lap 2 began to where the lap counter went 0 to 1: 27 m at Interlagos and 120 m at the Red Bull Ring from standing starts, 236 m at the Nürburgring GP from a rolling start. In the lobby recording of 2026-11-27, out of the pits at the Red Bull Ring, 482 m. Lap 1 is short of a lap by that much |
+| A standing start and a rolling start look different with the lap counter at 0 | Standing (Interlagos, Red Bull Ring): the car stood for 612 and 391 packets, then moved 5 m and 4 m and was at about 30 km/h as lap 1 began. Rolling (Interlagos twice, Nürburgring GP): never at a standstill on the road, 164 to 309 m driven, 136 to 146 km/h as lap 1 began. The lobby pit exit looks like a rolling start: 79 km/h, no standstill in the recording |
 | Water and oil temperature are the constants 85 and 110 | Whole capture |
 | Fuel level falls steadily from a capacity of 100 | 99.92 to 96.10, never increasing |
 | Speed equals the length of the velocity vector | Sampled across the capture |
@@ -421,8 +422,12 @@ do in the game while recording.
    packet in which `lap_count` increases. Still open: whether that also holds for a
    lap that ends in the pit lane.
 2. **Race start.** Partly answered by the tracked race: the lap counter goes 0 to 1
-   within a few packets of the start of lap 1 timing. Still open: what the flags show
-   on the grid, and whether a rolling start behaves the same.
+   within a few packets of the start of lap 1 timing, from a standing start and from a
+   rolling one. Still open: what the flags show on the grid; whether `total_laps` is
+   set on a lobby's grid as it is in single-player; how far a car in a lobby goes from
+   its pit box before lap 1 begins (a start is taken for a grid's when the car stood
+   and then went no more than 50 m); and what the packets show in a lobby's room
+   between two races.
 3. **Timed race.** Answered in part by the tracked race: the lap in progress when the
    time runs out is completed and counts. Still open: `total_laps` and the flags
    during and after the finish, and whether the countdown follows the same clock as

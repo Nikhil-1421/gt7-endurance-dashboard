@@ -267,8 +267,17 @@ The clock starts on the packet where the lap counter goes from 0 to 1. Around th
 - **Race after race.** When a race has run its course and the game moves on to another
   grid, the session is ended and a new one waits for the next start, keeping only the
   race settings: the next race may be in another car at another track, and the game
-  says how long it is. A night of races is followed with the tracker started once. A
-  lap driven between races becomes a short session of its own.
+  says how long it is. A night of races is followed with the tracker started once.
+- **Warm-up laps.** In a session set up for races, what a start is decides what the
+  laps are. They are a race when the game gives a distance, when you gave a length, or
+  when lap 1 begins from a standstill on a grid. Laps that begin with the car already
+  moving and none of those, as in a lobby's room between races, are a **warm-up**:
+  recorded like any laps, with nothing counted down. The warm-up ends by itself when a
+  grid forms, and the race is a session of its own that starts out knowing the track; a
+  warm-up with no lap finished simply becomes that session. Out again in another car,
+  the warm-up in the last one ends and a new one begins. One start cannot be told from
+  a car leaving the pits: a timed race from a rolling start, with no length given. For
+  that there is a button under the headline, **These laps are the race**.
 - **The place in the race** is shown where the game reports it: a pill in the header
   (P5 / 12), a tile on the short-race page, and beside each lap as it ended. It has
   been seen to follow the race in single-player races, and not yet in a lobby.
@@ -360,8 +369,20 @@ stored in the session database as one compressed block, bit for bit as the game 
 it, at about 60 kB for a two-and-a-half-minute lap. `{"cmd": "trace", "lap_id": ...}`
 returns one lap's trace whole.
 
-The **Live delta** tile sets the lap in progress against the fastest lap of the session
-that counts towards pace and was seen whole. The comparison is by place, not by time:
+The **Live delta** tile sets the lap in progress against the lap to beat: the fastest
+lap that counts towards pace and was seen whole, in this car at this track, from this
+session or any before it. So a race that follows a warm-up, or one at a track you have
+driven in that car before, has a lap to beat from lap 1, and the tile says when that
+lap is from an earlier session. A lap from before is checked against the first whole
+lap of this session and dropped if the two did not go round the same road.
+
+A lap is timed from where it began, and that is not always the line: a grid puts the
+front of the field past it, a rolling start lets the cars go further round, and a lap
+out of the pits begins where the pit lane ends. Such a lap is read over the road it
+has driven, against what the reference lap took from the same place to here, and the
+tile says so.
+
+The comparison is by place, not by time:
 the car's position is dropped onto the reference lap's path and the time that lap had
 taken to reach that point is set against the time this one has. It needs no map of the
 track, so it works on every layout. Red and a bar to the right is behind, green and a
@@ -689,8 +710,8 @@ docs/
 2. A race with two or more stops, to see the measured stop time carried into the
    projection, and a stint long enough for the tyres to fade.
 3. A lobby qualifying session recorded through to the race start, so that the hand-over
-   can be followed without a button; a race with a rolling start; a Sport mode race; a
-   time trial; a whole lobby race.
+   can be followed without a button; a timed race from a rolling start; a Sport mode
+   race; a time trial; a whole lobby race, and what the lobby does between two races.
 4. `python -m gt7endurance.tools.find` on the PS5 with GT7 open, with GT7 closed, and
    with the console in rest mode.
 5. The first release: merge to `main`, run the release build once by hand to see the
