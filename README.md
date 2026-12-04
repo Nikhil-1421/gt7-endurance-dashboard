@@ -62,7 +62,8 @@ The argument is the session length in minutes; the PS5's address can go before i
 race starts. From there it runs by itself:
 
 - the car is named from its id in telemetry;
-- the session clock starts when the game's lap counter goes from 0 to 1;
+- the session clock starts when the game's lap counter goes from 0 to 1, with the car
+  on the road; started with the race already running, it joins when the next lap begins;
 - the track is recognised at the first crossing of the finish line;
 - each completed lap is printed and stored (lap 1 is a start lap and is kept out of
   pace);
@@ -232,6 +233,82 @@ the game reports no lap count for, is still recorded in full, with no laps to go
 
 Checked against a five-lap race recorded on the PS5 (the Nürburgring GP, 2026-12-04),
 replayed as a test and through the app in a browser.
+
+### Starting, joining and starting again
+
+The clock starts on the packet where the lap counter goes from 0 to 1. Around that:
+
+- **Only the driver's car on the road counts.** Before a race the game shows the car
+  driving itself round behind the menu, with the lap counter running. Those packets say
+  so by a flag, and nothing is read from them: no start, no lap, no pit stop.
+- **Started with the race already running**, a race session joins it when the next lap
+  begins. The lap that ended there is kept with the time the game gave it, and every
+  lap after it is timed in full. Nothing in telemetry says how long the race had been
+  running, so the session clock is set from the laps before the join, each taken to be
+  as long as that one: an estimate, marked as one on the time tile, to be lined up with
+  the game's clock using the −1 s and +1 s buttons. In a lap race nothing is estimated:
+  the laps to go are counted. Ticking "start the clock this instant" on the start form
+  starts it at once instead.
+- **A race begun again.** When a running race finds the game back on a grid, the race
+  was restarted or another has begun. With no lap recorded, the session goes back to
+  waiting for the start. With laps recorded it is ended, and a new session with the same
+  settings, tyre life, track and starting tyres waits for the start in its place. If the
+  race was already over, the session is just ended.
+- **The place in the race** is shown in the header (P5 / 12) where the game reports it.
+  It has been seen to follow the race in single-player races, and not yet in a lobby.
+
+Checked against recordings from the PS5 of 2026-12-04: the minute before a race, a
+session begun on lap 2, and a race restarted from the pause menu.
+
+### Practice
+
+Choose **Practice** on the start form and say which tyres are on. There is no race
+length. Recording starts when the car leaves the pits, or at once if it is already
+lapping.
+
+- **A stint** is a run (out of the pits and back), or the laps between tyre changes.
+  A new run is taken to be on the compound the last one ended on; tap the tyre buttons
+  when they were changed.
+- **A fade** is what the stint delta already looks for: three laps in a row losing time,
+  or the last three laps more than 0.8% off the stint's best three. It is put at the lap
+  it began on.
+- **The suggestion**, per compound: the laps before the fade, from the stints that
+  faded (the middle of them, the lower of two). Where no stint has faded, the longest
+  stint as a least figure ("9+ laps"). Stints of three laps or fewer say nothing.
+- **You decide.** Each compound has a box for your stint length and a button that puts
+  the suggestion in it. Nothing is applied until you press or type. What you set is the
+  tyre life the race uses.
+- Beside it: the best and the typical lap on each compound, the fuel a lap, and every
+  stint with where it faded.
+
+**Into the race.** When a race session is next started in the same car at the same
+track, a strip at the top offers what practice found: the stint length per compound,
+the fuel a lap and a lap time to expect (on the compound the race starts on, if it was
+practised). **Start the race from these** takes them: the tyre life is set, and the lap
+time and fuel figure stand in until the race has measured its own. **No** leaves the
+race as it is. The offer is not made twice.
+
+### Qualifying
+
+Choose **Qualifying** and, if you like, its length in minutes.
+
+- Each run is a lap out of the pits, which does not count, and then timed laps. The
+  widget shows the best lap, the lap and run it came on, each run's best, and where the
+  game's sectors are known, what the best sectors add up to.
+- With a length given, the time counts down and **Laps you can still begin** says how
+  many more will fit, a lap begun before the time runs out counting as it does at the
+  flag of a race.
+- Tyres carry from run to run as in practice.
+
+**Track the race**, at the foot of the practice and qualifying widgets, ends the
+session and starts a race session on the same console with the same settings, tyre
+life, track and tyres. Only the race length is typed, and not even that for a lap race.
+That session waits for the race start, however the car is lapping in the meantime.
+
+Not known yet: what the game's lap counter and flags do when a lobby goes from
+qualifying to the race. Until that has been recorded the hand-over is the button, and
+the qualifying clock starts with the first lap out of the pits, not with the lobby's
+timer; the −1 s and +1 s buttons line it up.
 
 ### Live delta and lap traces
 
@@ -517,6 +594,7 @@ src/gt7endurance/tracking/
     trace.py        every packet of a lap, and how it is packed for storage
     delta.py        ahead of or behind a reference lap at the place the car is
     tyres.py        tyre temperatures over a lap; entered compounds and tyre sets
+    practice.py     practice stints by compound, a stint length to suggest; qualifying runs
     progress.py     how far round the lap the car is, from speed
     pits.py         pit stops, from what happens while the car stands still, and the pit lane
     settings.py     the game's race settings, as entered
@@ -524,7 +602,8 @@ src/gt7endurance/calc/
     pace.py         averages, fastest, which laps count
     prediction.py   remaining laps, required pace
     stops.py        fuel range, tyre life, next stop
-    stint.py        stint delta: sectors against earlier in the stint, fade, stint length
+    stint.py        stint delta: sectors against earlier in the stint, fade, stint length,
+                    and the length practice points to
     scenarios.py    comparisons and what-ifs
 src/gt7endurance/storage/
     store.py        SQLite: sessions, laps, pit stops, tyre sets, audit log
@@ -552,7 +631,7 @@ src/gt7endurance/web/
     phone.html      the phone page
 calibration/        the 34 laps the sector map was built from
 packaging/          pyinstaller recipe and a check for built apps
-tests/              594 tests and an eight-hour simulated race, fixtures (including a
+tests/              710 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why
@@ -568,7 +647,9 @@ docs/
    recording.
 2. A race with two or more stops, to see the measured stop time carried into the
    projection, and a stint long enough for the tyres to fade.
-3. Qualifying sessions in online lobbies.
+3. A lobby qualifying session recorded through to the race start, so that the hand-over
+   can be followed without a button; a race with a rolling start; a Sport mode race; a
+   time trial; a whole lobby race.
 4. `python -m gt7endurance.tools.find` on the PS5 with GT7 open, with GT7 closed, and
    with the console in rest mode.
 5. The first release: merge to `main`, run the release build once by hand to see the

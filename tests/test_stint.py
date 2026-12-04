@@ -74,8 +74,10 @@ def test_a_slow_drift_is_caught_by_the_drop_from_the_best_three():
     times = [30_000 + 40 * n for n in range(12)]
     delta = stint_delta([lap(n + 1, t) for n, t in enumerate(times)])
     assert all(l.verdict == "same" for l in delta.laps[1:])
-    # the best three average 30,040. 0.8% off that is 240.3 ms, first passed by laps 8 to 10
-    assert (delta.fading_since, delta.fading_by) == (10, "drop")
+    # the best three average 30,040. 0.8% off that is 240.3 ms, first passed by laps 8 to 10.
+    # of those, lap 8 is 240 off and lap 9 is 280: the fade is put at lap 9, not at the end
+    # of the three laps it took to show
+    assert (delta.fading_since, delta.fading_by) == (9, "drop")
     assert delta.drop == Fraction(30_400 - 30_040, 30_040)
 
 

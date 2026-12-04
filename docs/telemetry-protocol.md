@@ -244,6 +244,33 @@ core temperature, wear or compound.
 switched on in that lobby is not known, so this does not prove the field never moves,
 but nothing in the packet has been seen to change as tyres wear.
 
+## Learned from the recordings of 2026-12-04
+
+Seven recordings from one evening of single-player custom races (Interlagos, the Red
+Bull Ring, the Nürburgring GP and one track not recognised), 144,771 packets. Cuts of
+three of them are test fixtures (`tests/test_game_modes.py`).
+
+- **Before a race the game drives the car round by itself behind the menu, and the lap
+  counter counts.** In those packets the "car on track" flag is clear, the place and
+  car count read −1, and `last_lap` carries that demonstration's lap times. One
+  recording goes 0 to 1 this way; the tracker took it for the race start. Only packets
+  with the flag set are used now: no lap, start or pit stop is read from the others.
+- **Two packets with the flag set and the lap counter at 1** come between that
+  demonstration and the grid, just before the loading flag. Nothing is to be started on
+  so little.
+- **The place in the race (0x84) follows the race.** In a 20-car race it went from 10
+  on the grid to 1 by the end of lap 1, to 2 while the car stood in its pit box and
+  back to 1. In the four-car and two-car races it moved the same way. The car count
+  (0x86) held throughout. In the online lobby of 2026-11-27, alone on track, both read
+  1.
+- **Restarting from the pause menu** shows as the paused flag, then the loading flag
+  with the lap counter back at 0, then the grid and a new 0 to 1. Packet ids run on.
+- **Joined on lap 2**, `last_lap` already held lap 1's time, and each later lap's time
+  arrived with its lap as usual. Nothing in the packet says how long the race has been
+  running: the time of day at 0x80 is not the race clock.
+- The loading flag also comes on for a packet or two around a pit stop, with the car on
+  track and the lap counter unchanged.
+
 ## Packet kinds
 
 | Kind | Heartbeat | Size | IV mask | Adds | Status |
@@ -311,8 +338,8 @@ last column means gt7dashboard reads the same type at the same offset.
 | **0x78** | int32 | **best_lap** | milliseconds, −1 when not set | S1, S2, S3 |
 | **0x7C** | int32 | **last_lap** | milliseconds, −1 when not set | S1, S2, S3 |
 | 0x80 | int32 | day_progression_ms | in-game time of day; not usable for timing | S1, S2, S3 |
-| 0x84 | int16 | pre_race_position | grid position, −1 after the start | S1, S2, S3 (see conflicts) |
-| 0x86 | int16 | pre_race_car_count | cars in the race, −1 after the start | S1, S2, S3 (see conflicts) |
+| 0x84 | int16 | pre_race_position | place in the race; it follows the race in single-player races (see "Learned from the recordings of 2026-12-04") | S1, S2, S3 (see conflicts), captures |
+| 0x86 | int16 | pre_race_car_count | cars in the race; −1 in a menu | S1, S2, S3 (see conflicts), captures |
 | 0x88 | int16 | min_alert_rpm | | S1, S2 |
 | 0x8A | int16 | max_alert_rpm | | S1, S2 |
 | 0x8C | int16 | calculated_max_speed | | S1, S2 |
@@ -348,7 +375,9 @@ Fields in bold are the ones the tracking and prediction layers will use.
 | 5 | rev limiter alert | 11 | TCS active |
 
 All twelve bits come from S1. S2 independently reads bit 0 as "in race" and bit 1 as
-"paused".
+"paused". The recordings of 2026-12-04 bear out bit 0: it is clear while the game shows
+the car driving itself round behind a menu, with the lap counter running all the same,
+and set for every packet of all five races, pit stops included.
 
 ## What the stream does not contain
 
@@ -361,13 +390,15 @@ All twelve bits come from S1. S2 independently reads bit 0 as "in race" and bit 
 | Race or session elapsed time | No such field in S1 or S2; day progression is time of day (S3) | Session time comes from this application's own clock |
 | Track identity | No such field in S1 or S2 | Recognised from position: finish-line crossing and area covered, against a table of known layouts (`data/track_bounds.csv`) |
 | Tyre compound or wear | Only surface temperatures exist | Compound is user input |
-| Live race position | S1 and S3 say 0x84 is −1 once the race starts; S6 says there is none | Not available |
+| Live race position | S1 and S3 say 0x84 is −1 once the race starts; S6 says there is none. The captures say otherwise for single-player races | Shown as the game gives it; not yet seen in a lobby race |
 | Driver identity | No such field | Not needed: single-driver tracker |
 
 ## Conflicts between sources
 
 1. **0x84 and 0x86.** S1 and S3 describe pre-race values that become −1 at the start.
-   S2 and S4 label them current race position and car count. Not used by this project.
+   S2 and S4 label them current race position and car count. The captures side with S2
+   and S4 in single-player races: the place changes as cars are passed, and during a
+   pit stop. Passed on to the dashboard as the game's own figure.
 2. **Signedness of lap_count.** S1 and S2 read int16. S4 lists uint16 and says the
    value is 65535 when the car is not on track, which is −1 as int16. Decoded as
    signed, so that case reads −1.

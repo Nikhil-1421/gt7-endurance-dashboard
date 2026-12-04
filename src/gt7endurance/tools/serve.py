@@ -13,8 +13,12 @@ while it runs it also serves a page for a phone on the same network
 can see everything and change one thing, the tyres.
 
 commands (fields in brackets are optional):
-    {"cmd": "new", "ip": ..., ["minutes": ...], ["laps": ...], ["expected_lap_ms"], ["rolling_window"],
-     ["planned_pit_losses_ms"], ["start_now"], ["compound"], ["settings"], ["tyre_life"]}
+    {"cmd": "new", "ip": ..., ["mode": "race", "practice" or "qualifying"], ["minutes": ...],
+     ["laps": ...], ["expected_lap_ms"], ["rolling_window"], ["planned_pit_losses_ms"],
+     ["start_now"], ["compound"], ["settings"], ["tyre_life"]}
+    {"cmd": "handover", ["minutes": ...], ["laps": ...]}
+    {"cmd": "use_practice"}
+    {"cmd": "decline_practice"}
     {"cmd": "resume", "ip": ...}
     {"cmd": "end"}
     {"cmd": "adjust", "delta_ms": ...}
@@ -43,6 +47,21 @@ discover looks for consoles on the network (telemetry/discover.py) and answers
 with a "consoles" message a couple of seconds later. console points the
 running session at another address, for when the console's address changed.
 
+a session is a race unless mode says practice or qualifying. practice has no
+length; qualifying may have one, in minutes. handover ends a practice or
+qualifying session and starts a race session on the same console with the same
+settings, tyre life, track and tyres, so that nothing is typed twice.
+
+a race session whose car and track were practised is offered what practice
+found, as "practice_offer" in the state: use_practice takes it as the tyre
+life, the fuel a lap and the lap time to expect; decline_practice stops the
+offer.
+
+when a race session that is running finds the game back on a grid, the race was
+restarted or another began. with no lap recorded the session goes back to
+waiting for the start. otherwise it is ended, and unless the race was over a
+new one with the same settings waits for the start in its place.
+
 settings are the game's race settings, as tracking/settings.py lists them.
     {"cmd": "calc", "id": ..., ["pace_ms"], ["laps"], ["pit_losses_ms"]}
 """
@@ -61,13 +80,14 @@ from gt7endurance.calc import pace as pace_calc
 from gt7endurance.calc.prediction import (
     Prediction, RaceState, predict, predict_laps, required_pace_ms,
 )
-from gt7endurance.storage.store import SessionConfig, Store
+from gt7endurance.storage.store import MODES, PRACTICE, QUALIFYING, RACE, SessionConfig, Store
 from gt7endurance.telemetry import TelemetryPipeline, TelemetryReceiver, asked_for, data_age_ns
 from gt7endurance.telemetry.protocol import KINDS_BY_SIZE
 from gt7endurance.telemetry import discover
 from gt7endurance.telemetry.capture import CaptureWriter
-from gt7endurance.tracking.clock import RUNNING
+from gt7endurance.tracking.clock import RUNNING, wall_clock_ms
 from gt7endurance import catalog
+from gt7endurance.tracking import practice
 from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.session import SessionTracker, lap_in_progress
 from gt7endurance.tracking.settings import parse as parse_settings
@@ -85,6 +105,40 @@ SECTOR_LAPS_SENT = 20
 
 def recent(times: dict | None) -> dict | None:
     return times and {**times, "laps": times["laps"][-SECTOR_LAPS_SENT:]}
+
+
+def plural_laps(count: int) -> str:
+    return f"{count} lap{'' if count == 1 else 's'}"
+
+
+def findings_dict(found, entered: dict) -> dict:
+    """what practice found, for the dashboard. entered is the tyre life the driver has set."""
+    def percent(share):
+        return None if share is None else round(float(share) * 100, 2)
+
+    def litres(value):
+        return None if value is None else round(value, 3)
+    return {
+        "laps": found.laps,
+        "fuel_per_lap": litres(found.fuel_per_lap),
+        "stints": [
+            {"run": s.run, "from_lap": s.from_lap, "compound": s.compound, "current": s.current,
+             "laps": s.laps, "counted": s.counted, "best_ms": s.best_ms,
+             "average_ms": ms(s.average_ms), "fading_since": s.fading_since,
+             "fading_by": s.fading_by, "drop_percent": percent(s.drop),
+             "fuel_per_lap": litres(s.fuel_per_lap)}
+            for s in found.stints],
+        "compounds": [
+            {"compound": c.compound, "name": tyre_rules.COMPOUNDS[c.compound], "stints": c.stints,
+             "laps": c.laps, "longest": c.longest, "best_ms": c.best_ms, "pace_ms": c.pace_ms,
+             "useful": list(c.useful),
+             "suggested": None if c.suggested is None else {
+                 "laps": c.suggested[0], "why": c.suggested[1]},
+             # what the driver has decided, which is what counts
+             "entered": entered.get(c.compound),
+             "fuel_per_lap": litres(c.fuel_per_lap)}
+            for c in found.compounds],
+    }
 PHONE_COMMANDS = ("tyres", "tyres_move", "tyres_remove")
 
 
@@ -142,12 +196,15 @@ class Server:
     data in the user's own folder and passes the messages on to browsers.
     """
 
-    def __init__(self, folder: Path | None = None, send=emit):
+    def __init__(self, folder: Path | None = None, send=emit, mono_ns=time.monotonic_ns,
+                 wall_ms=wall_clock_ms):
         self.database = DATABASE if folder is None else folder / DATABASE
         self.captures = CAPTURES if folder is None else folder / CAPTURES
         self.emit = send
+        # the clocks every session is given; tests hand in their own
+        self.mono_ns, self.wall_ms = mono_ns, wall_ms
         self.database.parent.mkdir(parents=True, exist_ok=True)
-        self.store = Store(self.database)
+        self.store = Store(self.database, wall_ms=wall_ms)
         self.session: SessionTracker | None = None
         self.receiver: TelemetryReceiver | None = None
         self.receiver_task: asyncio.Task | None = None
@@ -161,6 +218,9 @@ class Server:
         self.packets_noted = None
         self.console_ip: str | None = None
         self.searching: asyncio.Task | None = None
+        self.renewing: asyncio.Task | None = None
+        # what practice has to offer the race session attached, by that session's car and track
+        self.offer: tuple | None = None
         self.awake = KeepAwake()
 
     # lifecycle
@@ -182,6 +242,7 @@ class Server:
             "running_session": None if running is None else {
                 "id": running.id, "car": running.config.car or None,
                 "track": running.config.track or None, "duration_ms": running.config.duration_ms,
+                "mode": running.config.mode,
                 "laps": len(self.store.laps(running.id)),
             },
         }
@@ -288,6 +349,8 @@ class Server:
         session.on_change = lambda text: (self.emit({"type": "notice", "message": text}),
                                                self.dirty.set())
         session.on_lap = lambda lap: self.dirty.set()
+        session.on_new_grid = self.new_grid
+        self.offer = None
         self.receiver = TelemetryReceiver(ip, TelemetryPipeline(on_sample=session.on_sample),
                                           on_datagram=self.capture.write, **asked_for())
         self.receiver_task = asyncio.create_task(self.receiver.run())
@@ -324,29 +387,179 @@ class Server:
             raise ValueError(f"session {running.id} is still running; resume or end it first")
         # a race is timed, or a set number of laps. given neither, a lap race still gets its
         # length from the game; a timed one is recorded without a projection
+        mode = c.get("mode") or RACE
+        if mode not in MODES:
+            raise ValueError(f"a session is one of {', '.join(MODES)}")
         minutes = float(c.get("minutes") or 0)
         config = SessionConfig(
-            duration_ms=round(minutes * 60_000) if minutes else None,
-            race_laps=int(c["laps"]) if c.get("laps") else None,
+            # practice runs for as long as the driver likes; qualifying may have a time limit
+            duration_ms=round(minutes * 60_000) if minutes and mode != PRACTICE else None,
+            race_laps=int(c["laps"]) if c.get("laps") and mode == RACE else None,
             expected_lap_ms=c.get("expected_lap_ms"),
             rolling_window=int(c.get("rolling_window", 5)),
             planned_pit_losses_ms=tuple(c.get("planned_pit_losses_ms", ())),
+            mode=mode,
         )
         if c.get("compound") and c["compound"] not in tyre_rules.COMPOUNDS:
             raise ValueError(f"compound must be one of {', '.join(tyre_rules.COMPOUNDS)}")
         # refused before anything is created, so a bad setting does not leave a session behind
         settings = parse_settings(c.get("settings"))
         tyre_life = self.checked_tyre_life(c.get("tyre_life"))
-        session = SessionTracker.create(self.store, config)
-        session.set_settings(settings.as_dict())
-        for code, laps in tyre_life.items():
-            if laps is not None:
-                session.set_tyre_life(code, laps)
-        if c.get("compound"):
-            session.set_tyres(c["compound"], 1)
+        session = self.create(config, settings.as_dict(), tyre_life, c.get("compound"))
         if c.get("start_now"):
             session.start()
         await self.attach(session, c["ip"])
+
+    def resumed(self, session_id: int) -> SessionTracker:
+        return SessionTracker.resume(self.store, session_id, self.mono_ns, self.wall_ms)
+
+    def create(self, config: SessionConfig, settings: dict, tyre_life: dict,
+               compound: str | None) -> SessionTracker:
+        session = SessionTracker.create(self.store, config, self.mono_ns, self.wall_ms)
+        session.set_settings(settings)
+        for code, laps in tyre_life.items():
+            if laps is not None:
+                session.set_tyre_life(code, laps)
+        if compound:
+            session.set_tyres(compound, 1)
+        return session
+
+    def successor(self, old: SessionTracker, config: SessionConfig, why: str) -> SessionTracker:
+        """a session that takes over from another on the same console: same settings, tyre
+        life and track, on the tyres the other ended on."""
+        stored = self.store.session(old.session_id)
+        sets = self.store.tyre_sets(old.session_id)
+        on_now = tyre_rules.fitted(sets, *lap_in_progress(self.store, old.session_id))
+        if config.mode == RACE and old.config.mode == RACE:
+            # a race begun again starts on what it started on
+            on_now = tyre_rules.fitted(sets, 1, 1)
+        session = self.create(config, stored.race_settings, stored.tyre_life,
+                              None if on_now is None else on_now.compound)
+        if old.track_id is not None:
+            session.carry_track(old.track_id, old.session_id)
+        self.store.log_event(session.session_id, "follows", {"session": old.session_id, "why": why})
+        # after practice or qualifying the race waits for its start, however the car is lapping
+        session.joins_under_way = old.config.mode == RACE
+        # what was decided about practice's figures is not asked again
+        for answer in ("practice_used", "practice_declined"):
+            given = self.store.last_event(old.session_id, answer)
+            if given is not None and config.mode == RACE and old.config.mode == RACE:
+                self.store.log_event(session.session_id, answer, given.payload)
+        return session
+
+    def new_grid(self, session: SessionTracker) -> None:
+        """the tracker saw a running race back on a grid. what follows cannot be done from
+        inside the receiver that called, so it is left for the loop."""
+        if self.renewing is None or self.renewing.done():
+            self.renewing = asyncio.create_task(self.renew(session))
+
+    async def renew(self, old: SessionTracker) -> None:
+        try:
+            if old is not self.session:
+                return
+            ip = self.console_ip
+            recorded = len(self.store.laps(old.session_id))
+            if not recorded:
+                self.store.withdraw_start(
+                    old.session_id, {"why": "back on a grid with no lap done"},
+                    old.clock.real_elapsed_ms())
+                await self.attach(self.resumed(old.session_id), ip)
+                self.emit({"type": "notice", "message": "back on the grid before a lap was "
+                           "done: waiting for the start again"})
+                return
+            finished = self.outlook().finished
+            old.end()
+            self.emit(self.state())
+            if finished:
+                await self.detach()
+                self.awake.release()
+                self.session = self.last_state = None
+                self.emit({"type": "notice", "message": f"the race was over and another session "
+                           f"has begun in the game: session {old.session_id} ended"})
+                return
+            config = SessionConfig(
+                duration_ms=old.config.duration_ms, race_laps=old.config.race_laps,
+                expected_lap_ms=old.config.expected_lap_ms,
+                rolling_window=old.config.rolling_window,
+                planned_pit_losses_ms=old.config.planned_pit_losses_ms,
+                expected_fuel_per_lap=old.config.expected_fuel_per_lap)
+            new = self.successor(old, config, "race restarted")
+            await self.attach(new, ip)
+            self.emit({"type": "notice", "message": f"the game is back on a grid: session "
+                       f"{old.session_id} ended with {plural_laps(recorded)}, and session "
+                       f"{new.session_id} is waiting for the start with the same settings"})
+        except Exception as error:
+            self.emit({"type": "error", "cmd": "new_grid", "id": None,
+                       "message": f"could not follow the restart: {error!r}"})
+        finally:
+            self.dirty.set()
+
+    async def cmd_handover(self, c: dict) -> None:
+        """practice or qualifying is over and the race is next, on the same console."""
+        old = self.require_session()
+        if old.config.mode == RACE:
+            raise ValueError("this is already a race session")
+        minutes = float(c.get("minutes") or 0)
+        config = SessionConfig(
+            duration_ms=round(minutes * 60_000) if minutes else None,
+            race_laps=int(c["laps"]) if c.get("laps") else None,
+            expected_lap_ms=c.get("expected_lap_ms"),
+            rolling_window=old.config.rolling_window)
+        ip = self.console_ip
+        if old.clock.status == RUNNING:
+            old.end()
+        self.emit(self.state())
+        new = self.successor(old, config, old.config.mode)
+        await self.attach(new, ip)
+        self.emit({"type": "notice", "message": f"{old.config.mode} session {old.session_id} "
+                   f"ended; race session {new.session_id} is waiting for the start"})
+
+    # what practice found, for a race
+
+    def practice_offer(self, session: SessionTracker) -> dict | None:
+        """the newest practice session in this car at this track, as starting figures."""
+        if session.config.mode != RACE or session.car_code is None or session.track_id is None:
+            return None
+        key = (session.session_id, session.car_code, session.track_id)
+        if self.offer is not None and self.offer[0] == key:
+            return self.offer[1]
+        offer = None
+        answered = self.store.last_event(session.session_id, "practice_used") \
+            or self.store.last_event(session.session_id, "practice_declined")
+        if answered is None:
+            on_now = tyre_rules.fitted(self.store.tyre_sets(session.session_id),
+                                       *lap_in_progress(self.store, session.session_id))
+            for stored in self.store.sessions(PRACTICE):
+                if (stored.car_code, stored.track_id) != key[1:]:
+                    continue
+                found = practice.findings(SessionTracker.view(self.store, stored.id))
+                figures = practice.starting_figures(
+                    found, None if on_now is None else on_now.compound)
+                if figures["tyre_life"] or figures["expected_lap_ms"] or figures["fuel_per_lap"]:
+                    offer = {"session": stored.id, "created_wall_ms": stored.created_wall_ms,
+                             "laps": found.laps, **figures}
+                    break
+        self.offer = (key, offer)
+        return offer
+
+    async def cmd_use_practice(self, c: dict) -> None:
+        session = self.require_session()
+        offer = self.practice_offer(session)
+        if offer is None:
+            raise ValueError("there is no practice session in this car at this track to use")
+        for code, laps in offer["tyre_life"].items():
+            session.set_tyre_life(code, laps)
+        session.set_expected(offer["expected_lap_ms"] or session.config.expected_lap_ms,
+                             offer["fuel_per_lap"], {"from_session": offer["session"]})
+        self.store.log_event(session.session_id, "practice_used", {"session": offer["session"]},
+                             session.clock.real_elapsed_ms())
+        self.offer = None
+
+    async def cmd_decline_practice(self, c: dict) -> None:
+        session = self.require_session()
+        self.store.log_event(session.session_id, "practice_declined", {},
+                             session.clock.real_elapsed_ms())
+        self.offer = None
 
     async def cmd_resume(self, c: dict) -> None:
         running = self.store.running_session()
@@ -357,7 +570,7 @@ class Server:
             return
         if running is None:
             raise ValueError("no session is running")
-        await self.attach(SessionTracker.resume(self.store, running.id), c["ip"])
+        await self.attach(self.resumed(running.id), c["ip"])
 
     async def cmd_discover(self, c: dict) -> None:
         if self.searching is not None and not self.searching.done():
@@ -393,7 +606,7 @@ class Server:
         if ip == self.console_ip:
             return
         # the same path as reopening the app mid-race: what is stored carries the session over
-        await self.attach(SessionTracker.resume(self.store, session.session_id), ip)
+        await self.attach(self.resumed(session.session_id), ip)
         self.emit({"type": "notice", "message": f"now listening to the console at {ip}"})
 
     async def cmd_end(self, c: dict) -> None:
@@ -589,6 +802,12 @@ class Server:
             tyre_set = tyre_rules.fitted(tyre_sets, lap.run, lap.lap_number)
             return None if tyre_set is None else tyre_set.compound
 
+        mode = session.config.mode
+        found = practice.findings(session) if mode == PRACTICE else None
+        runs = practice.qualifying(laps, tyre_sets, pit_stops, run) if mode == QUALIFYING else None
+        sector_times = session.sector_times()
+        offer = self.practice_offer(session)
+
         scenarios = []
         lap_race = outlook.race_laps is not None
         if lap_race and not outlook.finished and outlook.prediction is not None:
@@ -648,8 +867,16 @@ class Server:
             },
             "session": {
                 "id": session.session_id,
+                # race, practice or qualifying
+                "mode": mode,
                 "status": outlook.status,
                 "finished": outlook.finished,
+                # the lap a session joined on when it did not see the start. in a race the
+                # session clock is then an estimate
+                "joined_on_lap": session.joined_on_lap,
+                # false for a race handed over to from practice or qualifying: it waits for
+                # its own start, whatever lap the game is on
+                "joins_under_way": session.joins_under_way,
                 # a timed race has a duration, a lap race a number of laps; a session may have
                 # neither, and then nothing is projected
                 "duration_ms": session.config.duration_ms,
@@ -676,6 +903,11 @@ class Server:
                 "fuel_capacity": round(packet.fuel_capacity, 2),
                 "speed_kmh": round(packet.speed_kmh),
                 "paused": packet.paused,
+                # the place in the race and the cars in it, as the game reports them. seen to
+                # follow the race in single-player races; None where the game gives none
+                "position": packet.pre_race_position if packet.pre_race_car_count > 0
+                and packet.pre_race_position > 0 and packet.car_on_track else None,
+                "cars": packet.pre_race_car_count if packet.pre_race_car_count > 0 else None,
                 # from where the car leaves the track for the pits to where it rejoins
                 "in_pit": session.in_pit,
                 # surface temperature, front left, front right, rear left, rear right
@@ -733,6 +965,8 @@ class Server:
                 "per_lap": None if stint.fuel_use.per_lap is None
                 else round(stint.fuel_use.per_lap, 3),
                 "laps_used": stint.fuel_use.laps_used,
+                # not measured in this session yet: the figure brought from practice
+                "expected": stint.fuel_use.per_lap is not None and not stint.fuel_use.laps_used,
                 "lowest": None if stint.fuel_use.lowest is None
                 else round(stint.fuel_use.lowest, 3),
                 "highest": None if stint.fuel_use.highest is None
@@ -761,7 +995,27 @@ class Server:
             # ahead of or behind the fastest lap seen whole, here and sector by sector
             "delta": session.delta(),
             # each lap through the game's own sectors, where the layout is calibrated
-            "sector_times": recent(session.sector_times()),
+            "sector_times": recent(sector_times),
+            # practice: each stint and each compound, with a stint length the pace points to
+            "practice": None if found is None else findings_dict(found, stored.tyre_life),
+            # qualifying: the laps run by run, and the best of them
+            "qualifying": None if runs is None else {
+                "run": run,
+                # the first lap of a run is driven out of the pits
+                "on": None if outlook.status != RUNNING else "pits" if session.in_pit
+                else "out" if current_lap == 1 else "timed",
+                "best": None if runs.best is None else {
+                    "run": runs.best[0], "lap": runs.best[1], "ms": runs.best[2],
+                    "lap_id": runs.best[3]},
+                "theoretical_best_ms": None if sector_times is None
+                else sector_times["theoretical_best_ms"],
+                "runs": [{"run": r.run, "compound": r.compound, "best_ms": r.best_ms,
+                          "laps": [{"id": l.lap_id, "number": l.number, "ms": l.ms, "out": l.out,
+                                    "counts": l.counts} for l in r.laps]} for r in runs.runs],
+            },
+            # a race in a car and at a track that were practised: what practice found, to
+            # take as the starting figures or not
+            "practice_offer": offer,
             # the stint on the car now, sector by sector. each sector is set against the same
             # sector earlier in the stint; left-out sectors carry the reason as their verdict
             "stint_delta": None if shown is None else {

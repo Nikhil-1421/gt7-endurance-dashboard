@@ -38,7 +38,7 @@ download, sign in to, and share laps through.
 | 2 | Car and track database | built; the repository is public, so updates can be fetched; not yet watched from an installed app |
 | 3 | Sector maps per track | built and run on the PS5; 34 layouts calibrated; the long packet still to be seen arriving |
 | 4 | Lap traces saved for every lap | built, with the live delta, and run on the PS5; a view to compare two laps comes with step 7 |
-| 5 | Session types: lap races, every game mode, practice and qualifying | lap races built; the rest not started |
+| 5 | Session types: lap races, every game mode, practice and qualifying | built, except what needs recordings that do not exist yet: rolling starts, the lobby hand-over from qualifying to the race, and the modes not yet driven |
 | 6 | Tyres without typing | not started |
 | 7 | Home page, history and replay, and the clean race dashboard | not started |
 | 8 | Accounts and shared laps | not started |
@@ -259,10 +259,10 @@ other lap reached the page in under 10 ms.
 
 ### 5. Session types: lap races, every game mode, practice and qualifying
 
-Today a session is one thing: a timed race with a countdown. This step gives a session
-a type, which all four parts below need, so it is built once. Lap races and game modes
-were added to the plan by Nikhil on 2026-12-04. Order within the step: lap races, then
-the game modes, then practice, then qualifying.
+Before this step a session was one thing: a timed race with a countdown. The step gives
+a session a type, which all four parts below need, so it is built once. Lap races and
+game modes were added to the plan by Nikhil on 2026-12-04. Order within the step: lap
+races, then the game modes, then practice, then qualifying.
 
 Races of a set number of laps. **Built on 2026-12-04:**
 
@@ -286,56 +286,91 @@ Not yet:
   early for a car behind: not recorded.
 - The clock-shift buttons still show in a lap race, where they do nothing useful.
 
-Every game mode, not only online lobbies:
+Every game mode, not only online lobbies. **Built on 2026-12-04, as far as the
+recordings go:**
 
-- The tracker has been run in a single-player timed race (Willow Springs, Le Mans) and
-  in an online lobby's free run (Red Bull Ring). Sport mode races, custom races with a
-  grid or rolling start, time trials, and lobby races from start to finish have not been
-  tried. Each can differ in how a session starts, what the lap counter does before the
-  start and after the flag, and whether the pit lane is driven or taken over by the game.
-- To build: whatever those differences turn out to need, so that starting, lap
-  counting, pit stops and the finish are right in each mode, with a recording of each as
-  a test. Where a mode cannot be told from the telemetry, the session type chosen by the
-  driver settles it.
-- This is mostly finding out. A recording of each mode comes first; the list is in the
-  Start Here page of the project.
-- **Rolling starts** (asked for by Nikhil on 2026-12-04, who wants to pick the start
-  beforehand). Built: the race settings have a Start field, grid or rolling, kept with
-  the session. It changes nothing yet, because a rolling start has never been recorded:
-  on the three grid starts recorded, lap 1 began about 30 m past the line, and where a
-  rolling start begins lap 1 is not known. Once one is recorded, the choice decides how
-  lap 1 is treated.
-- **Starting to track with the race already under way.** The session waits for the lap
-  counter to go from 0 to 1, so on 2026-12-04 a session begun on lap 2 never started and
-  six minutes went unrecorded. It should start itself at the next lap it sees begin.
+- The seven recordings of 2026-12-04 were read for what differs around a race. Three
+  things did, and each is now a test on a cut of the recording it was found in.
+- **The game drives the car round behind the menu before a race, with the lap counter
+  counting.** One session's clock was started by that. Those packets leave the "car on
+  track" flag clear, and nothing is read from a packet without it: no start, no lap, no
+  pit stop.
+- **Starting to track with the race already under way.** A session begun on lap 2 used
+  to wait for a start that had gone, and recorded nothing. It now joins when the next
+  lap begins: the lap that ended there is kept with the game's time for it, later laps
+  are timed in full, and the session clock is set from the laps before the join, each
+  taken to be as long as that one. That clock is an estimate and the dashboard says so.
+  A lap race needs no estimate.
+- **A race begun again.** A running race that finds the game back on a grid goes back
+  to waiting for the start if no lap was recorded. With laps recorded the session is
+  ended and a new one, with the same settings, tyre life, track and starting tyres,
+  waits in its place; if the race was over, the session is just ended. Before, the laps
+  of the second attempt were added to the first as another run, on a clock still
+  counting from the first start.
+- **The place in the race** is in the telemetry after all, in single-player races: the
+  field the sources call the pre-race position follows the race. It is shown in the
+  header as the game gives it.
+- **Rolling starts.** The race settings have a Start field, grid or rolling, kept with
+  the session. It still changes nothing, because a rolling start has never been
+  recorded: on the grid starts recorded, lap 1 began about 30 m past the line, and where
+  a rolling start begins lap 1 is not known.
+
+Not yet, for want of a recording of each: a Sport mode race, a time trial, a whole race
+in an online lobby, a rolling start. The session type the driver chooses settles what
+telemetry cannot: a race waits for a start or joins at a lap, practice and qualifying
+record whatever the car does.
 
 Practice and qualifying are both sessions without a race clock, made of short runs on
-a declared tyre, so they sit on the same session type.
+a declared tyre, so they sit on the same session type. **Built on 2026-12-04:**
+
+- A session has a type, chosen on the start form and stored with it: race, practice or
+  qualifying. Practice has no length; qualifying may have one. Only a race reads its
+  distance from the game.
+- Both record from the moment the car leaves the pits, or at once when it has been on
+  the road on the same lap for a second. A new run is taken to be on the compound the
+  last one ended on.
+- The dashboard hides what is about the flag (laps to go, time remaining, next stop,
+  fuel and stops to the flag, tyre life, the calculator, the race rules) and shows a
+  practice or a qualifying widget in their place.
 
 Practice:
 
-- The driver enters the race settings, says the session is practice, and says which
-  compound is fitted.
-- The app watches the stint and says when time is being lost lap after lap.
-- From that it suggests a stint length for the compound. The driver decides; nothing is
-  applied unasked.
-- What practice finds is offered as the starting figures for the race.
+- Each run, or the laps between tyre changes, is a stint. The stint delta's fade
+  detection says when time is being lost lap after lap.
+- Per compound: the laps before the fade in each stint that faded, and from those a
+  suggested stint length (the middle of them, the lower of two). With no fade seen, the
+  longest stint as a least figure. Also the best and typical lap and the fuel a lap.
+- The driver decides: a box per compound and a button that puts the suggestion in it.
+  Nothing is applied unasked. What is set is the tyre life.
+- A race session in the same car at the same track is offered what the newest practice
+  session found: stint lengths, the fuel a lap and a lap time to expect. Taken, they are
+  the race's starting figures; the lap time and fuel stand in until the race has
+  measured its own. The offer is made once.
+- A fade found from the three-lap average is now put at the lap it began on, not at the
+  end of the three laps it took to show. That moved one existing test by a lap.
 
-The stint delta, fade detection and suggested stint length already exist for races.
-Practice mode is a session without a race clock built around them.
+Qualifying:
 
-Qualifying in an online lobby (agreed as the next step on 2026-11-28, placed here on
-2026-12-03):
+- Runs told apart: the lap out of the pits, which does not count, and timed laps. The
+  best lap, each run's best, and what the best sectors add up to where the game's
+  sectors are known.
+- With a length given, the time counts down and the laps that can still be begun are
+  projected as the laps to go of a timed race are.
+- **The hand-over to the race is a button**, on the practice widget too: it ends the
+  session and starts a race session on the same console with the same settings, tyre
+  life, track and tyres. That session waits for the start and does not join the laps
+  still being driven.
 
-- Today a qualifying session is treated as a short timed race: the clock starts on the
-  first out lap rather than with the qualifying timer, each run needs its tyres tapped
-  again, race-only widgets mislead, and qualifying and the race need separate sessions.
-- To build: runs told apart (out lap, timed laps, return to the pits), the best lap and
-  each run's laps shown in place of the race widgets, tyres carried across runs, and
-  the hand-over into the race in the same lobby without starting a new session.
-- Wanted first: a recording of a lobby qualifying session with two runs and a return
-  to the pits, left running into the race start. What the lap counter and the clock do
-  across that hand-over is not known.
+Assumed, until a lobby qualifying session has been recorded through to the race start:
+
+- that a run out of the pits takes the lap counter from 0 to 1, as in a lobby's free run;
+- that the qualifying clock may be started with the first lap out and lined up by hand,
+  the lobby's own timer not being in the telemetry;
+- that nothing in the telemetry marks the change from qualifying to the race, which is
+  why the hand-over is pressed and not detected.
+
+Not built: fade detection without sector times (a stint on a lap with no racing line
+yet is not judged); the place in the race kept with each lap.
 
 ### 6. Tyres without typing
 

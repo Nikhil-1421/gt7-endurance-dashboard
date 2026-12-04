@@ -64,6 +64,19 @@ class LapTracker:
         tracker._lap_start_exact = sample.missed_before == 0
         return tracker
 
+    @classmethod
+    def under_way(cls, lap_count: int) -> "LapTracker":
+        """a tracker that joins a session on this lap, whose start it did not see."""
+        tracker = cls(TrackerState(lap_count=lap_count))
+        tracker._watching = True
+        return tracker
+
+    def unseen(self) -> None:
+        """what follows was not watched from what came before: the next change of lap is not timed."""
+        self._watching = False
+        self._lap_started_packet_id = None
+        self._lap_start_exact = False
+
     @property
     def state(self) -> TrackerState:
         return TrackerState(self.run, self._lap_count, self._reset_from)

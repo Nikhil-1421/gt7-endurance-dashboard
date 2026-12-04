@@ -5,6 +5,12 @@ in which the game's lap counter goes from 0 to 1, which is the start of lap 1.
 laps are recorded only while the clock is running, and everything needed to
 carry on after a restart is written to storage as it happens.
 
+a session armed with the game already past lap 1 joins it: a race at the next
+lap it sees begin, practice and qualifying as soon as the car has been on the
+road for a moment. only packets with the car on the road count for anything:
+before a race the game shows the car driving itself round, lap counter and
+all, and says so only by leaving that flag clear.
+
 two time bases are in play. times written to storage are real milliseconds
 since the start. times shown and used for projections are on the game's
 clock, which in a single-player race runs 0.1% slower; which one applies is
@@ -27,7 +33,7 @@ from gt7endurance.calc.stops import (
     tyre_range,
 )
 from gt7endurance.sectors.map import SectorMap, slugify
-from gt7endurance.storage.store import SessionConfig, Store
+from gt7endurance.storage.store import PRACTICE, QUALIFYING, RACE, SessionConfig, Store
 from gt7endurance.telemetry.pipeline import TelemetrySample
 from gt7endurance.tracking import clockrate
 from gt7endurance.tracking import layout as track_layout
@@ -61,6 +67,10 @@ TOUCH_INTERVAL_NS = 5_000_000_000
 
 START_ON_LAP_COUNTER = "lap_counter_0_to_1"
 START_MANUAL = "manual"
+START_UNDER_WAY = "joined_under_way"
+# practice and qualifying join a run in progress once the car has been on the road, on the
+# same lap, for this many packets: the game shows it there for a packet or two between menus
+JOIN_STEADY_PACKETS = 60
 
 
 @dataclass(frozen=True)
@@ -153,6 +163,8 @@ class Stint:
     tyre_set_id: int | None
     current: bool
     delta: StintDelta
+    # the laps themselves, as stored
+    laps: tuple = ()
 
 
 class SessionTracker:
@@ -163,6 +175,11 @@ class SessionTracker:
         self.laps = laps
         self.on_lap: Callable[[LapEvent], None] | None = None
         self.on_change: Callable[[str], None] | None = None
+        # a race that is running finds the game back on a grid: the race was restarted, or
+        # another has begun. whoever drives the tracker decides what follows; until it has,
+        # nothing more is taken in. left unset, the laps that follow are a new run as before
+        self.on_new_grid: Callable[["SessionTracker"], None] | None = None
+        self.superseded = False
 
         session = store.session(session_id)
         self.config = session.config
@@ -202,6 +219,20 @@ class SessionTracker:
         # between "on the grid" and "lap 1" still starts the clock
         self._armed_lap_count = session.tracker.lap_count if clock.status == NOT_STARTED else None
         self._armed_watching = False
+        # packets in a row with the car on the road and the lap counter unchanged, while armed
+        self._armed_steady = 0
+        self._on_road = True
+        # a race that takes over from practice or qualifying on the same console waits for
+        # its own start: the car may still be out on the session before
+        follows = store.last_event(session_id, "follows")
+        self.joins_under_way = follows is None or follows.payload.get("why") not in (
+            PRACTICE, QUALIFYING)
+        started = store.last_event(session_id, "session_started")
+        # the lap the session joined on, when it did not see the start; else None
+        self.joined_on_lap = None
+        if started is not None and clock.status != NOT_STARTED \
+                and started.payload.get("trigger") == START_UNDER_WAY:
+            self.joined_on_lap = started.payload.get("lap_count")
         self._last_received_ns: int | None = None
         self._last_touch_ns: int | None = None
 
@@ -226,6 +257,12 @@ class SessionTracker:
                 "run": session.tracker.run,
             }, clock.real_elapsed_ms())
         return tracker
+
+    @classmethod
+    def view(cls, store: Store, session_id: int) -> "SessionTracker":
+        """a session as stored, to read what it found. it takes in nothing and changes nothing."""
+        session = store.session(session_id)
+        return cls(store, session.id, SessionClock(session.clock), LapTracker(session.tracker))
 
     def _fuel_last_known(self, session) -> float | None:
         """the fuel level at the end of the last lap stored, if nothing is known to have gone in since."""
@@ -319,21 +356,38 @@ class SessionTracker:
         self.store.save_clock(self.session_id, self.clock.state, "session_ended",
                               self.clock.real_elapsed_ms())
 
-    def _started(self, trigger: str, packet_id: int | None, observed: bool) -> None:
+    def _started(self, trigger: str, packet_id: int | None, observed: bool,
+                 extra: dict | None = None) -> None:
         self.store.save_tracker(self.session_id, self.laps.state)
         self.store.save_clock(self.session_id, self.clock.state, "session_started", 0, {
-            "trigger": trigger, "packet_id": packet_id, "transition_observed": observed})
+            "trigger": trigger, "packet_id": packet_id, "transition_observed": observed,
+            **(extra or {})})
         self._notify("session clock started")
 
     # telemetry
 
     def on_sample(self, sample: TelemetrySample) -> None:
+        if self.superseded:
+            return
         self._lap_clock = (sample.packet.packet_id, sample.packet.lap_clock_ms)
-        self._read_race_length(sample.packet)
+        if not sample.packet.car_on_track:
+            # a menu's demonstration lap or a replay: the lap counter runs, the car is not his
+            self._off_the_road()
+            return
+        self._on_road = True
+        if self.clock.status == RUNNING and self.config.mode == RACE \
+                and self.on_new_grid is not None and sample.packet.lap_count == 0 \
+                and (self.laps.lap_count or 0) >= 1:
+            # before anything is read from the packet: it belongs to whatever comes next
+            self.superseded = True
+            self.on_new_grid(self)
+            return
+        if self.config.mode == RACE:
+            self._read_race_length(sample.packet)
         if self.clock.status == NOT_STARTED:
             self._identify(sample, None)
-            self._watch_for_start(sample)
-            return
+            if not self._watch_for_start(sample):
+                return
         if self.clock.status != RUNNING:
             return
 
@@ -354,6 +408,7 @@ class SessionTracker:
         if after.run != before.run:
             self.store.log_event(self.session_id, "game_session_restarted", {
                 "run": after.run, "packet_id": sample.packet.packet_id}, elapsed_ms)
+            self._carry_tyres(before.run, after.run, elapsed_ms)
         if laps:
             # tyre figures belong to a lap only when that one lap was the whole of what was seen
             tyres = self._tyres.take(complete=laps[-1].ticks is not None)
@@ -610,12 +665,39 @@ class SessionTracker:
     def armed_lap_count(self) -> int | None:
         return self._armed_lap_count
 
-    def _watch_for_start(self, sample: TelemetrySample) -> None:
-        lap_count = sample.packet.lap_count
-        if lap_count < 0:
+    def _off_the_road(self) -> None:
+        """the packets have stopped being about the driver's car on the road."""
+        if not self._on_road:
             return
+        self._on_road = False
+        self._armed_watching = False
+        self._armed_steady = 0
+        if self.clock.status != RUNNING:
+            return
+        self.laps.unseen()
+        self._tyres.reset()
+        self._progress.lost()
+        self._recorder.lost()
+        self._behind_ticks = None
+        if self._live is not None:
+            self._live.lost()
+        self._trace = None
+        if self._sectors is not None:
+            self._sectors.lap_started(None)
+
+    def _watch_for_start(self, sample: TelemetrySample) -> bool:
+        """start the clock when this packet calls for it.
+
+        true when the session joined one already under way, in which case this
+        same packet is then taken in like any other: it may end a lap.
+        """
+        packet = sample.packet
+        lap_count = packet.lap_count
+        if lap_count < 0:
+            return False
         previous, self._armed_lap_count = self._armed_lap_count, lap_count
         observed, self._armed_watching = self._armed_watching, True
+        self._armed_steady = self._armed_steady + 1 if observed and lap_count == previous else 0
         if previous == 0 and lap_count == 1:
             self.clock.start(at_ns=sample.received_ns)
             self.laps = LapTracker.started_at(sample)
@@ -627,8 +709,63 @@ class SessionTracker:
             self._trace, self._trace_start = [], sample.packet.packet_id
             self._last_received_ns = sample.received_ns
             self._started(START_ON_LAP_COUNTER, sample.packet.packet_id, observed)
-        elif lap_count != previous:
+            return False
+        if lap_count >= 1 and not packet.loading and self.joins_under_way:
+            # past the start already. a lap seen to begin is where any session joins: the lap
+            # that ended there has the game's own time. practice and qualifying, with no race
+            # clock to line up, also join partway round a lap
+            lap_began = observed and previous is not None and previous >= 1 \
+                and lap_count == previous + 1 and sample.missed_before == 0
+            steady = self.config.mode != RACE and not packet.paused \
+                and self._armed_steady >= JOIN_STEADY_PACKETS
+            if lap_began or steady:
+                self._join(sample, previous if lap_began else lap_count)
+                return True
+        if lap_count != previous:
             self.store.save_tracker(self.session_id, TrackerState(lap_count=lap_count))
+        return False
+
+    def _join(self, sample: TelemetrySample, on_lap: int) -> None:
+        """start the clock with the game already on a lap whose start was not seen."""
+        packet = sample.packet
+        self.clock.start(at_ns=sample.received_ns)
+        self.laps = LapTracker.under_way(on_lap)
+        self._tyres.reset()
+        self._progress.lost()
+        self._recorder.lost()
+        self._trace = None
+        self._last_received_ns = sample.received_ns
+        self.joined_on_lap = on_lap
+        self._started(START_UNDER_WAY, packet.packet_id, True, {"lap_count": on_lap})
+        if self.config.mode != RACE:
+            self._notify(f"joined on lap {on_lap}: recording from here")
+            return
+        # a race has been running for as long as the laps before this one took. only the
+        # last of them is known, so the others are taken to have been as long: an estimate
+        laps_before = packet.lap_count - 1
+        if packet.last_lap_ms and laps_before >= 1:
+            estimate = laps_before * packet.last_lap_ms
+            self.clock.adjust(estimate)
+            self.store.save_clock(self.session_id, self.clock.state, "clock_estimated", 0, {
+                "laps_before": laps_before, "lap_ms": packet.last_lap_ms, "adjust_ms": estimate})
+        self._notify(f"joined the race as lap {packet.lap_count} began. the session clock is an "
+                     f"estimate from the last lap: line it up with the game's if it matters")
+
+    def _carry_tyres(self, from_run: int, to_run: int, elapsed_ms: int) -> None:
+        """practice and qualifying: a new run starts on the compound the last one ended on.
+
+        it is what the driver most often did, and one tap puts it right when not.
+        """
+        if self.config.mode == RACE:
+            return
+        sets = self.store.tyre_sets(self.session_id)
+        earlier = [s for s in sets if s.run == from_run]
+        if not earlier or any(s.run == to_run for s in sets):
+            return
+        compound = max(earlier, key=lambda s: s.from_lap).compound
+        self.store.set_tyres(self.session_id, to_run, 1, compound, elapsed_ms)
+        self._notify(f"new run: taken to be on {tyre_rules.COMPOUNDS.get(compound, compound)} "
+                     f"again; tap the tyres if they were changed")
 
     def _identify(self, sample: TelemetrySample, elapsed_ms: int | None) -> None:
         code = sample.packet.car_code
@@ -666,6 +803,17 @@ class SessionTracker:
     def track_candidates(self) -> tuple[int, ...]:
         """layouts that fit what was driven equally well, when no one of them could be picked."""
         return () if self._track_detector is None else self._track_detector.candidates
+
+    def carry_track(self, track_id: int, from_session: int) -> None:
+        """the track of the session this one follows on the same console. a lap still checks it."""
+        if track_id in catalog.tracks():
+            self._set_track(track_id, {"by": "carried", "from_session": from_session}, None)
+
+    def set_expected(self, lap_ms: int | None, fuel_per_lap: float | None, payload: dict) -> None:
+        """the lap time and fuel a lap to go by until this session has measured its own."""
+        self.store.set_expected(self.session_id, lap_ms, fuel_per_lap, payload,
+                                self.clock.real_elapsed_ms())
+        self.config = self.store.session(self.session_id).config
 
     def choose_track(self, track_id: int) -> None:
         """the driver says which layout this is, when telemetry could not tell."""
@@ -953,7 +1101,8 @@ class SessionTracker:
                 stint_run, from_lap, None if tyre_set is None else tyre_set.compound,
                 None if tyre_set is None else tyre_set.id,
                 stint_run == run and from_lap <= current and (until is None or current < until),
-                stint_delta([self._stint_lap(lap, spoiled, sector_count) for lap in mine])))
+                stint_delta([self._stint_lap(lap, spoiled, sector_count) for lap in mine]),
+                tuple(mine)))
         return out
 
     @staticmethod
@@ -1203,6 +1352,9 @@ class SessionTracker:
         counted = tyre_rules.pace_laps(stored, sets, stops)
         use = fuel_use([FuelLap(l.run, l.lap_number, s.fuel_level, l.kind, l.excluded)
                         for l, s in zip(counted, stored)], self.config.rolling_window)
+        if use.per_lap is None and self.config.expected_fuel_per_lap is not None:
+            # nothing measured yet: the figure brought from practice stands in
+            use = FuelUse(self.config.expected_fuel_per_lap, 0, None, None, use.refuelled_on)
         fuel = None
         if racing and fuel_level is not None:
             fuel = fuel_range(fuel_level, fuel_capacity or 0.0, use.per_lap, current,

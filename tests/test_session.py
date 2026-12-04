@@ -815,17 +815,20 @@ def test_laps_that_disagree_about_the_clock_fall_back_to_real_time(tmp_path):
 
 # starting the clock
 
-def test_session_armed_during_a_race_waits_for_the_next_start(tmp_path):
+def test_session_armed_during_a_race_joins_it_at_the_next_lap(tmp_path):
     time = FakeTime()
     store, session = new_session(tmp_path, time)
-    feed(session, time, [(5, 90_000), (6, 91_000), (7, 92_000)])
+    feed(session, time, [(5, 90_000)])
     assert session.clock.status == NOT_STARTED
-    assert session.armed_lap_count == 7
+    assert session.armed_lap_count == 5
     assert store.laps(session.session_id) == []
 
-    feed(session, time, [(0, None), (0, None), (1, None), (2, 84_000)])
+    feed(session, time, [(6, 91_000), (7, 92_000)])
     assert session.clock.status == RUNNING
-    assert lap_rows(store, session.session_id) == [(1, 1, 84_000, "start", "telemetry")]
+    assert lap_rows(store, session.session_id) == [
+        (1, 5, 91_000, "normal", "telemetry"), (1, 6, 92_000, "normal", "telemetry")]
+    # five laps had gone when it joined, taken to be as long as the one just ended
+    assert session.clock.elapsed_ms() == 5 * 91_000 + 90_000
 
 
 def test_off_track_packets_do_not_arm_or_start_anything(tmp_path):

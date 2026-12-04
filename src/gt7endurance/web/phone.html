@@ -164,10 +164,10 @@ button.small { padding: 8px 12px; font-size: 13px; }
     <div class="note" style="font-size: 11px; color: var(--dim); margin-top: 4px;">Each sector against the same sector earlier on these tyres, in seconds. Green gained, yellow the same, red lost.</div>
   </div>
   <div class="tiles">
-    <div class="tile"><div class="eyebrow">Next stop</div><div class="value amber-value" id="s-stop">–</div><div class="note" id="s-stop-note"></div></div>
-    <div class="tile"><div class="eyebrow">Fuel to the flag</div><div class="value" id="ff-margin">–</div><div class="note" id="ff-note"></div></div>
+    <div class="tile" data-race><div class="eyebrow">Next stop</div><div class="value amber-value" id="s-stop">–</div><div class="note" id="s-stop-note"></div></div>
+    <div class="tile" data-race><div class="eyebrow">Fuel to the flag</div><div class="value" id="ff-margin">–</div><div class="note" id="ff-note"></div></div>
     <div class="tile"><div class="eyebrow">Fuel in the tank</div><div class="value" id="s-fuel">–</div><div class="note" id="s-fuel-note"></div></div>
-    <div class="tile"><div class="eyebrow">Tyre life</div><div class="value" id="s-tyres">–</div><div class="note" id="s-tyres-note"></div></div>
+    <div class="tile" data-race><div class="eyebrow">Tyre life</div><div class="value" id="s-tyres">–</div><div class="note" id="s-tyres-note"></div></div>
     <div class="tile"><div class="eyebrow">Laps completed</div><div class="value" id="t-completed">–</div></div>
     <div class="tile"><div class="eyebrow">Last lap</div><div class="value" id="t-last">–</div></div>
     <div class="tile"><div class="eyebrow">Fastest lap</div><div class="value" id="t-fastest" style="color: var(--fastest);">–</div></div>
@@ -397,12 +397,26 @@ function render(state) {
   const big = $("laps-to-go"), sub = $("headline-sub");
   big.style.color = "";
   $("headline-label").textContent = "Laps to go";
+  // practice and qualifying have no race to count down: the tiles about the flag go
+  const mode = session.mode || "race";
+  for (const tile of document.querySelectorAll("[data-race]")) tile.classList.toggle("hidden", mode !== "race");
+  $("time-left").closest(".panel").classList.toggle("hidden", mode === "practice");
+  const stintNow = state.practice ? state.practice.stints.find((stint) => stint.current) : null;
+  const best = state.qualifying ? state.qualifying.best : null;
+  $("headline-label").textContent = mode === "practice" ? "Laps in this stint" : mode === "qualifying" ? "Laps you can still begin" : "Laps to go";
+  if (best) chips.push(`best lap ${lap(best.ms)}, run ${best.run}`);
   if (session.status === "not_started") {
-    $("headline-label").textContent = "Waiting for the race to start";
+    $("headline-label").textContent = mode === "race" ? "Waiting for the race to start" : "Waiting for the car to be on track";
     big.textContent = "–";
-    sub.textContent = "The clock starts when the lap counter goes from 0 to 1.";
+    sub.textContent = mode === "race" ? "The clock starts when the lap counter goes from 0 to 1." : "Recording starts when the car leaves the pits.";
+  } else if (mode === "practice" && session.status === "running") {
+    big.textContent = stintNow ? String(stintNow.laps) : "–";
+    big.style.color = "var(--ink)";
+    sub.textContent = !stintNow || !stintNow.compound ? "Say which tyres are on: tap the compound below."
+      : stintNow.fading_since != null ? `Losing time since lap ${stintNow.fading_since} of the stint.`
+      : stintNow.counted > 3 ? "Holding its pace." : "Too few laps yet to say whether it holds.";
   } else if (session.finished || session.status === "ended") {
-    $("headline-label").textContent = session.finished ? "Race complete" : "Session ended";
+    $("headline-label").textContent = !session.finished ? "Session ended" : mode === "qualifying" ? "Qualifying over" : "Race complete";
     big.textContent = String(laps.length);
     big.style.color = "var(--ink)";
     sub.textContent = `${plural(laps.length, "lap")} recorded`;
@@ -419,7 +433,9 @@ function render(state) {
     sub.textContent = `${paceText}. A range until the next lap starts.`;
   } else {
     big.textContent = "–";
-    sub.textContent = "No projection until one full lap has been timed.";
+    sub.textContent = mode === "qualifying" && session.duration_ms == null
+      ? "No qualifying length was given, so nothing counts down."
+      : "No projection until one full lap has been timed.";
   }
   $("headline-chips").replaceChildren(...chips.map((text) => el("span", "chip", text)));
 

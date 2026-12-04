@@ -14,9 +14,13 @@ from gt7endurance.tracking.clock import ClockState, wall_clock_ms
 from gt7endurance.tracking.laps import LapEvent, TrackerState
 from gt7endurance.tracking.trace import LapTrace
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 MAX_DURATION_MS = 24 * 60 * 60 * 1000
 MAX_RACE_LAPS = 2000
+# what a session is for. a race has a flag to reach; practice and qualifying are made of
+# runs with no race clock, and a qualifying session may have a time limit of its own
+RACE, PRACTICE, QUALIFYING = "race", "practice", "qualifying"
+MODES = (RACE, PRACTICE, QUALIFYING)
 
 _SCHEMA = """
 create table sessions (
@@ -113,6 +117,12 @@ _RACE_LAPS = """
     alter table sessions add column race_laps integer;
 """
 
+# what the session is for, and the fuel a lap is expected to use until laps have measured it
+_MODE = """
+    alter table sessions add column mode text not null default 'race';
+    alter table sessions add column expected_fuel_per_lap real;
+"""
+
 _MIGRATIONS = {
     1: """
         alter table sessions add column car_code integer;
@@ -154,6 +164,7 @@ _MIGRATIONS = {
     """,
     9: _TRACES,
     10: _RACE_LAPS,
+    11: _MODE,
 }
 
 
@@ -173,8 +184,19 @@ class SessionConfig:
     rolling_window: int = 5
     planned_pit_losses_ms: tuple[int, ...] = ()
     race_laps: int | None = None
+    mode: str = RACE
+    # litres a lap, taken from practice; stands in until this session has measured its own
+    expected_fuel_per_lap: float | None = None
 
     def __post_init__(self):
+        if self.mode not in MODES:
+            raise ValueError(f"a session is one of {', '.join(MODES)}")
+        if self.mode != RACE and self.race_laps is not None:
+            raise ValueError("only a race has a number of laps")
+        if self.mode == PRACTICE and self.duration_ms is not None:
+            raise ValueError("a practice session has no time limit")
+        if self.expected_fuel_per_lap is not None and self.expected_fuel_per_lap <= 0:
+            raise ValueError("expected fuel per lap must be positive")
         if any(loss <= 0 for loss in self.planned_pit_losses_ms):
             raise ValueError("planned pit losses must be positive")
         if self.duration_ms is not None and not 0 < self.duration_ms <= MAX_DURATION_MS:
@@ -203,6 +225,7 @@ class StoredSession:
     race_settings: dict
     # the lap that sectors and distance from the line are measured against
     racing_line: dict | None = None
+    created_wall_ms: int | None = None
 
 
 @dataclass(frozen=True)
@@ -273,7 +296,7 @@ class Store:
 
         version = self._db.execute("pragma user_version").fetchone()[0]
         if version == 0:
-            self._db.executescript(_SCHEMA + _TRACES + _RACE_LAPS)
+            self._db.executescript(_SCHEMA + _TRACES + _RACE_LAPS + _MODE)
             version = SCHEMA_VERSION
         while version in _MIGRATIONS:
             self._db.executescript(_MIGRATIONS[version])
@@ -292,11 +315,13 @@ class Store:
         with self._db:
             cursor = self._db.execute(
                 "insert into sessions (created_wall_ms, track, car, duration_ms, expected_lap_ms,"
-                " rolling_window, tracker_state, planned_pit_losses, race_laps)"
-                " values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " rolling_window, tracker_state, planned_pit_losses, race_laps, mode,"
+                " expected_fuel_per_lap)"
+                " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (self._wall_ms(), config.track, config.car, config.duration_ms or 0,
                  config.expected_lap_ms, config.rolling_window, json.dumps(asdict(TrackerState())),
-                 json.dumps(list(config.planned_pit_losses_ms)), config.race_laps),
+                 json.dumps(list(config.planned_pit_losses_ms)), config.race_laps, config.mode,
+                 config.expected_fuel_per_lap),
             )
             self._event(cursor.lastrowid, None, "session_created", asdict(config))
             return cursor.lastrowid
@@ -313,6 +338,38 @@ class Store:
             " order by id desc limit 1"
         ).fetchone()
         return None if row is None else self._session(row)
+
+    def sessions(self, mode: str | None = None) -> list[StoredSession]:
+        """every session, the newest first; only those of one mode when given."""
+        rows = self._db.execute("select * from sessions order by id desc").fetchall()
+        return [self._session(row) for row in rows if mode is None or row["mode"] == mode]
+
+    def withdraw_start(self, session_id: int, payload: dict, elapsed_ms=None) -> None:
+        """put a session whose clock had started back to waiting for the start.
+
+        for a start that turned out not to be one: nothing was recorded after
+        it, and the game is back on a grid.
+        """
+        with self._db:
+            self._db.execute(
+                "update sessions set started_wall_ms = null, adjust_ms = 0, ended_elapsed_ms = null,"
+                " clock_mode = null where id = ?", (session_id,))
+            self._save_tracker(session_id, TrackerState(lap_count=0))
+            self._event(session_id, elapsed_ms, "start_withdrawn", payload)
+
+    def set_expected(self, session_id: int, lap_ms: int | None, fuel_per_lap: float | None,
+                     payload: dict, elapsed_ms=None) -> None:
+        """the lap time and the fuel a lap is expected to take, until laps have measured them."""
+        if lap_ms is not None and lap_ms <= 0:
+            raise ValueError("expected lap time must be positive")
+        if fuel_per_lap is not None and fuel_per_lap <= 0:
+            raise ValueError("expected fuel per lap must be positive")
+        with self._db:
+            self._db.execute(
+                "update sessions set expected_lap_ms = ?, expected_fuel_per_lap = ? where id = ?",
+                (lap_ms, fuel_per_lap, session_id))
+            self._event(session_id, elapsed_ms, "expected_set", {
+                "lap_ms": lap_ms, "fuel_per_lap": fuel_per_lap, **payload})
 
     def save_clock(self, session_id: int, clock: ClockState, event: str, elapsed_ms, payload=None):
         with self._db:
@@ -669,6 +726,14 @@ class Store:
         with self._db:
             self._event(session_id, elapsed_ms, type, payload)
 
+    def last_event(self, session_id: int, type: str) -> StoredEvent | None:
+        """the latest event of one type, or None."""
+        row = self._db.execute(
+            "select * from events where session_id = ? and type = ? order by id desc limit 1",
+            (session_id, type)).fetchone()
+        return None if row is None else StoredEvent(
+            row["id"], row["wall_ms"], row["elapsed_ms"], row["type"], json.loads(row["payload"]))
+
     def events(self, session_id: int) -> list[StoredEvent]:
         rows = self._db.execute(
             "select * from events where session_id = ? order by id", (session_id,)
@@ -706,7 +771,8 @@ class Store:
                 track=row["track"], car=row["car"], duration_ms=row["duration_ms"] or None,
                 expected_lap_ms=row["expected_lap_ms"], rolling_window=row["rolling_window"],
                 planned_pit_losses_ms=tuple(json.loads(row["planned_pit_losses"])),
-                race_laps=row["race_laps"],
+                race_laps=row["race_laps"], mode=row["mode"],
+                expected_fuel_per_lap=row["expected_fuel_per_lap"],
             ),
             clock=ClockState(
                 duration_ms=row["duration_ms"] or None, started_wall_ms=row["started_wall_ms"],
@@ -720,4 +786,5 @@ class Store:
             tyre_life=json.loads(row["tyre_life"]),
             race_settings=json.loads(row["race_settings"]),
             racing_line=json.loads(row["racing_line"]) if row["racing_line"] else None,
+            created_wall_ms=row["created_wall_ms"],
         )

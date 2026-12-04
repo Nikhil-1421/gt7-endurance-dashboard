@@ -242,6 +242,14 @@ button.pick:disabled { opacity: 0.3; cursor: default; }
 #rules-required { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0; align-items: center; }
 .estimate::before { content: "~"; color: var(--dim); margin-right: 1px; }
 .stale-data .value, .stale-data #time-left, .stale-data .tyre b { opacity: 0.55; }
+#offer { padding: 8px 18px; border-bottom: 1px solid var(--line); background: var(--panel); display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+#offer b { font-weight: 600; }
+.modes { display: flex; gap: 6px; }
+.modes button { padding: 6px 14px; }
+.modes button[aria-pressed="true"] { background: var(--ink); color: #14161b; border-color: var(--ink); font-weight: 600; }
+.handover { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 4px; }
+#q-best { font-size: clamp(34px, 14cqi, 72px); color: var(--fastest); font-variant-numeric: tabular-nums; }
+tr.best td.time { color: var(--fastest); }
 #track-pick { padding: 8px 18px; border-bottom: 1px solid var(--line); background: var(--panel); display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .pill.sleepy { border-color: var(--warn); color: var(--warn); }
 .pill.pit { border-color: var(--projection); color: var(--projection); font-weight: 600; letter-spacing: 0.06em; }
@@ -279,6 +287,7 @@ td.actions { text-align: right; }
   <div class="subject"><span id="car">GT7 Endurance Tracker</span><span class="at" id="track"></span></div>
   <span class="spacer"></span>
   <span class="pill pit hidden" id="pit-pill">IN THE PIT LANE</span>
+  <span class="pill hidden" id="place-pill" title="Your place in the race and the number of cars in it, as the game reports them"></span>
   <span class="pill sleepy hidden" id="sleep-pill" title="This computer could not be asked to stay awake. If it sleeps, nothing is received until it wakes. Set it not to sleep while the race is on.">may go to sleep</span>
   <span class="pill" id="clock-pill" title="Which clock the game is timing this session on"><span id="clock-text">clock not checked yet</span></span>
   <span class="pill waiting" id="link-pill"><span class="dot"></span><span id="link-text">not connected</span></span>
@@ -341,20 +350,27 @@ td.actions { text-align: right; }
   </form>
 </dialog>
 <div id="track-pick" class="hidden"><span id="track-pick-text"></span><span class="row" id="track-pick-buttons"></span></div>
+<div id="offer" class="hidden"><span id="offer-text"></span><span class="row" id="offer-actions"></span></div>
 <div id="banner" class="hidden"><span id="banner-text"></span><span class="row" id="banner-actions"></span></div>
 
 <main>
   <section id="setup" class="hidden">
-    <h1>Track a race</h1>
-    <p>Start this before the race does. The clock starts itself when the game's lap counter goes from 0 to 1, and the car and track are read from the game.</p>
+    <h1 id="setup-title">Track a race</h1>
+    <div class="modes" id="mode-picks" role="group" aria-label="What this session is">
+      <button type="button" data-mode="race">Race</button>
+      <button type="button" data-mode="practice">Practice</button>
+      <button type="button" data-mode="qualifying">Qualifying</button>
+    </div>
+    <p id="setup-intro"></p>
     <div class="panel">
       <div class="fields">
         <label>PS5 address<input id="ip" inputmode="decimal" placeholder="found for you, or 192.168.1.42" autocomplete="off"></label>
-        <label>Race length, hours<input id="hours" inputmode="numeric" value="8"></label>
-        <label>and minutes<input id="minutes" inputmode="numeric" value="0"></label>
-        <label title="A race of a set number of laps needs nothing typed: the game says how many. Fill this in only to say so yourself.">or laps, read from the game<input id="race-laps" inputmode="numeric" placeholder="lap races: leave blank" autocomplete="off"></label>
-        <label>Expected lap time, optional<input id="expected" placeholder="1:15.0" autocomplete="off"></label>
-        <label>Starting tyres, optional<select id="compound"></select></label>
+        <label id="hours-field">Race length, hours<input id="hours" inputmode="numeric" value="8"></label>
+        <label id="minutes-field"><span id="minutes-label">and minutes</span><input id="minutes" inputmode="numeric" value="0"></label>
+        <label id="laps-field" title="A race of a set number of laps needs nothing typed: the game says how many. Fill this in only to say so yourself.">or laps, read from the game<input id="race-laps" inputmode="numeric" placeholder="lap races: leave blank" autocomplete="off"></label>
+        <label id="quali-field" class="hidden">Qualifying length, minutes<input id="quali-minutes" inputmode="numeric" placeholder="optional" autocomplete="off"></label>
+        <label id="expected-field">Expected lap time, optional<input id="expected" placeholder="1:15.0" autocomplete="off"></label>
+        <label><span id="compound-label">Starting tyres, optional</span><select id="compound"></select></label>
         <label class="wide" id="folder-field">Project folder<input id="folder" value="~/gt7-endurance-dashboard" autocomplete="off"></label>
       </div>
       <div class="row" style="align-items: center; margin-top: 12px;">
@@ -369,13 +385,59 @@ td.actions { text-align: right; }
     </div>
     <div class="row">
       <button id="start-button" class="primary" type="button">Start tracking</button>
-      <label class="row" style="flex-direction: row; gap: 6px; align-items: center;"><input id="start-now" type="checkbox" style="width: auto;">The race is already running, start the clock now</label>
+      <label class="row" id="start-now-field" style="flex-direction: row; gap: 6px; align-items: center;" title="Left unticked, a race already under way is joined when its next lap begins, and that lap's time is kept."><input id="start-now" type="checkbox" style="width: auto;">The race is already running: start the clock this instant</label>
     </div>
     <p id="setup-note"></p>
   </section>
 
   <section id="dash" class="hidden">
     <div class="grid" id="grid">
+      <div class="widget" data-w="practice">
+        <div class="eyebrow">Practice: how long each compound lasts<span id="pr-ring"></span></div>
+        <div id="pr-status"></div>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Tyres</th><th>Stints</th><th title="Laps on the compound in all, and the longest stint">Laps</th><th>Best</th><th title="The middle lap time of the laps that count: what a lap on it can be expected to take">Typical lap</th><th>Fuel a lap</th><th title="In each stint that faded, the laps before time began to go">Held for</th><th title="From where the stints faded. With no fade seen, the longest stint, as a least figure">Suggested</th><th title="What you decide. It goes with the tyre life to the race.">Your stint length</th></tr></thead>
+            <tbody id="pr-compounds"></tbody>
+          </table>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Stint</th><th>Tyres</th><th>Laps</th><th>Best</th><th title="Average of the laps that count: not the lap out of the pits or one at a stop">Average</th><th>Fuel a lap</th><th title="The stint lap from which time was lost lap after lap">Fade</th></tr></thead>
+            <tbody id="pr-stints"></tbody>
+          </table>
+        </div>
+        <div class="note">A stint is a run, or the laps between tyre changes. A fade is three laps in a row losing time, or the last three laps more than 0.8% off the stint's best three. The stint length is yours to decide: nothing is applied until you press it or type one.</div>
+        <div class="life-row handover" data-handover="practice">
+          <span>The race next, on this console with these settings:</span>
+          <input data-h="hours" inputmode="numeric" placeholder="h" aria-label="Race length, hours" autocomplete="off">
+          <input data-h="minutes" inputmode="numeric" placeholder="min" aria-label="Race length, minutes" autocomplete="off">
+          <input data-h="laps" inputmode="numeric" placeholder="or laps" aria-label="Race length in laps" title="A lap race can be left blank: the game says how many" autocomplete="off" style="width: 70px;">
+          <button class="small" type="button">Track the race</button>
+        </div>
+      </div>
+
+      <div class="widget" data-w="qualifying">
+        <div class="eyebrow">Qualifying<span id="q-on" style="text-transform: none; letter-spacing: 0;"></span></div>
+        <div class="big" id="q-best">–</div>
+        <div class="sub" id="q-best-note"></div>
+        <div class="chips" id="q-chips"></div>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Run</th><th>Tyres</th><th>Lap</th><th>Time</th><th></th></tr></thead>
+            <tbody id="q-rows"></tbody>
+          </table>
+        </div>
+        <div class="note">The first lap of a run is the lap out of the pits and does not count. Tyres carry over from run to run: tap the tyre buttons when they are changed.</div>
+        <div class="life-row handover" data-handover="qualifying">
+          <span>The race next, on this console with these settings:</span>
+          <input data-h="hours" inputmode="numeric" placeholder="h" aria-label="Race length, hours" autocomplete="off">
+          <input data-h="minutes" inputmode="numeric" placeholder="min" aria-label="Race length, minutes" autocomplete="off">
+          <input data-h="laps" inputmode="numeric" placeholder="or laps" aria-label="Race length in laps" title="A lap race can be left blank: the game says how many" autocomplete="off" style="width: 70px;">
+          <button class="small" type="button">Track the race</button>
+        </div>
+      </div>
+
       <div class="widget" data-w="laps_to_go">
         <div class="eyebrow" id="headline-label">Laps to go</div>
         <div class="big" id="laps-to-go">–</div>
@@ -630,17 +692,20 @@ function ring(code, size = "") {
 
 // layout: which widgets are shown, in what order and how wide, kept on this device
 
+// modes says which kinds of session a widget is for; left out, it is for all of them
 const WIDGETS = [
-  { id: "laps_to_go", name: "Laps to go", span: 4 },
+  { id: "practice", name: "Practice: stint length by compound", span: 12, modes: ["practice"] },
+  { id: "qualifying", name: "Qualifying: best lap and runs", span: 7, modes: ["qualifying"] },
+  { id: "laps_to_go", name: "Laps to go", span: 4, modes: ["race", "qualifying"] },
   { id: "tyre_surface", name: "Tyre surface", span: 5 },
-  { id: "time_remaining", name: "Time remaining", span: 3 },
+  { id: "time_remaining", name: "Time remaining", span: 3, modes: ["race", "qualifying"] },
   { id: "tyre_pad", name: "Tyres on the car", span: 5, compact: true },
   { id: "stint_delta", name: "Stint delta", span: 7 },
   { id: "live_delta", name: "Live delta", span: 12 },
-  { id: "next_stop", name: "Next stop", span: 3 },
-  { id: "fuel_to_flag", name: "Fuel to the flag", span: 3 },
-  { id: "tyre_life", name: "Tyre life", span: 3 },
-  { id: "stops_to_flag", name: "Stops to the flag", span: 3 },
+  { id: "next_stop", name: "Next stop", span: 3, modes: ["race"] },
+  { id: "fuel_to_flag", name: "Fuel to the flag", span: 3, modes: ["race"] },
+  { id: "tyre_life", name: "Tyre life", span: 3, modes: ["race"] },
+  { id: "stops_to_flag", name: "Stops to the flag", span: 3, modes: ["race"] },
   { id: "laps_completed", name: "Laps completed", span: 2 },
   { id: "last_lap", name: "Last lap", span: 2 },
   { id: "overall_average", name: "Overall average", span: 2 },
@@ -652,9 +717,9 @@ const WIDGETS = [
   { id: "pit_stops", name: "Pit stops", span: 5 },
   { id: "current_lap", name: "Current lap", span: 2, show: false },
   { id: "rolling_average", name: "Rolling average", span: 2, show: false },
-  { id: "pace_calculator", name: "Pace calculator", span: 6, show: false },
+  { id: "pace_calculator", name: "Pace calculator", span: 6, show: false, modes: ["race"] },
   { id: "tyre_sets", name: "Tyre sets, as entered", span: 8, show: false },
-  { id: "race_rules", name: "Race rules", span: 4, show: false },
+  { id: "race_rules", name: "Race rules", span: 4, show: false, modes: ["race"] },
 ];
 const LAYOUT_KEY = "layout.1";
 function defaultLayout() {
@@ -695,7 +760,8 @@ function applyLayout() {
     const node = grid.querySelector(`[data-w="${item.id}"]`);
     if (!node) continue;
     if (reorder) grid.append(node);
-    node.classList.toggle("hidden", !item.show);
+    const modes = WIDGETS.find((w) => w.id === item.id)?.modes;
+    node.classList.toggle("hidden", !item.show || Boolean(modes && !modes.includes(app.mode || "race")));
     node.classList.toggle("compact", Boolean(item.compact));
     const span = mode === "wide" ? item.span : mode === "mid" ? (item.span <= 2 ? 2 : item.span <= 6 ? 3 : 6) : (item.span <= 3 ? 1 : 2);
     node.style.gridColumn = `span ${span}`;
@@ -854,7 +920,7 @@ function renderStint(state) {
   // fuel
   setText("s-fuel", racing && fuel?.laps_in_tank != null ? `${fuel.laps_in_tank.toFixed(1)} laps` : "–", true);
   const fuelNotes = [];
-  if (fuel?.per_lap != null) fuelNotes.push(`${fuel.per_lap.toFixed(2)} l a lap over the last ${fuel.laps_used}`);
+  if (fuel?.per_lap != null) fuelNotes.push(fuel.expected ? `${fuel.per_lap.toFixed(2)} l a lap, from practice until a lap here measures it` : `${fuel.per_lap.toFixed(2)} l a lap over the last ${fuel.laps_used}`);
   else fuelNotes.push("fuel use is measured from two normal laps in a row");
   if (racing && fuel?.last_lap != null) fuelNotes.push(`reaches the end of lap ${fuel.last_lap}`);
   if (racing && fuel?.short_by != null) fuelNotes.push(fuel.short_by > 0 ? `${fuel.short_by.toFixed(1)} l short of the flag` : "enough for the flag");
@@ -1408,6 +1474,142 @@ function actionButton(label, handler, className = "") {
 
 // rendering
 
+// practice: what the stints on each compound say, and the driver's own decision beside it
+function renderPractice(state) {
+  const found = state.practice;
+  if (!found) return;
+  const running = state.session.status === "running";
+  const now = found.stints.find((stint) => stint.current);
+  const status = $("pr-status");
+  $("pr-ring").replaceChildren(...(now?.compound ? [ring(now.compound, "small")] : []));
+  if (!found.stints.length || !now) status.textContent = running ? "No laps yet." : "Waiting for the first run.";
+  else if (!now.compound) status.replaceChildren(el("strong", "bad-text", "Say which tyres are on. "), document.createTextNode("Tap the compound on the tyre buttons: stints are compared by compound."));
+  else if (now.fading_since != null) status.replaceChildren(
+    el("strong", "bad-text", `Losing time since lap ${now.fading_since} of this stint. `),
+    document.createTextNode(`${plural(Math.max(1, now.fading_since - 1), "lap")} held the pace on ${NAMES[now.compound] || now.compound}${now.drop_percent != null ? `; the last three are ${now.drop_percent.toFixed(1)}% off the best three` : ""}.`));
+  else status.replaceChildren(
+    el("strong", "", `${NAMES[now.compound] || now.compound}, ${plural(now.laps, "lap")} into this stint. `),
+    document.createTextNode(now.counted > 3 ? "Holding its pace." : "Too few laps yet to say whether it holds."));
+
+  // rebuilt only when what it shows changes, so a number being typed is not swept away
+  const key = JSON.stringify([found.compounds, found.stints, app.sample]);
+  if (key === app.practiceKey) return;
+  app.practiceKey = key;
+  const fuel = (litres) => litres == null ? "–" : `${litres.toFixed(2)} l`;
+  $("pr-compounds").replaceChildren(...found.compounds.map((c) => {
+    const row = el("tr");
+    const name = el("td");
+    name.append(ring(c.compound, "small"), document.createTextNode(` ${c.name}`));
+    const held = el("td", "num", c.useful.length ? c.useful.map((n) => plural(n, "lap")).join(", ") : c.longest > 3 ? "no fade seen" : "–");
+    const suggested = el("td", "num");
+    if (c.suggested) {
+      suggested.append(el("strong", "projection-text", c.suggested.why === "fading" ? plural(c.suggested.laps, "lap") : `${c.suggested.laps}+ laps`));
+      suggested.title = c.suggested.why === "fading"
+        ? "The laps before the fade, from the stints that faded: the middle of them"
+        : "No stint on it has faded yet, so it lasts at least as long as the longest";
+    } else suggested.textContent = "more laps needed";
+    const mine = el("td", "num");
+    const input = el("input");
+    input.inputMode = "numeric";
+    input.autocomplete = "off";
+    input.placeholder = "not set";
+    input.value = c.entered ?? "";
+    input.style.width = "84px";
+    input.setAttribute("aria-label", `Your stint length on ${c.name}, laps`);
+    input.disabled = app.sample;
+    input.onchange = () => { const laps = parseInt(input.value, 10); send({ cmd: "tyre_life", compound: c.compound, laps: laps >= 1 ? laps : null }); };
+    mine.append(input);
+    if (c.suggested && c.suggested.laps !== c.entered && !app.sample) {
+      mine.append(document.createTextNode(" "), actionButton(`Use ${c.suggested.laps}`, () => send({ cmd: "tyre_life", compound: c.compound, laps: c.suggested.laps }), "small"));
+    }
+    row.append(name, el("td", "num", String(c.stints)), el("td", "num", `${c.laps}, longest ${c.longest}`), el("td", "time", lap(c.best_ms)), el("td", "num", lap(c.pace_ms, 1)), el("td", "num", fuel(c.fuel_per_lap)), held, suggested, mine);
+    return row;
+  }));
+  if (!found.compounds.length) {
+    const empty = el("tr"), cell = el("td", "", "Nothing by compound yet: say which tyres are on, and drive a stint on them.");
+    cell.colSpan = 9;
+    cell.style.color = "var(--dim)";
+    cell.style.whiteSpace = "normal";
+    empty.append(cell);
+    $("pr-compounds").replaceChildren(empty);
+  }
+  $("pr-stints").replaceChildren(...found.stints.map((stint, index) => {
+    const row = el("tr");
+    const name = el("td");
+    if (stint.compound) name.append(ring(stint.compound, "small"));
+    else name.append(el("span", "tag", "not said"));
+    if (stint.current) name.append(el("span", "tag", "on now"));
+    const fade = el("td", "num", stint.fading_since != null ? `from lap ${stint.fading_since}` : stint.counted > 3 ? "none" : "–");
+    if (stint.fading_since != null) fade.classList.add("bad-text");
+    row.append(el("td", "num", `${index + 1}${stint.from_lap > 1 ? ` (from lap ${stint.from_lap})` : ""}`), name, el("td", "num", String(stint.laps)), el("td", "time", lap(stint.best_ms)), el("td", "num", lap(stint.average_ms, 1)), el("td", "num", fuel(stint.fuel_per_lap)), fade);
+    return row;
+  }));
+}
+
+// qualifying: the best lap, and each run's laps
+function renderQualifying(state) {
+  const q = state.qualifying;
+  if (!q) return;
+  const words = { out: "on the lap out of the pits", timed: "on a timed lap", pits: "in the pits" };
+  $("q-on").textContent = q.on ? `run ${q.run}, ${words[q.on]}` : "";
+  $("q-best").textContent = q.best ? lap(q.best.ms) : "–";
+  $("q-best-note").textContent = q.best ? `best lap: run ${q.best.run}, lap ${q.best.lap}` : "No timed lap yet";
+  const chips = [];
+  if (q.theoretical_best_ms != null && q.best) chips.push(`best sectors add up to ${lap(q.theoretical_best_ms)}, ${((q.best.ms - q.theoretical_best_ms) / 1000).toFixed(3)} s under it`);
+  for (const run of q.runs) if (run.best_ms != null && q.runs.length > 1) chips.push(`run ${run.run}${run.compound ? ` ${run.compound}` : ""}: ${lap(run.best_ms)}`);
+  $("q-chips").replaceChildren(...chips.map((text) => el("span", "chip", text)));
+  const rows = [];
+  for (const run of [...q.runs].reverse()) {
+    for (const timed of [...run.laps].reverse()) {
+      const row = el("tr", q.best && timed.id === q.best.lap_id ? "best" : timed.counts ? "" : "uncounted");
+      const tyres = el("td");
+      if (run.compound) tyres.append(ring(run.compound, "small"));
+      const what = el("td");
+      if (timed.out) what.append(el("span", "tag", "out lap"));
+      else if (!timed.counts) what.append(el("span", "tag", "not counted"));
+      else if (q.best && timed.id === q.best.lap_id) what.append(el("span", "tag due", "best"));
+      row.append(el("td", "num", String(run.run)), tyres, el("td", "num", String(timed.number)), el("td", "time", lap(timed.ms)), what);
+      rows.push(row);
+    }
+  }
+  $("q-rows").replaceChildren(...rows);
+}
+
+// a race in a car and at a track that were practised: what practice found, to take or leave
+function renderOffer(state) {
+  const offer = app.sample ? null : state.practice_offer;
+  $("offer").classList.toggle("hidden", !offer);
+  const key = JSON.stringify(offer);
+  if (!offer || key === app.offerKey) { if (!offer) app.offerKey = null; return; }
+  app.offerKey = key;
+  const parts = [];
+  for (const [code, laps] of Object.entries(offer.tyre_life)) parts.push(`${NAMES[code] || code} ${plural(laps, "lap")}`);
+  if (offer.expected_lap_ms != null) parts.push(`a ${lap(offer.expected_lap_ms, 1)} lap${offer.expected_on ? ` on ${offer.expected_on}` : ""}`);
+  if (offer.fuel_per_lap != null) parts.push(`${offer.fuel_per_lap.toFixed(2)} l of fuel a lap`);
+  const when = offer.created_wall_ms ? ` on ${new Date(offer.created_wall_ms).toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : "";
+  $("offer-text").replaceChildren(el("b", "", `Practice in this car at this track${when} (${plural(offer.laps, "lap")}) found: `), document.createTextNode(`${parts.join(", ")}.`));
+  $("offer-actions").replaceChildren(
+    actionButton("Start the race from these", () => send({ cmd: "use_practice" }), "primary small"),
+    actionButton("No", () => send({ cmd: "decline_practice" }), "small"));
+}
+
+// the start form: what kind of session this is decides what it asks for
+const MODE_TEXT = {
+  race: ["Track a race", "Start this before the race does. The clock starts itself when the game's lap counter goes from 0 to 1, and the car and track are read from the game. Started with the race already running, it joins at the next lap."],
+  practice: ["Track a practice session", "Say which tyres are on and drive stints. The tracker says when a stint is losing time lap after lap and suggests a stint length for each compound; you decide. What it finds is offered to the race in the same car at the same track."],
+  qualifying: ["Track a qualifying session", "Each run is a lap out of the pits and then timed laps. The best lap and each run are shown, tyres carry from run to run, and one press hands over to the race when qualifying ends."],
+};
+function setMode(mode) {
+  app.formMode = MODE_TEXT[mode] ? mode : "race";
+  store.set("mode", app.formMode);
+  for (const button of $("mode-picks").children) button.setAttribute("aria-pressed", String(button.dataset.mode === app.formMode));
+  [$("setup-title").textContent, $("setup-intro").textContent] = MODE_TEXT[app.formMode];
+  const race = app.formMode === "race";
+  for (const id of ["hours-field", "minutes-field", "laps-field", "start-now-field"]) $(id).classList.toggle("hidden", !race);
+  $("quali-field").classList.toggle("hidden", app.formMode !== "qualifying");
+  $("compound-label").textContent = race ? "Starting tyres, optional" : "Tyres on the car";
+}
+
 function render() {
   const state = app.state;
   $("setup").classList.toggle("hidden", Boolean(state) || !app.desktop?.fs);
@@ -1428,6 +1630,11 @@ function render() {
   if (!state) return;
 
   const { session, link, live, pace, projection, laps } = state;
+  const mode = session.mode || "race";
+  if (mode !== app.mode) { app.mode = mode; applyLayout(); }
+  $("place-pill").classList.toggle("hidden", !live?.position);
+  if (live?.position) $("place-pill").textContent = `P${live.position}${live.cars ? ` / ${live.cars}` : ""}`;
+  renderOffer(state);
   $("car").textContent = session.car || (session.car_code ? `Car ${session.car_code}` : "Car not identified yet");
   $("track").textContent = session.track ? `  at ${session.track}` : "  track not identified yet";
 
@@ -1445,13 +1652,17 @@ function render() {
   const paceText = projection.pace_ms == null ? "" : `at ${lap(projection.pace_ms, 1)} (${paceSource(projection)})`;
   big.style.color = "";
   if (session.status === "not_started") {
-    label.textContent = "Waiting for the race to start";
+    label.textContent = mode === "race" ? "Waiting for the race to start" : "Waiting for the car to be on track";
     big.textContent = "–";
-    sub.textContent = session.armed_lap_count >= 1
-      ? `The game is already on lap ${session.armed_lap_count}. The clock will start at the next race start. To start it now, end this session and tick the box on the start screen.`
-      : "The clock starts when the lap counter goes from 0 to 1.";
+    sub.textContent = mode !== "race"
+      ? "Recording starts when the car leaves the pits, or at once if it is already lapping."
+      : session.armed_lap_count >= 1 && session.joins_under_way === false
+        ? `The game is on lap ${session.armed_lap_count} of the session before. The clock starts when the race does.`
+        : session.armed_lap_count >= 1
+          ? `The game is already on lap ${session.armed_lap_count}. The session joins the race when the next lap begins, and keeps this lap's time.`
+          : "The clock starts when the lap counter goes from 0 to 1.";
   } else if (session.finished || session.status === "ended") {
-    label.textContent = session.finished ? "Race complete" : "Session ended";
+    label.textContent = !session.finished ? "Session ended" : mode === "qualifying" ? "Qualifying over" : "Race complete";
     big.textContent = String(laps.length);
     big.style.color = "var(--ink)";
     sub.textContent = `${plural(laps.length, "lap")} recorded`;
@@ -1465,9 +1676,10 @@ function render() {
     if (projection.stops_included) chips.push([`includes ${plural(projection.stops_included, "stop")} still to make, ${(at.pit_loss_ms / 1000).toFixed(0)} s in all`, true]);
     else if (at.pit_loss_ms) chips.push([`includes ${Math.round(at.pit_loss_ms / 1000)} s of planned pit stops`, false]);
   } else if (at) {
-    label.textContent = "Laps to go";
+    // in qualifying a lap begun before the time runs out still counts, as at the flag in a race
+    label.textContent = mode === "qualifying" ? "Laps you can still begin" : "Laps to go";
     big.textContent = String(at.laps_to_go);
-    sub.replaceChildren(el("strong", "", `${at.total_at_flag} at the flag`), document.createTextNode(` ${paceText}`));
+    sub.replaceChildren(el("strong", "", mode === "qualifying" ? "this lap included" : `${at.total_at_flag} at the flag`), document.createTextNode(` ${paceText}`));
     if (at.lap_in_progress_at_expiry) chips.push([`${at.laps_before_time_runs_out} before the time runs out, plus the lap in progress then`, true]);
     if (at.overrun_ms != null) chips.push([`last lap ends about ${Math.round(at.overrun_ms / 1000)} s after time is up`, true]);
     if (projection.fewest.laps_to_go !== projection.most.laps_to_go) chips.push([`${projection.fewest.laps_to_go} to ${projection.most.laps_to_go} across recent lap times`, true]);
@@ -1480,9 +1692,11 @@ function render() {
   } else {
     label.textContent = "Laps to go";
     big.textContent = "–";
-    sub.textContent = session.duration_ms == null && !session.race_laps
-      ? "No race length was given and the game reports no lap count, so this is a timed race the tracker cannot count down. Laps, sectors and fuel are still recorded."
-      : "No projection until one full lap has been timed.";
+    sub.textContent = mode === "qualifying" && session.duration_ms == null
+      ? "No qualifying length was given, so nothing counts down. The laps are below."
+      : session.duration_ms == null && !session.race_laps
+        ? "No race length was given and the game reports no lap count, so this is a timed race the tracker cannot count down. Laps, sectors and fuel are still recorded."
+        : "No projection until one full lap has been timed.";
   }
   $("headline-chips").replaceChildren(...chips.map(([text, amber]) => el("span", amber ? "chip amber" : "chip", text)));
 
@@ -1499,7 +1713,7 @@ function render() {
       ? `${session.race_laps} lap race`
       : `${clock(session.elapsed_ms)} elapsed, ${done} of ${plural(session.race_laps, "lap")} done`;
   } else {
-    timeLabel.textContent = "Time remaining";
+    timeLabel.textContent = mode === "qualifying" ? "Qualifying time left" : "Time remaining";
     $("time-left").textContent = clock(session.remaining_ms);
     $("time-left").classList.remove("projection-text");
     $("progress").style.width = session.elapsed_ms == null || !session.duration_ms ? "0%" : `${Math.min(100, 100 * session.elapsed_ms / session.duration_ms)}%`;
@@ -1509,7 +1723,12 @@ function render() {
         ? `${clock(session.duration_ms)} race`
         : `${clock(session.elapsed_ms)} elapsed of ${clock(session.duration_ms)}`;
   }
-  $("adjust-chip").textContent = session.clock_adjust_ms ? `clock shifted ${session.clock_adjust_ms > 0 ? "+" : ""}${session.clock_adjust_ms / 1000} s` : "clock not shifted";
+  // a race joined after its start has a clock worked out from one lap time, not one that was watched
+  const estimated = mode === "race" && session.joined_on_lap != null;
+  $("adjust-chip").textContent = estimated ? `joined on lap ${session.joined_on_lap}: the clock is an estimate`
+    : session.clock_adjust_ms ? `clock shifted ${session.clock_adjust_ms > 0 ? "+" : ""}${session.clock_adjust_ms / 1000} s` : "clock not shifted";
+  $("adjust-chip").classList.toggle("amber", estimated);
+  $("adjust-chip").title = estimated ? "The start was not seen. The laps before the join were taken to be as long as the one that ended there. Line the clock up with the game's using the buttons." : "";
 
   // tiles
   setText("t-completed", String(laps.length));
@@ -1534,6 +1753,8 @@ function render() {
   renderLiveDelta(state.delta);
   renderFuelFlag(state);
   renderTyreStints(state);
+  renderPractice(state);
+  renderQualifying(state);
 
   renderLaps(laps, pace.fastest_ms);
   renderScenarios(state.scenarios);
@@ -1730,10 +1951,13 @@ function onMessage(message) {
 function sessionRequest() {
   const minutes = (parseInt($("hours").value, 10) || 0) * 60 + (Number($("minutes").value) || 0);
   const expected = parseLap($("expected").value);
-  const request = { cmd: "new", ip: $("ip").value.trim(), start_now: $("start-now").checked };
+  const mode = app.formMode || "race";
+  const request = { cmd: "new", mode, ip: $("ip").value.trim(), start_now: mode === "race" && $("start-now").checked };
   // a lap race needs no time, and the laps can be left for the game to say
   const raceLaps = parseInt($("race-laps").value, 10);
-  if (raceLaps > 0) request.laps = raceLaps;
+  if (mode === "qualifying") { const length = Number($("quali-minutes").value) || 0; if (length > 0) request.minutes = length; }
+  else if (mode === "practice") { /* runs for as long as the driver likes */ }
+  else if (raceLaps > 0) request.laps = raceLaps;
   else if (minutes > 0) request.minutes = minutes;
   if (expected && !Number.isNaN(expected)) request.expected_lap_ms = expected;
   if ($("compound").value) request.compound = $("compound").value;
@@ -1909,8 +2133,8 @@ async function startTracker(autoResume = false) {
   const request = sessionRequest();
   if (!ADDRESS.test(ip)) { $("setup-note").textContent = "Press Find my PS5, or enter its address: four numbers separated by dots."; return; }
   // a race length may be left out: a lap race gets its length from the game
-  if (request.minutes != null && !(request.minutes > 0 && request.minutes <= 1440)) { $("setup-note").textContent = "Race length must be between 1 minute and 24 hours, or left at zero for a race of a set number of laps."; return; }
-  if ($("race-laps").value.trim() && !(request.laps > 0 && request.laps <= 2000)) { $("setup-note").textContent = "Laps must be a number from 1 to 2000, or left blank."; return; }
+  if (request.minutes != null && !(request.minutes > 0 && request.minutes <= 1440)) { $("setup-note").textContent = request.mode === "qualifying" ? "Qualifying length must be between 1 minute and 24 hours, or left blank." : "Race length must be between 1 minute and 24 hours, or left at zero for a race of a set number of laps."; return; }
+  if (request.mode === "race" && $("race-laps").value.trim() && !(request.laps > 0 && request.laps <= 2000)) { $("setup-note").textContent = "Laps must be a number from 1 to 2000, or left blank."; return; }
   if (Number.isNaN(parseLap($("expected").value))) { $("setup-note").textContent = "Write the expected lap time like 1:15.0, or leave it empty."; return; }
   for (const id of ["ip", "hours", "minutes", "expected", "folder", "compound"]) store.set(id, $(id).value);
   $("setup-note").textContent = "";
@@ -2094,6 +2318,19 @@ $("life-up").onclick = () => nudgeLife(1);
 $("life-input").onchange = () => { const laps = parseInt($("life-input").value, 10); setLife(laps >= 1 ? laps : null); $("life-input").blur(); };
 $("s-stops-use").onclick = () => { $("c-stops").value = String(app.state?.stint?.stops_needed ?? 0); $("c-loss").focus(); askCalculator(); };
 for (const id of ["ip", "hours", "minutes", "expected", "folder", "compound"]) $(id).value = store.get(id, $(id).value);
+for (const button of $("mode-picks").children) button.onclick = () => setMode(button.dataset.mode);
+setMode(store.get("mode", "race"));
+// practice or qualifying is over: the race takes over on the same console, nothing typed again
+for (const row of document.querySelectorAll("[data-handover]")) {
+  const field = (name) => row.querySelector(`[data-h="${name}"]`);
+  row.querySelector("button").onclick = () => {
+    const minutes = (parseInt(field("hours").value, 10) || 0) * 60 + (Number(field("minutes").value) || 0);
+    const laps = parseInt(field("laps").value, 10);
+    const command = { cmd: "handover" };
+    if (laps > 0) command.laps = laps; else if (minutes > 0) command.minutes = minutes;
+    send(command);
+  };
+}
 $("start-button").onclick = () => startTracker(false);
 $("find-button").onclick = () => findConsole();
 $("find-ps5").onclick = () => askForConsoles(true);

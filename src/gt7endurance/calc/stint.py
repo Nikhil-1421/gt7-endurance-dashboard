@@ -125,13 +125,16 @@ def _drop(laps: list[StintLap]) -> tuple[int | None, Fraction | None]:
                                     for ms, reason in zip(lap.sectors, lap.left_out))]
     if len(clean) <= WINDOW:
         return None, None
-    windows = [(clean[i + WINDOW - 1][0], Fraction(sum(ms for _, ms in clean[i:i + WINDOW]), WINDOW))
+    windows = [(clean[i:i + WINDOW], Fraction(sum(ms for _, ms in clean[i:i + WINDOW]), WINDOW))
                for i in range(len(clean) - WINDOW + 1)]
     since, best = None, windows[0][1]
-    for stint_lap, average in windows:
+    for laps_in, average in windows:
         best = min(best, average)
         if average - best > best * FADE_DROP:
-            since = since or stint_lap
+            # the average lags the laps in it: the fade began on the first of them that was
+            # itself that far off, which is the last of them if none was
+            since = since or next((stint_lap for stint_lap, ms in laps_in
+                                   if ms - best > best * FADE_DROP), laps_in[-1][0])
         else:
             since = None
     return since, (windows[-1][1] - best) / best
@@ -155,3 +158,24 @@ def suggested_life(done: int, entered: int | None, fading_since: int | None,
     else:
         return None
     return None if suggestion == entered else (suggestion, why)
+
+
+# a stint this long with no fade seen says the tyres last at least that long
+LONG_ENOUGH = WINDOW + 1
+
+
+def practice_life(stints: list[tuple[int, int | None]]) -> tuple[int, str] | None:
+    """a stint length for one compound from the practice stints run on it.
+
+    each stint is its laps and the stint lap it began fading on, or None. where
+    stints faded, the laps before the fade are the useful ones: the middle of
+    those, the lower of two. where none did, the longest stint is a least
+    figure. stints too short to show a fade say nothing.
+    """
+    useful = sorted(max(1, since - 1) for _, since in stints if since is not None)
+    if useful:
+        return useful[(len(useful) - 1) // 2], "fading"
+    longest = max((laps for laps, _ in stints), default=0)
+    if longest >= LONG_ENOUGH:
+        return longest, "no fade yet"
+    return None

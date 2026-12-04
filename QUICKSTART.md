@@ -38,7 +38,8 @@ back.
    The race's settings (required tyres, refuelling speed, pit stops) are optional and
    sharpen the projections.
 4. Press **Start tracking** before the race starts. The clock starts itself when the
-   race does, and the car and track are read from the game.
+   race does, and the car and track are read from the game. If the race is already
+   running, the app joins it when the next lap begins.
 5. **Phone** shows an address and a code for following the race on a phone on the same
    Wi-Fi, and for picking tyres in the pits.
 
@@ -54,8 +55,14 @@ back.
 - If the track is not recognised after the first lap, pick it from the list that appears
   at the top of the dashboard.
 - Only one PlayStation is followed at a time.
-- Timed races and races of a set number of laps are both followed. Practice and
-  qualifying sessions are not yet.
+- Timed races and races of a set number of laps are both followed.
+- **Practice** and **Qualifying**, chosen at the top of the start screen, are sessions
+  of their own. Practice suggests a stint length for each tyre compound and you decide
+  it; the race in the same car at the same track is then offered what practice found.
+  Qualifying shows your best lap and each run. Both end with **Track the race**, which
+  starts the race session without anything being typed again.
+- If you restart a race from the pause menu, the app ends the session it was recording
+  and waits for the new start with the same settings.
 
 ## From source
 
