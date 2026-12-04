@@ -413,12 +413,12 @@ do in the game while recording.
 9. **Packet C.** A `C` heartbeat alone, from the first heartbeat, produces 368-byte
    packets (the calibration recordings), and the value at 0x15C is the lap clock. Asked
    for A and then C together every second, the PS5 sent only 296-byte packets (seven
-   sessions, 144,771 packets, on 2026-12-04). Asked for one kind at a time, it still sent
-   A, most likely because the console search had asked for A moments earlier and the
-   receiver then kept asking for what was arriving. Still open: whether a `C` heartbeat
-   changes a stream already running as A, or the kind is fixed by the first heartbeat
-   until the stream lapses; and the surface under each wheel (0x158) and the car's
-   category (0x16C).
+   sessions, 144,771 packets, on 2026-12-04). Asked for one kind at a time it still sent
+   A while the console search was asking for A moments before the receiver started; once
+   the search asked for C first, the tracker received C (seen on the dashboard, same
+   day). Still open: whether a `C` heartbeat changes a stream already running as A, or
+   the kind is fixed by the first heartbeat until the stream lapses; and the surface
+   under each wheel (0x158) and the car's category (0x16C).
 10. **EV and hybrid fuel.** What do the fuel fields show for those cars?
 11. **Finding the console.** Does the PS5 answer the discovery search and the broadcast
     heartbeat as the sources say? Run `python -m gt7endurance.tools.find` with the PS5

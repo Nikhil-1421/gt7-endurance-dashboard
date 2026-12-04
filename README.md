@@ -465,11 +465,11 @@ packet of the lap time the game then reports. The other fields said to be in tha
 packet, the surface under each wheel and the car's category, are not used until they
 have been checked on the PS5.
 
-On the PS5 so far (2026-12-04) the tracker has only ever received the short packet:
-first when it asked for both kinds together, then when it asked for one at a time but
-the console search had already started a stream of the short kind. Nikhil's capture
-tool, which asks for `C` from its first heartbeat, received the long one throughout.
-`GT7_PACKET=A` in the environment asks for the 296-byte packet only.
+On the PS5 on 2026-12-04 the tracker first received only the short packet: when it
+asked for both kinds together, and again when it asked for one at a time but the console
+search had already started a stream of the short kind. With the search asking for the
+long one first, the tracker received the long packet. `GT7_PACKET=A` in the environment
+asks for the 296-byte packet only.
 
 ## Layout
 
