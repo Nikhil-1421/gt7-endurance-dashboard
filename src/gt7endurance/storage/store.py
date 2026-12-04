@@ -457,6 +457,17 @@ class Store:
             self._db.execute("update sessions set race_laps = ? where id = ?", (laps, session_id))
             self._event(session_id, elapsed_ms, "race_length_set", {"laps": laps, **payload})
 
+    def set_duration(self, session_id: int, duration_ms: int, payload: dict,
+                     elapsed_ms=None) -> None:
+        """the race is this long by the clock: entered once the session existed."""
+        if not 0 < duration_ms <= MAX_DURATION_MS:
+            raise ValueError("a race is up to 24 hours long")
+        with self._db:
+            self._db.execute("update sessions set duration_ms = ? where id = ?",
+                             (duration_ms, session_id))
+            self._event(session_id, elapsed_ms, "race_length_set",
+                        {"duration_ms": duration_ms, **payload})
+
     def set_clock_mode(self, session_id: int, mode: str, payload: dict, elapsed_ms=None) -> None:
         with self._db:
             self._db.execute("update sessions set clock_mode = ? where id = ?", (mode, session_id))

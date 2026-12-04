@@ -369,6 +369,67 @@ def test_laps_taken_for_a_warm_up_can_be_said_to_be_the_race(tmp_path):
     assert asyncio.run(scenario()) == (True, False, False)
 
 
+def test_a_length_typed_for_the_night_does_not_make_races_of_the_laps_between(tmp_path):
+    """a lobby that gives no distance: the driver types it once, and it holds for each
+    race without turning the laps in the room into one."""
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1", "laps": 2})
+        grid = lambda first: packets([(0, None, 120)], first_id=first, speed_mps=0.0)
+        await send(grid(1000))
+        await send(packets([(1, None, 600), (2, 80_000, 600), (3, 79_000, 60)], first_id=1120,
+                           speed_mps=8.0))
+        first = server.state()["session"]
+        # the room: a menu, then out of the pits and round
+        await send(packets([(3, 79_000, 60)], first_id=3000, flags=IN_A_MENU))
+        await send(packets([(0, None, 30), (1, None, 300), (2, 95_000, 60)], first_id=4000,
+                           **MOVING))
+        between = server.state()["session"]
+        # and the next race, from its grid
+        await send(grid(6000))
+        await send(packets([(1, None, 600), (2, 81_000, 30)], first_id=6120, speed_mps=8.0))
+        return server, first, between, server.state()
+
+    server, first, between, second = asyncio.run(scenario())
+    assert (first["id"], first["finished"], first["race_laps"]) == (1, True, 2)
+    assert (between["id"], between["warm_up"], between["race_laps"]) == (2, True, None)
+    assert (second["session"]["id"], second["session"]["warm_up"]) == (3, False)
+    assert second["session"]["race_laps"] == 2 and second["projection"]["at_pace"] is not None
+    assert [e["why"] for n in (2, 3) for e in events(server.store, n, "follows")] == [
+        "race over", "race after a warm-up"]
+
+
+def test_a_race_can_be_given_its_length_once_it_is_running(tmp_path):
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1"})
+        # from a grid, with no distance from the game: a race nothing can be counted down in
+        await send(packets([(0, None, 120)], speed_mps=0.0))
+        await send(packets([(1, None, 600), (2, 80_000, 30)], first_id=1120, speed_mps=8.0))
+        before = server.state()
+        await server.cmd_race_length({"cmd": "race_length", "laps": 4})
+        laps = server.state()
+        # and a warm-up given a length in minutes is the race, on a clock
+        await server.cmd_end({"cmd": "end"})
+        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1"})
+        await send(packets([(0, None, 30), (1, None, 300), (2, 95_000, 60)], first_id=3000,
+                           **MOVING))
+        warm_up = server.state()["session"]
+        await server.cmd_race_length({"cmd": "race_length", "minutes": 20})
+        return server, before, laps, warm_up, server.state()["session"], server.resumed(2)
+
+    server, before, laps, warm_up, timed, again = asyncio.run(scenario())
+    assert (before["session"]["race_laps"], before["projection"]["at_pace"]) == (None, None)
+    assert laps["session"]["race_laps"] == 4 and laps["projection"]["at_pace"] is not None
+    assert events(server.store, 1, "race_length_set") == [{"laps": 4, "by": "driver"}]
+    assert (warm_up["warm_up"], warm_up["duration_ms"], warm_up["remaining_ms"]) == (
+        True, None, None)
+    assert (timed["warm_up"], timed["duration_ms"]) == (False, 1_200_000)
+    assert 0 < timed["remaining_ms"] < 1_200_000
+    # and it holds when the app is started again
+    assert not again.warm_up and again.clock.state.duration_ms == 1_200_000
+
+
 def test_a_race_given_a_length_is_a_race_however_it_starts(tmp_path):
     async def scenario():
         server, said, send, time = rig(tmp_path)

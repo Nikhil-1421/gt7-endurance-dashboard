@@ -73,6 +73,9 @@ START_UNDER_WAY = "joined_under_way"
 # how lap 1 began: from a standstill on a grid, or with the car already moving. told apart
 # by what the car did with the lap counter at 0: stood this long, then went no further than this
 STANDING, ROLLING = "standing", "rolling"
+# why a session follows another by itself, where what it follows was not its own race
+RACE_OVER, ANOTHER_CAR = "race over", "warm-up in another car"
+AFTER_A_RACE = (RACE_OVER, ANOTHER_CAR)
 GRID_STOOD_PACKETS = 60
 GRID_MOVED_M = 50.0
 # practice and qualifying join a run in progress once the car has been on the road, on the
@@ -258,11 +261,7 @@ class SessionTracker:
         # what the car has done with the lap counter at 0: for telling a grid from a pit exit
         self._stood = self._last_stood = 0
         self._moved_m = 0.0
-        # a race that takes over from practice or qualifying on the same console waits for
-        # its own start: the car may still be out on the session before
-        follows = store.last_event(session_id, "follows")
-        self.joins_under_way = follows is None or follows.payload.get("why") not in (
-            PRACTICE, QUALIFYING)
+        self._read_what_it_follows()
         started = store.last_event(session_id, "session_started")
         # the lap the session joined on, when it did not see the start; else None
         self.joined_on_lap = None
@@ -768,8 +767,8 @@ class SessionTracker:
         laps before a race: nothing in the telemetry tells a rolling start of a
         timed race from a car leaving the pits.
         """
-        return packet.total_laps > 0 or self.config.duration_ms is not None \
-            or self.config.race_laps is not None or kind == STANDING
+        given = self.config.duration_ms is not None or self.config.race_laps is not None
+        return packet.total_laps > 0 or (given and self._length_means_race) or kind == STANDING
 
     def _take_as(self, what: str, why: str) -> None:
         self.warm_up = what == "warm_up"
@@ -978,6 +977,40 @@ class SessionTracker:
         if track_id in catalog.tracks():
             self._set_track(track_id, {"by": "carried", "from_session": from_session}, None)
             self._track_detector, self._track_carried_from = TrackDetector(), from_session
+
+    def follow(self, session_id: int, why: str) -> None:
+        """this session takes over from another on the same console."""
+        self.store.log_event(self.session_id, "follows", {"session": session_id, "why": why})
+        self._read_what_it_follows()
+
+    def _read_what_it_follows(self) -> None:
+        follows = self.store.last_event(self.session_id, "follows")
+        why = None if follows is None else follows.payload.get("why")
+        # a race that takes over from practice or qualifying waits for its own start: the
+        # car may still be out on the session before
+        self.joins_under_way = why not in (PRACTICE, QUALIFYING)
+        # a length the driver gave was given for a race. in a session that follows a race
+        # by itself it is still how long the next race is, but not a reason to take
+        # whatever laps come next for that race
+        self._length_means_race = why not in AFTER_A_RACE
+
+    def set_race_length(self, laps: int | None = None, duration_ms: int | None = None) -> None:
+        """the driver says how long the race is, with the session already under way. a
+        warm-up given a length is the race."""
+        if self.config.mode != RACE:
+            raise ValueError("only a race has a length")
+        if self.clock.status == ENDED:
+            raise ValueError("this session has ended")
+        if (laps is None) == (duration_ms is None):
+            raise ValueError("give the race's laps or its minutes, one of them")
+        elapsed = self.clock.real_elapsed_ms()
+        if laps is not None:
+            self.store.set_race_laps(self.session_id, laps, {"by": "driver"}, elapsed)
+        else:
+            self.store.set_duration(self.session_id, duration_ms, {"by": "driver"}, elapsed)
+            self.clock.set_duration(duration_ms)
+        self.config = self.store.session(self.session_id).config
+        self.take_as_race()
 
     def set_expected(self, lap_ms: int | None, fuel_per_lap: float | None, payload: dict) -> None:
         """the lap time and fuel a lap to go by until this session has measured its own."""

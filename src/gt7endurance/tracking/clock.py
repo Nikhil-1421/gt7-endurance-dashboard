@@ -56,6 +56,12 @@ class SessionClock:
             self._anchor_ns = mono_ns() - since_start_ms * 1_000_000
             self.recovered = True
 
+    def set_duration(self, duration_ms: int | None) -> None:
+        """the race turns out to be this long: said once it was already running."""
+        if duration_ms is not None and duration_ms <= 0:
+            raise ValueError("duration must be positive")
+        self._state = replace(self._state, duration_ms=duration_ms)
+
     @property
     def state(self) -> ClockState:
         return self._state

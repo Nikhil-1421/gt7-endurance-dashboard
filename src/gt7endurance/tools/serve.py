@@ -18,6 +18,7 @@ commands (fields in brackets are optional):
      ["start_now"], ["compound"], ["settings"], ["tyre_life"]}
     {"cmd": "handover", ["minutes": ...], ["laps": ...]}
     {"cmd": "take_as_race"}
+    {"cmd": "race_length", "laps": ...} or {"cmd": "race_length", "minutes": ...}
     {"cmd": "use_practice"}
     {"cmd": "decline_practice"}
     {"cmd": "setup", "setup": {["tcs"], ["brake_balance"], ["abs"], ["note"]}}
@@ -118,13 +119,13 @@ from gt7endurance.tracking.clock import RUNNING, wall_clock_ms
 from gt7endurance import catalog
 from gt7endurance.tracking import practice
 from gt7endurance.tracking import tyres as tyre_rules
-from gt7endurance.tracking.session import STANDING, SessionTracker, lap_in_progress
+from gt7endurance.tracking.session import (
+    ANOTHER_CAR, RACE_OVER, STANDING, SessionTracker, lap_in_progress,
+)
 from gt7endurance.tracking.settings import LOBBY_CONDITIONS, describe, parse as parse_settings
 from gt7endurance.web.share import ShareServer, lan_address
 
-RACE_OVER = "race over"
 WARM_UP_OVER = "race after a warm-up"
-ANOTHER_CAR = "warm-up in another car"
 DATABASE = Path("data") / "sessions.db"
 CAPTURES = Path("data") / "captures"
 STATE_INTERVAL_S = 1.0
@@ -495,9 +496,8 @@ class Server:
             # the laps before were driven where what follows them will be, as a rule: the
             # room a warm-up was in is the room its race is in. the first lap checks it
             session.carry_track(old.track_id, old.session_id)
-        self.store.log_event(session.session_id, "follows", {"session": old.session_id, "why": why})
         # after practice or qualifying the race waits for its start, however the car is lapping
-        session.joins_under_way = old.config.mode == RACE
+        session.follow(old.session_id, why)
         # what was decided about practice's figures is not asked again
         for answer in ("practice_used", "practice_declined"):
             given = self.store.last_event(old.session_id, answer)
@@ -856,6 +856,21 @@ class Server:
         cannot be told from a car leaving the pits."""
         self.require_session().take_as_race()
 
+    def race_laps_by(self, session: SessionTracker) -> str | None:
+        if session.config.race_laps is None:
+            return None
+        length = self.store.last_event(session.session_id, "race_length_set")
+        said = None if length is None else length.payload
+        return "game" if said and said.get("by") == "game" and "laps" in said else "driver"
+
+    async def cmd_race_length(self, c: dict) -> None:
+        """how long the race is, said with the session running: for a race the game gives
+        no distance for and none was typed at the start."""
+        minutes = float(c.get("minutes") or 0)
+        self.require_session().set_race_length(
+            laps=int(c["laps"]) if c.get("laps") else None,
+            duration_ms=round(minutes * 60_000) if minutes else None)
+
     async def cmd_tyre_life(self, c: dict) -> None:
         """how many laps the driver expects a set of this compound to last."""
         laps = None if c.get("laps") is None else int(c["laps"])
@@ -1043,6 +1058,8 @@ class Server:
                 # neither, and then nothing is projected
                 "duration_ms": None if session.warm_up else session.config.duration_ms,
                 "race_laps": outlook.race_laps,
+                # whether the game said how many laps, or the driver did
+                "race_laps_by": self.race_laps_by(session),
                 # laps with no race on, in a session set up for races: nothing is counted
                 # down, and the race is followed by itself when its grid forms
                 "warm_up": session.warm_up,

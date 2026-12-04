@@ -465,6 +465,12 @@ td.actions { text-align: right; }
         <div class="big" id="laps-to-go">–</div>
         <div class="sub" id="headline-sub"></div>
         <div class="chips" id="headline-chips"></div>
+        <div class="life-row hidden" id="length-row">
+          <span id="length-ask">How long is this race?</span>
+          <input id="length-value" inputmode="decimal" placeholder="5" aria-label="Length of the race" autocomplete="off">
+          <select id="length-unit" aria-label="Laps or minutes" style="width: auto; padding: 3px 6px;"><option value="laps">laps</option><option value="minutes">minutes</option></select>
+          <button class="small" type="button" id="length-save">Set</button>
+        </div>
       </div>
 
       <div class="widget tyres" data-w="tyre_surface">
@@ -1811,7 +1817,7 @@ function render() {
     label.textContent = "Laps to go";
     big.textContent = String(at.laps_to_go);
     big.style.color = "var(--ink)";
-    sub.replaceChildren(el("strong", "", `of ${session.race_laps}`), document.createTextNode(`, this lap included. The game set the distance.`));
+    sub.replaceChildren(el("strong", "", `of ${session.race_laps}`), document.createTextNode(`, this lap included. ${session.race_laps_by === "driver" ? "You gave the distance." : "The game set the distance."}`));
     if (projection.time_to_flag_ms != null) chips.push([`about ${clock(projection.time_to_flag_ms)} to the flag ${paceText}`, true]);
     if (projection.stops_included) chips.push([`includes ${plural(projection.stops_included, "stop")} still to make, ${(at.pit_loss_ms / 1000).toFixed(0)} s in all`, true]);
     else if (at.pit_loss_ms) chips.push([`includes ${Math.round(at.pit_loss_ms / 1000)} s of planned pit stops`, false]);
@@ -1839,12 +1845,17 @@ function render() {
         : "No projection until one full lap has been timed.";
   }
   $("headline-chips").replaceChildren(...chips.map(([text, amber]) => el("span", amber ? "chip amber" : "chip", text)));
-  if (session.warm_up && session.status === "running" && !app.sample) {
+  const running = session.status === "running" && !app.sample;
+  if (session.warm_up && running) {
     // the one case the tracker cannot tell: a timed race from a rolling start, with no length given
     const race = actionButton("These laps are the race", () => send({ cmd: "take_as_race" }), "small");
-    race.title = "A timed race that starts with the cars already moving looks like a car leaving the pits. Say so here, or give the race's length on the start screen next time.";
+    race.title = "A timed race that starts with the cars already moving looks like a car leaving the pits. Say so here, or give its length just below.";
     $("headline-chips").append(race);
   }
+  // a race the game gives no distance for, and none typed: it can be given here
+  const noLength = mode === "race" && running && session.race_laps == null && session.duration_ms == null;
+  $("length-row").classList.toggle("hidden", !noLength);
+  $("length-ask").textContent = session.warm_up ? "If this is the race, how long is it?" : "How long is this race?";
 
   // time
   const timeLabel = $("time-left").closest(".widget").querySelector(".eyebrow");
@@ -2486,6 +2497,13 @@ for (const row of document.querySelectorAll("[data-handover]")) {
     send(command);
   };
 }
+$("length-save").onclick = () => {
+  const value = Number($("length-value").value);
+  if (!(value > 0)) return;
+  send({ cmd: "race_length", [$("length-unit").value]: value });
+  $("length-value").value = "";
+};
+
 $("su-save").onclick = () => {
   const number = (id) => $(id).value.trim() === "" ? null : Number($(id).value);
   send({ cmd: "setup", setup: { tcs: number("su-tcs"), brake_balance: number("su-bb"), abs: $("su-abs").value || null, note: $("su-note").value.trim() || null } });
