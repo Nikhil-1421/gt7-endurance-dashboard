@@ -1309,3 +1309,64 @@ def test_a_stint_length_is_suggested_from_the_pace_on_the_set(tmp_path):
     assert session.suggested_tyre_life() == (4, "earlier set")
     session.set_tyre_life("RM", 4)
     assert session.suggested_tyre_life() is None
+
+
+# a sleeping computer
+
+
+def test_time_asleep_is_added_back_to_the_clock_when_the_game_agrees(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, config=THREE_HOURS)
+    notices = []
+    session.on_change = notices.append
+    feed(session, time, [(0, None), (1, None)], lap_ms=1_000)
+    session.on_sample(build_sample(1002, 1, received_ns=time.mono))
+    # the computer sleeps for five minutes: the wall clock moves, the monotonic one does not,
+    # and the game goes on counting packets
+    time.wall += 300_000
+    time.advance_ms(2_000)
+    session.on_sample(build_sample(1002 + 18_100, 1, missed=18_099, received_ns=time.mono))
+
+    assert session.clock.elapsed_ms() == 2_000 + 300_000
+    event = [e for e in store.events(session.session_id) if e.type == "computer_slept"][0]
+    assert event.payload == {"asleep_ms": 300_000, "missed_packets": 18_099,
+                             "packet_id": 1002 + 18_100}
+    assert any("asleep for 300 s" in notice for notice in notices)
+    # and only once
+    time.advance_ms(1_000)
+    session.on_sample(build_sample(1002 + 18_160, 1, missed=59, received_ns=time.mono))
+    assert session.clock.elapsed_ms() == 303_000
+
+
+def test_a_wall_clock_that_jumps_with_no_packets_missing_moves_nothing(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, config=THREE_HOURS)
+    feed(session, time, [(0, None), (1, None)], lap_ms=1_000)
+    # someone sets the system clock an hour on; telemetry never stopped
+    time.wall += 3_600_000
+    time.advance_ms(17)
+    session.on_sample(build_sample(1002, 1, received_ns=time.mono))
+    assert session.clock.elapsed_ms() == 17
+    assert "computer_slept" not in event_types(store, session.session_id)
+
+
+def test_packets_lost_on_the_network_with_the_clocks_agreeing_move_nothing(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, config=THREE_HOURS)
+    feed(session, time, [(0, None), (1, None)], lap_ms=1_000)
+    # ten seconds of packets never arrive, and ten seconds pass on both clocks
+    time.advance_ms(10_000)
+    session.on_sample(build_sample(1002 + 600, 1, missed=599, received_ns=time.mono))
+    assert session.clock.elapsed_ms() == 10_000
+    assert "computer_slept" not in event_types(store, session.session_id)
+
+
+def test_the_clock_is_moved_on_by_no_more_than_the_game_counted(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, config=THREE_HOURS)
+    feed(session, time, [(0, None), (1, None)], lap_ms=1_000)
+    # the wall clock says ten minutes, the game only counted one
+    time.wall += 600_000
+    time.advance_ms(1_000)
+    session.on_sample(build_sample(1002 + 3_600, 1, missed=3_599, received_ns=time.mono))
+    assert session.clock.elapsed_ms() == 1_000 + 3_599 * 1001 // 60

@@ -482,8 +482,13 @@ class Store:
 
     def add_pit_stop(self, session_id, duration_ms, source, started_elapsed_ms=None,
                      lap_number=None, run=None, detail=None) -> int:
-        """record a stop. lap_number is the first lap after it; duration is time at a standstill."""
-        if duration_ms <= 0:
+        """record a stop. lap_number is the first lap after it; duration is time at a standstill.
+
+        a stop that was only partly seen has the standstill that was seen, which is none at
+        all when the whole stop was missed.
+        """
+        unseen = duration_ms == 0 and bool((detail or {}).get("partly_seen"))
+        if duration_ms <= 0 and not unseen:
             raise ValueError("pit stop duration must be positive")
         with self._db:
             cursor = self._db.execute(

@@ -21,3 +21,5 @@ gt7endurance = ["data/*.csv", "web/*.html"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "tests"]
+markers = ["soak: an eight-hour simulated race; takes a few minutes, run with -m soak"]
+addopts = "-m 'not soak'"

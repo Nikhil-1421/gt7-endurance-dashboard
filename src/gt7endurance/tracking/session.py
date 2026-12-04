@@ -41,6 +41,8 @@ from gt7endurance.tracking.tyres import TyreAccumulator
 
 GAP_EVENT_PACKETS = 60
 SILENCE_EVENT_NS = 1_000_000_000
+# the wall clock this far ahead of the monotonic one, with packets missing for as long, is sleep
+ASLEEP_MS = 2_000
 TOUCH_INTERVAL_NS = 5_000_000_000
 
 START_ON_LAP_COUNTER = "lap_counter_0_to_1"
@@ -154,6 +156,9 @@ class SessionTracker:
         self._tyres = TyreAccumulator()
         self._progress = LapProgress()
         self._pits = PitDetector()
+        if clock.status == RUNNING:
+            # picked up partway through: fuel above the last level stored means a stop was missed
+            self._pits.resumed(self._fuel_last_known(session), session.tracker.lap_count)
         self._lane = PitLane()
         self._line = RacingLine.from_dict(session.racing_line) if session.racing_line else None
         self._sectors = None
@@ -193,6 +198,17 @@ class SessionTracker:
                 "run": session.tracker.run,
             }, clock.real_elapsed_ms())
         return tracker
+
+    def _fuel_last_known(self, session) -> float | None:
+        """the fuel level at the end of the last lap stored, if nothing is known to have gone in since."""
+        laps = [lap for lap in self.store.laps(self.session_id) if lap.run == session.tracker.run]
+        if not laps or laps[-1].fuel_level is None:
+            return None
+        if any(stop.source == tyre_rules.TELEMETRY and stop.run == laps[-1].run
+               and (stop.lap_number or 0) > laps[-1].lap_number
+               for stop in self.store.pit_stops(self.session_id)):
+            return None
+        return laps[-1].fuel_level
 
     @property
     def car(self) -> str | None:
@@ -290,7 +306,14 @@ class SessionTracker:
         if self.clock.status != RUNNING:
             return
 
+        slept_ms = self._slept_ms(sample)
         elapsed_ms = self.clock.real_elapsed_ms(sample.received_ns)
+        if slept_ms:
+            self.store.log_event(self.session_id, "computer_slept", {
+                "asleep_ms": slept_ms, "missed_packets": sample.missed_before,
+                "packet_id": sample.packet.packet_id}, elapsed_ms)
+            self._notify(f"this computer was asleep for {slept_ms / 1000:.0f} s; the session "
+                         f"clock has been moved on by that")
         self._log_interruptions(sample, elapsed_ms)
         self._identify(sample, elapsed_ms)
 
@@ -452,17 +475,27 @@ class SessionTracker:
         if any(s.source == tyre_rules.TELEMETRY and (s.run, s.lap_number) == (run, first_lap)
                for s in self.store.pit_stops(self.session_id)):
             return
+        detail = {"fuel_added": round(service.fuel_added, 2),
+                  "fuel_seconds": round(service.fuel_packets * 1001 / 60000, 2),
+                  "tyres_changed": service.tyres_changed,
+                  "lap_count": service.lap_count,
+                  "started_packet_id": service.started_packet_id,
+                  "packet_id": service.packet_id}
+        if service.partly_seen:
+            detail["partly_seen"] = True
+            if not service.tyres_changed:
+                # not seen to change is not the same as kept
+                detail["tyres_changed"] = None
         self.store.add_pit_stop(
             self.session_id, stopped_ms, tyre_rules.TELEMETRY,
             started_elapsed_ms=max(0, elapsed_ms - stopped_ms), lap_number=first_lap, run=run,
-            detail={"fuel_added": round(service.fuel_added, 2),
-                    "fuel_seconds": round(service.fuel_packets * 1001 / 60000, 2),
-                    "tyres_changed": service.tyres_changed,
-                    "lap_count": service.lap_count,
-                    "started_packet_id": service.started_packet_id,
-                    "packet_id": service.packet_id})
+            detail=detail)
         if service.tyres_changed:
             self._align_tyres(run, first_lap, elapsed_ms)
+        if service.partly_seen:
+            self._notify(f"pit stop, not all of it seen: at least {service.fuel_added:.1f} l "
+                         f"of fuel went in" + (" and new tyres" if service.tyres_changed else ""))
+            return
         done = [f"{service.fuel_added:.1f} l of fuel"] if service.fuel_added else []
         if service.tyres_changed:
             done.append("new tyres")
@@ -583,6 +616,24 @@ class SessionTracker:
                 clockrate.CONFLICT: "clock: lap times disagree about the game's clock; "
                                     "using real time",
             }[mode])
+
+    def _slept_ms(self, sample: TelemetrySample) -> int:
+        """time the computer was asleep before this packet, with the clock moved on by it.
+
+        the monotonic clock stops during sleep, so afterwards the session clock
+        is behind. two things that do not stop say by how much: the wall clock,
+        and the game, whose packet ids kept counting. the clock is moved on
+        only when both say so, by the lesser of the two.
+        """
+        if sample.missed_before < GAP_EVENT_PACKETS or sample.stream_restarted:
+            return 0
+        ahead_ms = self.clock.drift_ms() or 0
+        game_ms = sample.missed_before * 1001 // 60
+        if ahead_ms < ASLEEP_MS or game_ms < ASLEEP_MS:
+            return 0
+        slept_ms = min(ahead_ms, game_ms)
+        self.clock.catch_up(slept_ms)
+        return slept_ms
 
     def _notify(self, message: str) -> None:
         if self.on_change is not None:
@@ -737,8 +788,9 @@ class SessionTracker:
 
         a stop seen in telemetry gives the time its refuelling took, which is
         taken off its cost to leave the part every stop has. a stop known only
-        from a tyre entry cannot be split, so its whole cost is used. until a
-        stop has been measured, the figures entered as race settings stand in.
+        from a tyre entry cannot be split, so its whole cost is used. a stop that
+        was only partly seen measures neither and is left out. until a stop has
+        been measured, the figures entered as race settings stand in.
         """
         seen = {(s.run, s.lap_number): s.detail or {}
                 for s in self.store.pit_stops(self.session_id)
@@ -746,6 +798,9 @@ class SessionTracker:
         bases, rates = [], []
         for stop, loss in self.stop_losses().items():
             detail = seen.get(stop, {})
+            if detail.get("partly_seen"):
+                # a least figure for the fuel and no time for it: no measure of either
+                continue
             fuel_seconds = detail.get("fuel_seconds") or 0
             if detail.get("fuel_added") and fuel_seconds:
                 rates.append(detail["fuel_added"] / fuel_seconds)

@@ -46,6 +46,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from gt7endurance import __version__
+from gt7endurance.power import KeepAwake
 from gt7endurance.calc import pace as pace_calc
 from gt7endurance.calc.prediction import Prediction, RaceState, predict, required_pace_ms
 from gt7endurance.storage.store import SessionConfig, Store
@@ -127,6 +128,7 @@ class Server:
         self.seq = 0
         self.console_ip: str | None = None
         self.searching: asyncio.Task | None = None
+        self.awake = KeepAwake()
 
     # lifecycle
 
@@ -149,6 +151,7 @@ class Server:
         finally:
             ticker.cancel()
             await self.detach()
+            self.awake.release()
             await self.share.stop()
 
     async def read_commands(self) -> None:
@@ -205,6 +208,9 @@ class Server:
         self.receiver = TelemetryReceiver(ip, TelemetryPipeline(on_sample=session.on_sample),
                                           on_datagram=self.capture.write)
         self.receiver_task = asyncio.create_task(self.receiver.run())
+        if self.awake.how is None and self.awake.hold() is None:
+            emit({"type": "notice", "message": "this computer could not be kept awake from "
+                  "here: set it not to sleep while the race is on"})
 
     async def detach(self) -> None:
         if self.receiver is not None:
@@ -295,6 +301,7 @@ class Server:
             session.end()
         emit(self.state())
         await self.detach()
+        self.awake.release()
         self.session = None
         self.last_state = None
         emit({"type": "notice", "message": "session ended"})
@@ -491,6 +498,8 @@ class Server:
                 if stats else 0,
                 "handler_errors": receiver.handler_errors if receiver else 0,
                 "last_error": receiver.last_error if receiver else None,
+                # how this computer is being kept from sleeping; None when it is not
+                "kept_awake": self.awake.how,
             },
             "session": {
                 "id": session.session_id,
@@ -663,6 +672,10 @@ class Server:
                  if (run, lap) in seen else None,
                  "serviced": not seen[run, lap].detail.get("no_service", False)
                  if (run, lap) in seen else None,
+                 # the stop began or happened while nothing was being received: the fuel is
+                 # a least figure and tyres not seen to change may still have been changed
+                 "partly_seen": bool(seen[run, lap].detail.get("partly_seen"))
+                 if (run, lap) in seen else False,
                  "loss_ms": ms(loss)}
                 for (run, lap), loss in losses.items()
             ],
