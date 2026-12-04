@@ -26,8 +26,12 @@ commands (fields in brackets are optional):
     {"cmd": "tyre_life", "compound": ..., "laps": ... or null}
     {"cmd": "settings", "settings": {...}, ["tyre_life": {compound: laps or null}]}
     {"cmd": "track", "track_id": ...}
+    {"cmd": "catalog"}
     {"cmd": "discover"}
     {"cmd": "console", "ip": ...}
+
+catalog answers with a "catalog" message listing every track in the car and
+track database, for the driver to pick from when the track is not recognised.
 
 discover looks for consoles on the network (telemetry/discover.py) and answers
 with a "consoles" message a couple of seconds later. console points the
@@ -155,6 +159,7 @@ class Server:
         return {
             "type": "hello",
             "version": __version__,
+            "catalog": catalog.revision(),
             "share_port": self.share.port,
             "running_session": None if running is None else {
                 "id": running.id, "car": running.config.car or None,
@@ -412,6 +417,13 @@ class Server:
         """how many laps the driver expects a set of this compound to last."""
         laps = None if c.get("laps") is None else int(c["laps"])
         self.require_session().set_tyre_life(str(c["compound"]), laps)
+
+    async def cmd_catalog(self, c: dict) -> None:
+        """the tracks there are to choose from, for when the car's path names none."""
+        tracks = sorted(catalog.tracks().values(), key=lambda t: (t.venue or t.name, t.name))
+        self.emit({"type": "catalog", "revision": catalog.revision(), "tracks": [
+            {"id": t.id, "name": t.name, "venue": t.venue or t.name, "country": t.country,
+             "sectors": t.sectors} for t in tracks]})
 
     async def cmd_track(self, c: dict) -> None:
         """which layout this is, when two fit what was driven equally well."""

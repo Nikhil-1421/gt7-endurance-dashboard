@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gt7-endurance-dashboard"
-version = "0.2.0"
+version = "0.3.0"
 description = "gt7 endurance race tracking: live telemetry, lap and pit tracking, remaining-lap predictions"
 requires-python = ">=3.10"
 dependencies = ["pycryptodome>=3.15"]
@@ -19,7 +19,7 @@ gt7-endurance = "gt7endurance.tools.app:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-gt7endurance = ["data/*.csv", "web/*.html", "sectors/*.json"]
+gt7endurance = ["data/*.csv", "data/*.json", "web/*.html", "sectors/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

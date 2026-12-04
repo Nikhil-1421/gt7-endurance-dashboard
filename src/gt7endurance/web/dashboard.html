@@ -1415,18 +1415,45 @@ function render() {
   renderLaps(laps, pace.fastest_ms);
   renderScenarios(state.scenarios);
   $("counters").textContent = `${link.accepted.toLocaleString()} packets, ${link.missed} missed, ${link.rejected} rejected`;
-  if (link.last_error && !link.bound) banner(`The tracker cannot open the telemetry port: ${link.last_error}. Is another tracker running?`, true);
+  if (link.last_error && !link.bound) {
+    app.portError = true;
+    banner(`The tracker cannot open the telemetry port: ${link.last_error}. Is another tracker running?`, true);
+  } else if (app.portError && link.bound) {
+    // it got the port after all, as it does when a search for the console was still using it
+    app.portError = false;
+    banner("");
+  }
 }
 
 // two layouts of one circuit can fit what was driven equally well: the driver says which
 function renderTrackPick(state) {
-  const candidates = state && !state.session.track ? state.session.track_candidates || [] : [];
-  const key = candidates.map((c) => c.id).join();
-  $("track-pick").classList.toggle("hidden", !candidates.length);
+  const unnamed = state && !app.sample && !state.session.track;
+  const candidates = unnamed ? state.session.track_candidates || [] : [];
+  // a lap has been completed and the path still names no track: the driver picks from the list
+  const unknown = unnamed && !candidates.length && state.session.status === "running" && state.laps.length >= 1;
+  if (unknown && !app.catalog && !app.catalogAsked) { app.catalogAsked = true; send({ cmd: "catalog" }); }
+  const listed = unknown && app.catalog ? app.catalog.tracks : [];
+  const key = candidates.length ? candidates.map((c) => c.id).join() : listed.length ? `list:${app.catalog.revision}` : "";
+  $("track-pick").classList.toggle("hidden", !key);
   if (key === app.trackKey) return;
   app.trackKey = key;
-  $("track-pick-text").textContent = "Which layout is this? More than one fits what has been driven.";
-  $("track-pick-buttons").replaceChildren(...candidates.map((c) => actionButton(c.name, () => send({ cmd: "track", track_id: c.id }))));
+  if (candidates.length) {
+    $("track-pick-text").textContent = "Which layout is this? More than one fits what has been driven.";
+    $("track-pick-buttons").replaceChildren(...candidates.map((c) => actionButton(c.name, () => send({ cmd: "track", track_id: c.id }))));
+    return;
+  }
+  if (!listed.length) return;
+  $("track-pick-text").textContent = "This track was not recognised. Which is it?";
+  const select = el("select");
+  select.style.width = "auto";
+  select.style.maxWidth = "360px";
+  select.append(new Option("Choose the track…", ""));
+  let group = null;
+  for (const track of listed) {
+    if (!group || group.label !== track.venue) { group = document.createElement("optgroup"); group.label = track.venue; select.append(group); }
+    group.append(new Option(track.name, String(track.id)));
+  }
+  $("track-pick-buttons").replaceChildren(select, actionButton("Use this track", () => { if (select.value) send({ cmd: "track", track_id: Number(select.value) }); }, "small"));
 }
 
 function paceSource(projection) {
@@ -1556,12 +1583,17 @@ function onMessage(message) {
     handler(message);
   } else if (message.type === "consoles") {
     onConsoles(message);
+  } else if (message.type === "catalog") {
+    app.catalog = message;
+    render();
   } else if (message.type === "reply") {
     showAnswer(message);
   } else if (message.type === "notice") {
     logLine(message.message);
     if (message.message === "session ended") { app.state = null; app.endArmed = false; banner(app.desktop?.local ? "Session ended. Its laps are saved on this computer." : "Session ended. Its laps are saved in the project's data folder."); render(); }
   } else if (message.type === "error") {
+    // an older tracker has no track list to give: the page simply offers none
+    if (message.cmd === "catalog") return;
     if (message.cmd === "calc") { $("c-answer").replaceChildren(el("div", "line", message.message)); $("c-answer").classList.remove("hidden"); }
     else if (message.cmd === "discover") { const asked = app.findAsked; resetFindButton(); if (asked) banner(message.message, true); }
     else banner(message.message, true);

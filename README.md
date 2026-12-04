@@ -328,6 +328,34 @@ race runs with the other tests. The eight-hour one takes about three minutes:
 python -m pytest -m soak
 ```
 
+## Car and track database
+
+`src/gt7endurance/data/catalog.json` holds every car and layout in the game: 590 cars
+with maker, country and group, and 122 layouts with venue, country, length, corners and
+sector count. The tracker names the car from it, and when a track is not recognised
+from where the car drives, the dashboard offers the list to pick from.
+
+**After a game update that adds cars or tracks**, from the project folder:
+
+```bash
+python -m gt7endurance.tools.catalog_build
+```
+
+It fetches the public gt7info tables, rebuilds the file, gives it the next revision
+number and says what changed. If nothing changed it writes nothing. Commit the file to
+publish it.
+
+**How a new list reaches people.** The app asks GitHub once a day whether the published
+file is newer than the one it has, and keeps a newer one in its data folder
+(`updates.py`). It sends nothing about the user, and `GT7_NO_UPDATE=1` turns it off.
+What comes back is used only if it is a sound database of the same format, newer, and
+not missing a tenth or more of its cars or tracks.
+
+This only works while the file can be fetched without signing in. **The repository is
+private, so today the check finds nothing** and a new list reaches people with the next
+release instead. Making the repository public, or pointing `URL` in `updates.py` at a
+public copy of the file, turns it on.
+
 ## The game's sectors
 
 GT7 sends no sector times and no distance round the lap. `src/gt7endurance/sectors/`
@@ -390,15 +418,17 @@ src/gt7endurance/calc/
 src/gt7endurance/storage/
     store.py        SQLite: sessions, laps, pit stops, tyre sets, audit log
 src/gt7endurance/sectors/     the game's sectors: map, positioning, delta, slip (not yet wired in)
-src/gt7endurance/catalog.py   car and track tables
+src/gt7endurance/catalog.py   the car and track database
+src/gt7endurance/updates.py   fetch a newer database when one is published
 src/gt7endurance/power.py     keep the computer awake while tracking
-src/gt7endurance/data/        bundled car, track and track-bounds data
+src/gt7endurance/data/        the car and track database, and track-bounds data
 src/gt7endurance/tools/
     find.py         which consoles are on the network
     watch.py        live status in the terminal
     record.py       capture to a file
     track.py        track a session in the terminal
     serve.py        the tracker driven by the dashboard, over a pipe or over http
+    catalog_build.py    rebuild the car and track database after a game update
     sector_capture.py   record a calibration lap and the sector times the game showed
     sector_build.py     build the sector map from the calibration laps
     sector_check.py     check the sector map against the game, live or from a recording
@@ -410,7 +440,7 @@ src/gt7endurance/web/
     phone.html      the phone page
 calibration/        the 33 laps the sector map was built from
 packaging/          pyinstaller recipe and a check for built apps
-tests/              576 tests and an eight-hour simulated race, fixtures (including a
+tests/              594 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why

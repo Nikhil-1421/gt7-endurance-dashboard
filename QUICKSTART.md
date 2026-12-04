@@ -47,6 +47,10 @@ back.
 - Quitting does not end a session. Open the app again and it carries on.
 - Sessions and recordings are kept on your computer, in *GT7 Endurance Tracker* under
   `~/Library/Application Support` on a Mac and under `%APPDATA%` on Windows.
+- Once a day the app asks GitHub whether there is a newer list of cars and tracks. It
+  sends nothing about you or your sessions.
+- If the track is not recognised after the first lap, pick it from the list that appears
+  at the top of the dashboard.
 - Only one PlayStation is followed at a time, and only timed (Endurance) races.
 
 ## From source

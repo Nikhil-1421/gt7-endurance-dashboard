@@ -19,6 +19,7 @@ settings, all optional, as environment variables:
     GT7_DATA_DIR     keep the data somewhere else
     GT7_PORT         the port the dashboard is served on (8378)
     GT7_NO_BROWSER   set to 1 to not open the browser
+    GT7_NO_UPDATE    set to 1 to not ask for a newer car and track list
     GT7_NO_WINDOW    set to 1 to run without the small status window
 """
 
@@ -33,7 +34,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from gt7endurance import __version__
+from gt7endurance import __version__, catalog, updates
 from gt7endurance.tools.serve import Server
 from gt7endurance.web.local import DEFAULT_PORT, PORT_ATTEMPTS, LocalServer
 
@@ -90,6 +91,16 @@ class App:
         if self._loop is not None and self._stop is not None:
             self._loop.call_soon_threadsafe(self._stop.set)
             self._thread.join(STOP_TIMEOUT_S)
+
+    def update_catalog(self) -> None:
+        """ask, in the background, whether there is a newer car and track database."""
+        def ask() -> None:
+            outcome, detail = updates.check(self.folder)
+            if outcome == updates.UPDATED and self._loop is not None and self.tracker is not None:
+                self._loop.call_soon_threadsafe(self.tracker.emit, {
+                    "type": "notice", "message": f"car and track list updated to {detail}"})
+
+        threading.Thread(target=ask, name="catalog-update", daemon=True).start()
 
     def status(self) -> str:
         state = self.tracker.last_state if self.tracker is not None else None
@@ -183,13 +194,18 @@ def main() -> None:
 
     folder = data_folder()
     folder.mkdir(parents=True, exist_ok=True)
+    # a car and track database fetched earlier is used if it is newer than the bundled one
+    catalog.use(folder / "catalog.json")
     app = App(folder, port)
     if app.start() is None:
         (folder / "error.log").write_text(app.error or "the tracker did not start")
         say(f"{NAME} could not start: {app.error}")
         sys.exit(1)
 
-    say(f"{NAME} {__version__}\ndashboard: {app.url}\ndata: {folder}")
+    say(f"{NAME} {__version__}\ndashboard: {app.url}\ndata: {folder}\n"
+        f"cars and tracks: revision {catalog.revision()}")
+    if os.environ.get("GT7_NO_UPDATE") != "1":
+        app.update_catalog()
     if open_browser:
         webbrowser.open(app.url)
     try:

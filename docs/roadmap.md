@@ -33,7 +33,7 @@ download, sign in to, and share laps through.
 |---|---|---|
 | 1 | PS5 discovery and a connection that holds for the whole race | long-run tests built; checks on the PS5 outstanding |
 | 1b | First downloadable release | released as v0.2.0 for macOS and Windows; not yet used against the PS5 |
-| 2 | Car and track database | not started |
+| 2 | Car and track database | built; updates reach people only once the file is public |
 | 3 | Sector maps per track | sector work brought into the repository; not yet wired into the tracker |
 | 4 | Lap traces saved for every lap | not started |
 | 5 | Practice and qualifying modes | not started |
@@ -92,12 +92,28 @@ run. Not yet opened and used against the PS5.
 
 ### 2. Car and track database
 
-- One versioned file of cars and tracks with stable ids, which sector maps, practice
-  results and shared laps are keyed on.
-- Nikhil maintains the content and publishes updates; the app fetches a newer version
-  when there is one.
-- It replaces the bundled track-bounds file from Bornhall/gt7telemetry, which is
-  GPL-3.0. That has to happen before anything goes to an app store.
+Built on 2026-12-04:
+
+- `data/catalog.json`: one numbered file with every car (maker, country, group) and
+  layout (venue, country, length, corners, sector count), keyed by the ids the game
+  uses. Sector maps, practice results and shared laps are to be keyed on the same ids.
+- `tools/catalog_build.py` rebuilds it from the public gt7info tables after a game
+  update and says what changed. Nikhil runs it and commits the file.
+- The app asks once a day for a newer file and keeps it in its data folder
+  (`updates.py`). The repository is private, so nothing can be fetched yet: a new list
+  goes out with the next release until the file has a public home.
+- When the track is not recognised after the first lap, the dashboard offers the whole
+  list, grouped by venue.
+- Sector counts are in the database for 79 of the 122 layouts: 33 from calibration laps
+  and 46 from Nikhil's table. The other 43 have none recorded.
+
+Still to do:
+
+- A public home for the file, which is Nikhil's decision.
+- The GPL-3.0 track-bounds file is still what recognises a track. It goes when the
+  sector map's path matching is wired in at step 3, for the layouts that are calibrated.
+- Three names in the sector table match no layout in the source: Broad Bean Raceway,
+  its reverse, and Nurburgring Endurance II.
 
 ### 3. Sector maps per track
 
