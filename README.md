@@ -9,6 +9,9 @@ and remaining-lap calculations work and are tested, including against PS5 record
 The dashboard app has tracked a 40-minute race at Le Mans with a pit stop. What the
 recordings showed is in [docs/telemetry-protocol.md](docs/telemetry-protocol.md).
 
+Where the project goes from here, and in what order, is in
+[docs/roadmap.md](docs/roadmap.md).
+
 ## Setup
 
 ```bash
@@ -272,6 +275,32 @@ or touch a lap. The page is plain HTTP on the local network with no password, so
 on that Wi-Fi who has the address can see it and can change the entered tyres. Every
 change is in the audit log.
 
+## Long races
+
+A session is meant to run for eight hours without attention.
+
+- **The computer is kept awake** while a session is attached (`caffeinate` on a Mac, a
+  system call on Windows, `systemd-inhibit` on Linux). Closing a laptop's lid still
+  puts it to sleep.
+- **If it sleeps anyway**, the session clock is moved on by the time asleep. The wall
+  clock and the game's own packet count both have to say so. The audit log records it
+  as `computer_slept`.
+- **Closing the app does not end the session.** Reopening it carries on from what is
+  stored. Laps that ended while it was closed are recorded with no time, apart from the
+  last one, which the game still reports.
+- **A pit stop that was not watched from start to finish** is found from the fuel
+  level, which only ever goes up in the pits. It is recorded as partly seen: the fuel is
+  shown as a least figure (≥), the tyres as not seen unless they were seen to change,
+  and the stop is left out of the measured stop time and refuelling rate.
+
+`tests/test_endurance.py` simulates a whole race packet by packet with all of the above
+happening and sets the stored record against what the simulated car did. A forty-minute
+race runs with the other tests. The eight-hour one takes about three minutes:
+
+```bash
+python -m pytest -m soak
+```
+
 ## Layout
 
 ```
@@ -305,6 +334,7 @@ src/gt7endurance/calc/
 src/gt7endurance/storage/
     store.py        SQLite: sessions, laps, pit stops, tyre sets, audit log
 src/gt7endurance/catalog.py   car and track tables
+src/gt7endurance/power.py     keep the computer awake while tracking
 src/gt7endurance/data/        bundled car, track and track-bounds data
 src/gt7endurance/tools/
     find.py         which consoles are on the network
@@ -316,8 +346,10 @@ src/gt7endurance/web/
     share.py        web server for the phone view
     phone.html      the phone page
 app/index.html      the dashboard artifact's page
-tests/              499 tests, fixtures (including a PS5 capture), and a fake console
+tests/              516 tests and an eight-hour simulated race, fixtures (including a
+                    PS5 capture), and a fake console
 docs/
+    roadmap.md              what is being built, in what order, and why
     assessment.md           architecture, feature mapping, gaps, plan
     calculations.md         pace and remaining-lap method, worked examples
     telemetry-protocol.md   packet format, sources, open questions
@@ -331,6 +363,9 @@ docs/
 2. A race with two or more stops, to see the measured stop time carried into the
    projection, and a stint long enough for the tyres to fade.
 3. Qualifying sessions in online lobbies.
-4. Milestone 5: eight-hour reliability runs, history and export.
+4. `python -m gt7endurance.tools.find` on the PS5 with GT7 open, with GT7 closed, and
+   with the console in rest mode.
+5. The first downloadable release.
 
-The full plan is in [docs/assessment.md](docs/assessment.md).
+The order of everything after that is in [docs/roadmap.md](docs/roadmap.md). The
+original plan is in [docs/assessment.md](docs/assessment.md).
