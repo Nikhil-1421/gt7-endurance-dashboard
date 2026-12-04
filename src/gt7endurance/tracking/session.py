@@ -440,8 +440,11 @@ class SessionTracker:
             trace = self._recorder.take()
             traces = {laps[0].lap_number: trace} \
                 if trace is not None and len(laps) == 1 and laps[0].ticks is not None else {}
+            p = sample.packet
+            place = (p.pre_race_position, p.pre_race_car_count) \
+                if p.pre_race_position > 0 and p.pre_race_car_count > 0 else None
             rejected = self.store.record_laps(self.session_id, laps, elapsed_ms, after, tyre_temps,
-                                              sectors, traces)
+                                              sectors, traces, place)
             self._behind_ticks = None
             if laps[-1].boundary_observed:
                 self._progress.lap_completed(whole=len(laps) == 1 and laps[0].ticks is not None)

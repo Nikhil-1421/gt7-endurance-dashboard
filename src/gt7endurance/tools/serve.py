@@ -62,8 +62,11 @@ offer.
 
 when a race session that is running finds the game back on a grid, the race was
 restarted or another began. with no lap recorded the session goes back to
-waiting for the start. otherwise it is ended, and unless the race was over a
-new one with the same settings waits for the start in its place.
+waiting for the start. otherwise it is ended and a new one waits for the start
+in its place: with the same settings, tyres and track when the race was begun
+again, and with only the race settings when the race had run its course, since
+the next may be in another car at another track. a night of races is followed
+this way with the tracker started once.
 
 setup is the car's own settings, entered because the game does not report
 them. together with the lobby's tyre wear and fuel rates they are what a run
@@ -109,6 +112,7 @@ from gt7endurance.tracking.session import SessionTracker, lap_in_progress
 from gt7endurance.tracking.settings import LOBBY_CONDITIONS, describe, parse as parse_settings
 from gt7endurance.web.share import ShareServer, lan_address
 
+RACE_OVER = "race over"
 DATABASE = Path("data") / "sessions.db"
 CAPTURES = Path("data") / "captures"
 STATE_INTERVAL_S = 1.0
@@ -456,9 +460,13 @@ class Server:
         if config.mode == RACE and old.config.mode == RACE:
             # a race begun again starts on what it started on
             on_now = tyre_rules.fitted(sets, 1, 1)
+        if why == RACE_OVER:
+            # another race, quite possibly in another car at another track: nothing about
+            # the tyres or the track is taken for granted
+            on_now = None
         session = self.create(config, stored.race_settings, stored.tyre_life,
                               None if on_now is None else on_now.compound)
-        if old.track_id is not None:
+        if old.track_id is not None and why != RACE_OVER:
             session.carry_track(old.track_id, old.session_id)
         self.store.log_event(session.session_id, "follows", {"session": old.session_id, "why": why})
         # after practice or qualifying the race waits for its start, however the car is lapping
@@ -466,7 +474,8 @@ class Server:
         # what was decided about practice's figures is not asked again
         for answer in ("practice_used", "practice_declined"):
             given = self.store.last_event(old.session_id, answer)
-            if given is not None and config.mode == RACE and old.config.mode == RACE:
+            if given is not None and config.mode == RACE and old.config.mode == RACE \
+                    and why != RACE_OVER:
                 self.store.log_event(session.session_id, answer, given.payload)
         return session
 
@@ -491,27 +500,37 @@ class Server:
                            "done: waiting for the start again"})
                 return
             finished = self.outlook().finished
-            old.end()
-            self.emit(self.state())
-            if finished:
-                await self.detach()
-                self.awake.release()
-                self.session = self.last_state = None
-                self.emit({"type": "notice", "message": f"the race was over and another session "
-                           f"has begun in the game: session {old.session_id} ended"})
-                return
+            # a lap count the game gave is the game's to give again; one that was typed stands
+            length = self.store.last_event(old.session_id, "race_length_set")
+            typed_laps = None if length is not None and length.payload.get("by") == "game" \
+                else old.config.race_laps
+            # a race that ran its course is followed by another race, so that a night of
+            # them is tracked without a hand on the tracker. what was expected of the last
+            # one's laps and fuel is not carried: the next may be in another car
             config = SessionConfig(
-                duration_ms=old.config.duration_ms, race_laps=old.config.race_laps,
-                expected_lap_ms=old.config.expected_lap_ms,
+                duration_ms=old.config.duration_ms, race_laps=typed_laps,
+                expected_lap_ms=None if finished else old.config.expected_lap_ms,
                 rolling_window=old.config.rolling_window,
                 planned_pit_losses_ms=old.config.planned_pit_losses_ms,
-                expected_fuel_per_lap=old.config.expected_fuel_per_lap)
-            new = self.successor(old, config, "race restarted")
+                expected_fuel_per_lap=None if finished else old.config.expected_fuel_per_lap)
+            # the new session exists before the old one is ended: if it cannot be made, the
+            # old one is still running and carries on
+            new = self.successor(old, config, RACE_OVER if finished else "race restarted")
+            old.end()
+            self.emit(self.state())
             await self.attach(new, ip)
-            self.emit({"type": "notice", "message": f"the game is back on a grid: session "
-                       f"{old.session_id} ended with {plural_laps(recorded)}, and session "
-                       f"{new.session_id} is waiting for the start with the same settings"})
+            self.emit({"type": "notice", "message": (
+                f"race over: session {old.session_id} ended with {plural_laps(recorded)}, and "
+                f"session {new.session_id} is waiting for the next start" if finished else
+                f"the game is back on a grid: session {old.session_id} ended with "
+                f"{plural_laps(recorded)}, and session {new.session_id} is waiting for the "
+                f"start with the same settings")})
         except Exception as error:
+            # the session carries on as it would have before any of this: the laps that
+            # follow are another run of it. better that than a tracker that takes in nothing
+            if old.clock.status == RUNNING:
+                old.on_new_grid = None
+                old.superseded = False
             self.emit({"type": "error", "cmd": "new_grid", "id": None,
                        "message": f"could not follow the restart: {error!r}"})
         finally:
@@ -991,7 +1010,9 @@ class Server:
                  "at_stop": (l.run, l.lap_number) in at_stop,
                  "counts_for_pace": (l.run, l.lap_number) in counted,
                  # whether every packet of the lap was kept: {"cmd": "trace"} fetches it
-                 "traced": l.id in traced}
+                 "traced": l.id in traced,
+                 # the place in the race as the lap ended, where the game gave one
+                 "position": l.position, "cars": l.cars}
                 for l in laps
             ],
             # entered by the driver, never read from telemetry

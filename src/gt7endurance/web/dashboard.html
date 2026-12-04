@@ -248,6 +248,7 @@ button.pick:disabled { opacity: 0.3; cursor: default; }
 .modes button { padding: 6px 14px; }
 .modes button[aria-pressed="true"] { background: var(--ink); color: #14161b; border-color: var(--ink); font-weight: 600; }
 .handover { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 4px; }
+#pos-big { font-size: clamp(56px, 36cqi, 150px); color: var(--ink); }
 #q-best { font-size: clamp(34px, 14cqi, 72px); color: var(--fastest); font-variant-numeric: tabular-nums; }
 tr.best td.time { color: var(--fastest); }
 #track-pick { padding: 8px 18px; border-bottom: 1px solid var(--line); background: var(--panel); display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
@@ -356,7 +357,7 @@ td.actions { text-align: right; }
   <form method="dialog">
     <div>
       <h2 id="layout-title">Layout</h2>
-      <p class="hint">Choose what is on the dashboard, in what order, and how wide each piece is: the dashboard is 12 columns across, and each row is stretched to fill it, so nothing you hide leaves a gap. Races, practice and qualifying each keep their own arrangement. Kept on this device.</p>
+      <p class="hint">Choose what is on the dashboard, in what order, and how wide each piece is: the dashboard is 12 columns across, and each row is stretched to fill it, so nothing you hide leaves a gap. Races, short races (15 laps or 20 minutes, or fewer), practice and qualifying each keep their own arrangement. Kept on this device.</p>
     </div>
     <div class="layout-list" id="layout-list"></div>
     <div class="row"><button class="primary" type="submit">Done</button><button type="button" id="layout-reset">Back to the default</button></div>
@@ -480,6 +481,12 @@ td.actions { text-align: right; }
           <span class="fitted-text"><b id="ty-name">Compound not set</b><span id="ty-age"></span></span>
         </div>
         <div class="note" id="ty-note"></div>
+      </div>
+
+      <div class="widget" data-w="position">
+        <div class="eyebrow">Place</div>
+        <div class="big" id="pos-big">–</div>
+        <div class="sub" id="pos-sub"></div>
       </div>
 
       <div class="widget" data-w="time_remaining">
@@ -743,6 +750,7 @@ const WIDGETS = [
   { id: "laps_to_go", name: "Laps to go", span: 4, modes: ["race", "qualifying"] },
   { id: "tyre_surface", name: "Tyre surface", span: 5 },
   { id: "time_remaining", name: "Time remaining", span: 3, modes: ["race", "qualifying"] },
+  { id: "position", name: "Place in the race", span: 3, show: false, modes: ["race"] },
   { id: "tyre_pad", name: "Tyres on the car", span: 5, compact: true },
   { id: "stint_delta", name: "Stint delta", span: 7 },
   { id: "live_delta", name: "Live delta", span: 12 },
@@ -767,19 +775,33 @@ const WIDGETS = [
 ];
 // each kind of session has its own arrangement, kept apart: what leads the page in practice is
 // not what leads it in a race. a race keeps the key it always had
-const LAYOUT_KEYS = { race: "layout.1", practice: "layout.practice.1", qualifying: "layout.qualifying.1" };
-// what leads in practice and qualifying, with widths; the rest follow in the usual order
+const LAYOUT_KEYS = { race: "layout.1", sprint: "layout.sprint.1", practice: "layout.practice.1", qualifying: "layout.qualifying.1" };
+// a short race is its own kind of page: the place, the laps left and the delta, and none of
+// the fuel and tyre planning a long one needs. short is this many laps or minutes, or fewer
+const SPRINT_LAPS = 15, SPRINT_MS = 20 * 60000;
+// what leads on each kind of page, with widths; the rest follow in the usual order. on the
+// short-race page the rest start out hidden
 const MODE_FIRST = {
+  sprint: [["laps_to_go", 4], ["position", 4], ["time_remaining", 4], ["live_delta", 12], ["stint_delta", 7], ["laps", 5], ["last_lap", 3], ["fastest_lap", 3], ["current_lap", 3], ["fuel_level", 3], ["tyre_surface", 6], ["overall_average", 3], ["laps_completed", 3]],
   practice: [["practice", 12], ["tyre_pad", 5], ["tyre_surface", 7], ["stint_delta", 7], ["laps", 5], ["live_delta", 12]],
   qualifying: [["qualifying", 7], ["time_remaining", 5], ["laps_to_go", 4], ["tyre_pad", 4], ["tyre_surface", 4], ["live_delta", 12], ["stint_delta", 7], ["laps", 5]],
 };
-function layoutMode() { return LAYOUT_KEYS[app.mode] ? app.mode : "race"; }
-function allowed(widget, mode) { return !widget.modes || widget.modes.includes(mode); }
+function layoutMode() {
+  const session = app.state?.session, mode = session?.mode || "race";
+  if (mode !== "race") return LAYOUT_KEYS[mode] ? mode : "race";
+  // between the races of a night the length of the next is not known yet: the page stays as
+  // it was for the last one
+  if (!session || (!session.race_laps && !session.duration_ms)) return store.get("layout.last", "race") === "sprint" ? "sprint" : "race";
+  const short = session.race_laps ? session.race_laps <= SPRINT_LAPS : session.duration_ms <= SPRINT_MS;
+  store.set("layout.last", short ? "sprint" : "race");
+  return short ? "sprint" : "race";
+}
+function allowed(widget, mode) { return !widget.modes || widget.modes.includes(mode === "sprint" ? "race" : mode); }
 function defaultLayout(mode = layoutMode()) {
   const first = new Map(MODE_FIRST[mode] || []);
   const mine = WIDGETS.filter((w) => allowed(w, mode));
   const ordered = [...[...first.keys()].map((id) => mine.find((w) => w.id === id)).filter(Boolean), ...mine.filter((w) => !first.has(w.id))];
-  return ordered.map((w) => ({ id: w.id, show: w.show !== false, span: first.get(w.id) ?? w.span, compact: w.compact ?? null }));
+  return ordered.map((w) => ({ id: w.id, show: mode === "sprint" ? first.has(w.id) : w.show !== false, span: first.get(w.id) ?? w.span, compact: w.compact ?? null }));
 }
 function loadLayout(mode = layoutMode()) {
   let saved = [];
@@ -848,7 +870,7 @@ function saveLayout() {
   drawLayoutList();
 }
 function drawLayoutList() {
-  $("layout-title").textContent = { race: "Layout for races", practice: "Layout for practice", qualifying: "Layout for qualifying" }[layoutMode()];
+  $("layout-title").textContent = { race: "Layout for races", sprint: "Layout for short races", practice: "Layout for practice", qualifying: "Layout for qualifying" }[layoutMode()];
   const names = Object.fromEntries(WIDGETS.map((w) => [w.id, w.name]));
   const rows = [];
   app.layout.forEach((item, position) => {
@@ -1734,8 +1756,13 @@ function render() {
 
   const { session, link, live, pace, projection, laps } = state;
   const mode = session.mode || "race";
-  if (mode !== app.mode) { app.mode = mode; app.layout = loadLayout(); applyLayout(); }
-  $("place-pill").classList.toggle("hidden", !live?.position);
+  app.mode = mode;
+  const page = layoutMode();
+  if (page !== app.layoutFor) { app.layoutFor = page; app.layout = loadLayout(page); applyLayout(); }
+  $("pos-big").textContent = live?.position ? `P${live.position}` : "–";
+  $("pos-sub").textContent = live?.position ? `of ${live.cars ?? "?"}, as the game reports it` : "The game gives no place here.";
+  // the pill is for pages without the place tile; where the tile is shown it says it larger
+  $("place-pill").classList.toggle("hidden", !live?.position || Boolean(app.layout?.find((item) => item.id === "position")?.show));
   if (live?.position) $("place-pill").textContent = `P${live.position}${live.cars ? ` / ${live.cars}` : ""}`;
   renderOffer(state);
   $("car").textContent = session.car || (session.car_code ? `Car ${session.car_code}` : "Car not identified yet");
@@ -1931,6 +1958,7 @@ function renderLaps(laps, fastestMs) {
     if (item.tyre_temps) tyres.title = `Peak ${item.tyre_temps.peak.map((t) => t.toFixed(0)).join(" ")}, lowest ${item.tyre_temps.low.map((t) => t.toFixed(0)).join(" ")}`;
     row.append(tyres);
     const tags = el("td");
+    if (item.position) { const place = el("span", "tag", `P${item.position}`); place.title = `Place as the lap ended${item.cars ? `, of ${item.cars}` : ""}`; tags.append(place); }
     if (item.kind !== "normal") tags.append(el("span", `tag ${item.kind}`, `${item.kind} lap`));
     else if (item.at_stop) tags.append(el("span", "tag change", "pit stop"));
     if (item.excluded) tags.append(el("span", "tag", "excluded"));

@@ -245,21 +245,66 @@ def test_a_race_restarted_after_laps_is_ended_and_another_waits_in_its_place(tmp
     assert [(l.lap_number, l.duration_ms) for l in store.laps(2)] == [(1, 80_500)]
 
 
-def test_a_finished_race_is_ended_when_the_game_moves_on(tmp_path):
+def test_a_night_of_races_is_followed_with_the_tracker_started_once(tmp_path):
     async def scenario():
         server, said, send, time = rig(tmp_path)
-        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1"})
-        await send(packets([(0, None, 5), (1, None, 600), (2, 80_000, 600), (3, 79_000, 60)],
-                           total_laps=2))
-        finished = server.state()["session"]["finished"]
-        await send(packets([(0, None, 30), (1, None, 30)], first_id=30_000, total_laps=4))
-        return server, said, finished
+        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1", "compound": "RM",
+                              "settings": {"refuel_lps": 3.0}})
+        # a two-lap race in one car, run to the flag, with the place in it changing
+        await send(packets([(0, None, 5), (1, None, 600)], total_laps=2, car_code=3221,
+                           pre_race_position=6, pre_race_car_count=12))
+        await send(packets([(2, 80_000, 600), (3, 79_000, 60)], first_id=3000, total_laps=2,
+                           car_code=3221, pre_race_position=4, pre_race_car_count=12))
+        first = server.state()
+        # the room between races: the game shows something else, then a lap round the track
+        await send(packets([(3, 79_000, 60)], first_id=5000, flags=IN_A_MENU))
+        await send(packets([(0, None, 30), (1, None, 300), (2, 95_000, 60)], first_id=6000,
+                           car_code=954))
+        warming_up = server.state()
+        # the next race: three laps, another car
+        await send(packets([(0, None, 30), (1, None, 600), (2, 70_000, 30)], first_id=9000,
+                           total_laps=3, car_code=954, pre_race_position=2,
+                           pre_race_car_count=12))
+        return server, said, first, warming_up, server.state()
 
-    server, said, finished = asyncio.run(scenario())
-    assert finished and server.session is None
-    assert len(server.store.sessions()) == 1
-    assert server.store.session(1).clock.ended_elapsed_ms is not None
-    assert any("the race was over" in n for n in notices(said))
+    server, said, first, warming_up, second = asyncio.run(scenario())
+    store = server.store
+    assert first["session"]["finished"] and first["session"]["race_laps"] == 2
+    # each lap has the place the car was in as it ended
+    assert [(l["number"], l["position"], l["cars"]) for l in first["laps"]] == [
+        (1, 4, 12), (2, 4, 12)]
+    # three sessions: the race, the lap round between races, the next race
+    assert [s.id for s in store.sessions()] == [3, 2, 1]
+    assert [e["why"] for n in (2, 3) for e in events(store, n, "follows")] == [
+        "race over", "race restarted"]
+    assert warming_up["session"]["id"] == 2 and warming_up["session"]["race_laps"] is None
+    # the next race has its own distance from the game, its own car, and nothing carried
+    # over about tyres or the track
+    assert (second["session"]["id"], second["session"]["race_laps"]) == (3, 3)
+    assert second["session"]["car_code"] == 954 and second["session"]["status"] == "running"
+    assert store.tyre_sets(2) == [] and store.session(2).race_settings["refuel_lps"] == 3.0
+    assert [(l["number"], l["position"]) for l in second["laps"]] == [(1, 2)]
+    assert any("race over: session 1 ended with 2 laps" in n for n in notices(said))
+
+
+def test_a_restart_that_cannot_be_followed_leaves_the_session_tracking(tmp_path):
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1", "minutes": 30})
+        await send(packets([(0, None, 5), (1, None, 600), (2, 80_000, 60)]))
+
+        def broken(*args):
+            raise RuntimeError("no room on the disk")
+        server.successor = broken
+        await send(packets([(0, None, 30), (1, None, 600), (2, 81_000, 5)], first_id=5000))
+        return server, said
+
+    server, said = asyncio.run(scenario())
+    # as it was before restarts were followed: the same session, the laps another run
+    assert server.session.session_id == 1 and not server.session.superseded
+    assert [(l.run, l.lap_number) for l in server.store.laps(1)] == [(1, 1), (2, 1)]
+    assert any(m.get("type") == "error" and "no room on the disk" in m["message"]
+               for m in said if isinstance(m, dict))
 
 
 def test_without_anyone_to_decide_a_new_grid_is_a_new_run_as_before(tmp_path):

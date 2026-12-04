@@ -401,6 +401,22 @@ From Nikhil's first practice session on the PS5 (2026-12-04, Big Willow, a lobby
   and failed is then read from the recordings and the notes, not asked of him item by
   item. The fill-in sheet tried in the chat was more work for him than the testing.
 
+For Friday-night sprint races in a lobby (asked for on 2026-12-04, built the same day):
+
+- **Race after race.** A race that has run its course is followed by a new session
+  waiting for the next start, so the tracker is started once for the night. Only the
+  race settings carry over; the car, the track and the race length are read again.
+- **A page for short races**: the place, laps to go, time to the flag, live delta,
+  sectors and laps. Used for races of 15 laps or 20 minutes, or fewer.
+- **The place in the race is kept with each lap** (storage schema 14).
+- If following a restart or the next race fails for any reason, the session carries on
+  as before and nothing stops being recorded.
+
+Still to do for sprint races, after the first whole lobby race has been recorded: a
+screen for looking at a race afterwards (laps, sectors, and two laps laid over each
+other), and a delta against the best lap from earlier sessions in the same car at the
+same track. Both are part of step 7.
+
 ### 6. Tyres without typing
 
 The game does not report the compound: across the soft-to-medium stop recorded at Le

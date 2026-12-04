@@ -14,7 +14,7 @@ from gt7endurance.tracking.clock import ClockState, wall_clock_ms
 from gt7endurance.tracking.laps import LapEvent, TrackerState
 from gt7endurance.tracking.trace import LapTrace
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 MAX_DURATION_MS = 24 * 60 * 60 * 1000
 MAX_RACE_LAPS = 2000
 # what a session is for. a race has a flag to reach; practice and qualifying are made of
@@ -140,6 +140,12 @@ _CONDITIONS = """
     );
 """
 
+# the place in the race, and the cars in it, as each lap ended
+_POSITION = """
+    alter table laps add column position integer;
+    alter table laps add column cars integer;
+"""
+
 _MIGRATIONS = {
     1: """
         alter table sessions add column car_code integer;
@@ -183,6 +189,7 @@ _MIGRATIONS = {
     10: _RACE_LAPS,
     11: _MODE,
     12: _CONDITIONS,
+    13: _POSITION,
 }
 
 
@@ -267,6 +274,9 @@ class StoredLap:
     tyre_temps: dict | None
     # sector times and what happened in each sector; see tracking/line.py
     sectors: dict | None = None
+    # the place in the race and the cars in it as the lap ended, where the game gave them
+    position: int | None = None
+    cars: int | None = None
 
 
 @dataclass(frozen=True)
@@ -324,7 +334,8 @@ class Store:
 
         version = self._db.execute("pragma user_version").fetchone()[0]
         if version == 0:
-            self._db.executescript(_SCHEMA + _TRACES + _RACE_LAPS + _MODE + _CONDITIONS)
+            self._db.executescript(_SCHEMA + _TRACES + _RACE_LAPS + _MODE + _CONDITIONS
+                                   + _POSITION)
             version = SCHEMA_VERSION
         while version in _MIGRATIONS:
             self._db.executescript(_MIGRATIONS[version])
@@ -541,7 +552,8 @@ class Store:
 
     def record_laps(self, session_id, laps: list[LapEvent], completed_elapsed_ms,
                     tracker: TrackerState, tyre_temps: dict | None = None,
-                    sectors: dict | None = None, traces: dict | None = None) -> list[LapEvent]:
+                    sectors: dict | None = None, traces: dict | None = None,
+                    place: tuple | None = None) -> list[LapEvent]:
         """store newly detected laps and the tracker state that follows them, atomically.
 
         a lap that is already stored is not written again; it is returned so the
@@ -570,14 +582,18 @@ class Store:
                     "insert into laps (session_id, run, lap_number, duration_ms,"
                     " original_duration_ms, source, kind, boundary_observed,"
                     " boundary_gap_packets, completed_elapsed_ms, recorded_wall_ms, packet_id,"
-                    " fuel_level, ticks, tyre_temps, sectors)"
-                    " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " fuel_level, ticks, tyre_temps, sectors, position, cars)"
+                    " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (session_id, lap.run, lap.lap_number, lap.duration_ms, lap.duration_ms,
                      lap.source, lap.kind, lap.boundary_observed, lap.boundary_gap_packets,
                      elapsed, self._wall_ms(), lap.packet_id, lap.fuel_level, lap.ticks,
                      json.dumps(tyre_temps[lap.lap_number]) if lap.lap_number in tyre_temps
                      else None,
-                     json.dumps(sectors[lap.lap_number]) if lap.lap_number in sectors else None),
+                     json.dumps(sectors[lap.lap_number]) if lap.lap_number in sectors else None,
+                     # the place belongs to the lap that ended on this packet, not to laps
+                     # that went by unseen before it
+                     place[0] if place and lap is laps[-1] else None,
+                     place[1] if place and lap is laps[-1] else None),
                 )
                 trace = traces.get(lap.lap_number)
                 if trace is not None:
@@ -619,6 +635,7 @@ class Store:
                 fuel_level=r["fuel_level"], ticks=r["ticks"],
                 tyre_temps=json.loads(r["tyre_temps"]) if r["tyre_temps"] else None,
                 sectors=json.loads(r["sectors"]) if r["sectors"] else None,
+                position=r["position"], cars=r["cars"],
             )
             for r in rows
         ]

@@ -264,8 +264,18 @@ The clock starts on the packet where the lap counter goes from 0 to 1. Around th
   waiting for the start. With laps recorded it is ended, and a new session with the same
   settings, tyre life, track and starting tyres waits for the start in its place. If the
   race was already over, the session is just ended.
-- **The place in the race** is shown in the header (P5 / 12) where the game reports it.
-  It has been seen to follow the race in single-player races, and not yet in a lobby.
+- **Race after race.** When a race has run its course and the game moves on to another
+  grid, the session is ended and a new one waits for the next start, keeping only the
+  race settings: the next race may be in another car at another track, and the game
+  says how long it is. A night of races is followed with the tracker started once. A
+  lap driven between races becomes a short session of its own.
+- **The place in the race** is shown where the game reports it: a pill in the header
+  (P5 / 12), a tile on the short-race page, and beside each lap as it ended. It has
+  been seen to follow the race in single-player races, and not yet in a lobby.
+- **Short races.** A race of 15 laps or fewer, or 20 minutes or less, gets a page of
+  its own: laps to go, the place, the time to the flag, the live delta, sectors and
+  laps, and none of the fuel and tyre planning. Everything else can be switched back on
+  in **Layout**.
 
 Checked against recordings from the PS5 of 2026-12-04: the minute before a race, a
 session begun on lap 2, and a race restarted from the pause menu.
@@ -662,7 +672,7 @@ src/gt7endurance/web/
     phone.html      the phone page
 calibration/        the 34 laps the sector map was built from
 packaging/          pyinstaller recipe and a check for built apps
-tests/              715 tests and an eight-hour simulated race, fixtures (including a
+tests/              716 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why
