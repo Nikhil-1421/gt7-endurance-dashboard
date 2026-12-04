@@ -14,6 +14,7 @@ worked out from the first clean lap (tracking/clockrate.py).
 import time
 from dataclasses import dataclass
 from fractions import Fraction
+from functools import lru_cache
 from typing import Callable
 
 from gt7endurance import catalog
@@ -25,19 +26,30 @@ from gt7endurance.calc.stops import (
     FuelLap, FuelRange, FuelUse, NextStop, TyreRange, fuel_range, fuel_use, next_stop, stop_loss,
     tyre_range,
 )
+from gt7endurance.sectors.map import SectorMap, slugify
 from gt7endurance.storage.store import SessionConfig, Store
 from gt7endurance.telemetry.pipeline import TelemetrySample
 from gt7endurance.tracking import clockrate
+from gt7endurance.tracking import layout as track_layout
 from gt7endurance.tracking.clock import NOT_STARTED, RUNNING, SessionClock, wall_clock_ms
 from gt7endurance.tracking.laps import KIND_START, LapEvent, LapTracker, TrackerState
 from gt7endurance.calc.stint import StintDelta, StintLap, stint_delta, suggested_life
-from gt7endurance.tracking.line import RacingLine, SectorTimer
+from gt7endurance.tracking.line import TICK_S, RacingLine, SectorTimer
 from gt7endurance.tracking.pits import PitDetector, PitLane, PitService, PitVisit
 from gt7endurance.tracking.progress import LapProgress
 from gt7endurance.tracking.settings import RaceSettings, parse as parse_settings
 from gt7endurance.tracking.track import TrackDetector
 from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.tyres import TyreAccumulator
+
+@lru_cache(maxsize=None)
+def calibrated_layouts() -> SectorMap | None:
+    """the layouts whose own sectors are known; None if the map cannot be read."""
+    try:
+        return SectorMap.load()
+    except (OSError, ValueError, KeyError):
+        return None
+
 
 GAP_EVENT_PACKETS = 60
 SILENCE_EVENT_NS = 1_000_000_000
@@ -160,11 +172,14 @@ class SessionTracker:
             # picked up partway through: fuel above the last level stored means a stop was missed
             self._pits.resumed(self._fuel_last_known(session), session.tracker.lap_count)
         self._lane = PitLane()
+        self.sector_map = calibrated_layouts()
         self._line = RacingLine.from_dict(session.racing_line) if session.racing_line else None
         self._sectors = None
         if self._line is not None:
             self._sectors = SectorTimer(self._line)
             self._sectors.lap_started(None)
+        # the latest packet's id and the game's clock for the lap in progress, where it sends one
+        self._lap_clock: tuple[int, int | None] = (-1, None)
         # the packets of the lap in progress, kept until there is a racing line
         self._trace: list | None = None
         self._trace_start: int | None = None
@@ -299,6 +314,7 @@ class SessionTracker:
     # telemetry
 
     def on_sample(self, sample: TelemetrySample) -> None:
+        self._lap_clock = (sample.packet.packet_id, sample.packet.lap_clock_ms)
         if self.clock.status == NOT_STARTED:
             self._identify(sample, None)
             self._watch_for_start(sample)
@@ -384,8 +400,13 @@ class SessionTracker:
         self._trace, self._trace_start = ([], packet_id) if laps[-1].boundary_observed else (None, None)
         if not whole or laps[0].ticks is None or not trace or start is None:
             return {}
+        path = [(x, z, v) for _, x, z, v, _ in trace]
         try:
-            self._line = RacingLine.build([(x, z, v) for _, x, z, v in trace])
+            try:
+                self._line = RacingLine.build(path, self._game_splits(trace, elapsed_ms))
+            except ValueError:
+                # the game's boundaries could not be placed on this lap: the tracker's own gates
+                self._line = RacingLine.build(path)
         except ValueError:
             return {}
         self.store.set_racing_line(self.session_id, self._line.as_dict(), laps[0].lap_number,
@@ -394,12 +415,40 @@ class SessionTracker:
         self._sectors = SectorTimer(self._line)
         # the lap the line came from is timed against its own gates
         self._sectors.lap_started(start)
-        for traced_id, x, z, _ in trace:
+        for traced_id, x, z, _, _ in trace:
             self._sectors.feed(traced_id, x, z)
         timed = self._sectors.lap_completed(packet_id)
-        self._notify(f"sectors: lap {laps[0].lap_number} is the racing line, "
-                     f"{self._line.sectors} sectors")
+        if self._line.groups:
+            self._notify(f"sectors: lap {laps[0].lap_number} is the racing line, the game's "
+                         f"{len(self._line.groups)} sectors in {self._line.sectors} parts")
+        else:
+            self._notify(f"sectors: lap {laps[0].lap_number} is the racing line, "
+                         f"{self._line.sectors} sectors")
         return {} if timed is None else {laps[0].lap_number: timed.as_dict()}
+
+    def _game_splits(self, trace: list, elapsed_ms: int) -> tuple[float, ...]:
+        """where on this lap the game's sector boundaries were crossed, as positions in the trace.
+
+        empty when the layout is not calibrated, or the path cannot say which
+        of several layouts it is. names the track when the lap settles it.
+        """
+        if self.sector_map is None:
+            return ()
+        points = [(x, y, z) for _, x, z, _, y in trace]
+        found = track_layout.fits(self.sector_map, points)
+        ids = {slugify(track.name): track.id for track in catalog.tracks().values()}
+        if len(found) > 1:
+            # layouts the path cannot tell apart: the one already named, if it is among them
+            found = [item for item in found if ids.get(item.layout.slug) == self.track_id]
+        if len(found) != 1:
+            return ()
+        layout, track_id = found[0].layout, ids.get(found[0].layout.slug)
+        if track_id is not None and track_id != self.track_id:
+            evidence = {"by": "path", "offset_m": round(found[0].offset_m, 2)}
+            if self.track_id is not None:
+                evidence["was"] = self.track_id
+            self._set_track(track_id, evidence, elapsed_ms)
+        return track_layout.crossings(layout, points)
 
     def _follow_line(self, sample: TelemetrySample, elapsed_ms: int) -> None:
         """where the car is against the racing line: pit lane, off the line, sector gates."""
@@ -429,7 +478,7 @@ class SessionTracker:
         if self._sectors is not None:
             self._sectors.feed(p.packet_id, x, z, flags)
         elif self._trace is not None:
-            self._trace.append((p.packet_id, x, z, p.speed_mps))
+            self._trace.append((p.packet_id, x, z, p.speed_mps, p.position[1]))
         if self._lane.in_pit and not was_in_pit:
             self._notify("in the pit lane")
         if visit is not None:
@@ -694,6 +743,10 @@ class SessionTracker:
             if ticks is not None:
                 # the game times a lap on the same clock as the session
                 current = int(ticks * Fraction(1001, 60) * self.clock.rate)
+            elif self._lap_clock[0] == packet_id and self.laps.lap_count:
+                # the lap's start was not seen, but the longest packet carries the game's
+                # own clock for it
+                current = self._lap_clock[1]
 
         # a timed race is over once a lap has been completed after the time ran out
         duration = self.config.duration_ms
@@ -867,6 +920,55 @@ class SessionTracker:
             else:
                 reasons.append("")
         return StintLap(lap.lap_number, ms, tuple(reasons))
+
+    def sector_times(self) -> dict | None:
+        """each lap's times through the game's own sectors, on the session's clock.
+
+        None where the game's sectors are not known for this layout. a sector
+        that the pit lane, the start or an excursion touched is timed but does
+        not count towards the best.
+        """
+        line = self._line
+        if line is None or not line.groups:
+            return None
+        sets = self.store.tyre_sets(self.session_id)
+        stops = self.store.pit_stops(self.session_id)
+        spoiled = tyre_rules.spoiled_laps(sets, stops)
+        rows, best = [], [None] * len(line.groups)
+        for lap in self.store.laps(self.session_id):
+            timed = line.grouped(tuple((lap.sectors or {}).get("ms") or ()))
+            if timed is None:
+                continue
+            reasons = self._stint_lap(lap, spoiled, line.sectors).left_out
+            clean, at = [], 0
+            for size in line.groups:
+                clean.append(not any(reasons[at:at + size]))
+                at += size
+            shown = self._as_the_game_times(timed, lap.duration_ms)
+            for index, (ms, counts) in enumerate(zip(shown, clean)):
+                if ms is not None and counts and (best[index] is None or ms < best[index]):
+                    best[index] = ms
+            rows.append({"run": lap.run, "number": lap.lap_number, "ms": shown, "clean": clean})
+        return {"groups": list(line.groups), "laps": rows, "best_ms": best,
+                "theoretical_best_ms": None if None in best else sum(best)}
+
+    def _as_the_game_times(self, timed: tuple, lap_ms: int | None) -> list:
+        """one lap's game sectors as the game itself would show them.
+
+        the tracker starts a lap on the packet where the lap counter goes up.
+        the game's lap clock already reads one packet there, so its first
+        sector is one packet longer. its last sector is what is left of its
+        lap time, which is finer than a packet.
+        """
+        shown = [None if ms is None else int(ms * self.clock.rate) for ms in timed]
+        if None in shown or len(shown) < 2:
+            return shown
+        packet_ms = round(TICK_S * 1000 * self.clock.rate)
+        shown[0] += packet_ms
+        shown[-1] -= packet_ms
+        if lap_ms is not None and abs(lap_ms - sum(shown)) <= packet_ms:
+            shown[-1] += lap_ms - sum(shown)
+        return shown
 
     def suggested_tyre_life(self) -> tuple[int, str] | None:
         """a stint length for the compound now fitted that the pace recorded on it points to."""

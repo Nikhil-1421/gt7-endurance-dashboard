@@ -8,7 +8,7 @@ from builders import OFFSETS, build_plain
 from gt7endurance.telemetry import crypto
 from gt7endurance.telemetry import packet as packet_module
 from gt7endurance.telemetry.packet import PacketDecodeError, decode
-from gt7endurance.telemetry.protocol import KIND_A, KIND_B, KIND_TILDE, MAGIC
+from gt7endurance.telemetry.protocol import KIND_A, KIND_B, KIND_C, KIND_TILDE, MAGIC
 from gt7endurance.telemetry.validation import validate
 
 PARITY = json.loads(
@@ -166,8 +166,8 @@ def test_speed_conversion():
     assert decode(build_plain(speed_mps=50.0)).speed_kmh == 180.0
 
 
-@pytest.mark.parametrize("kind, extra", [(KIND_A, 0), (KIND_B, 20), (KIND_TILDE, 48)],
-                         ids=["A", "B", "~"])
+@pytest.mark.parametrize("kind, extra", [(KIND_A, 0), (KIND_B, 20), (KIND_TILDE, 48), (KIND_C, 72)],
+                         ids=["A", "B", "~", "C"])
 def test_longer_packet_kinds_decode_the_base_and_keep_the_tail_raw(kind, extra):
     plain = bytearray(build_plain(kind, packet_id=5, lap_count=9, car_code=1234))
     plain[0x128:] = bytes(range(1, extra + 1))
@@ -179,10 +179,19 @@ def test_longer_packet_kinds_decode_the_base_and_keep_the_tail_raw(kind, extra):
     assert decoded.extra == bytes(range(1, extra + 1))
 
 
-@pytest.mark.parametrize("length", [0, 4, 295, 297, 368])
+@pytest.mark.parametrize("length", [0, 4, 295, 297, 367, 369])
 def test_rejects_unsupported_plaintext_lengths(length):
     with pytest.raises(PacketDecodeError):
         decode(bytes(length))
+
+
+def test_only_the_longest_packet_has_the_lap_clock():
+    assert decode(build_plain(KIND_C, lap_clock_raw=41_500)).lap_clock_ms == 41_500
+    # off a lap the game sends nothing useful there
+    assert decode(build_plain(KIND_C, lap_clock_raw=-1)).lap_clock_ms is None
+    assert decode(build_plain(KIND_C)).lap_clock_ms is None
+    for kind in (KIND_A, KIND_B, KIND_TILDE):
+        assert decode(build_plain(kind)).lap_clock_ms is None
 
 
 def test_rejects_wrong_magic():

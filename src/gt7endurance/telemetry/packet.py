@@ -7,7 +7,7 @@ packet is decoded; the extra tail of "B" and "~" packets is kept as raw bytes.
 import struct
 from dataclasses import dataclass
 
-from .protocol import BASE_SIZE, KINDS_BY_SIZE, MAGIC
+from .protocol import BASE_SIZE, KINDS_BY_SIZE, LAP_CLOCK_OFFSET, MAGIC
 
 # (field, struct format) in wire order; None marks bytes that are skipped
 _LAYOUT = (
@@ -147,6 +147,15 @@ class TelemetryPacket:
     @property
     def speed_kmh(self) -> float:
         return self.speed_mps * 3.6
+
+    @property
+    def lap_clock_ms(self) -> int | None:
+        """the game's clock for the lap in progress; None in the shorter packets, and off a lap."""
+        at = LAP_CLOCK_OFFSET - BASE_SIZE
+        if len(self.extra) < at + 4:
+            return None
+        clock = int.from_bytes(self.extra[at:at + 4], "little", signed=True)
+        return clock if clock > 0 else None
 
 
 def _unpack_base(plain: bytes) -> dict:

@@ -54,7 +54,8 @@ from gt7endurance.power import KeepAwake
 from gt7endurance.calc import pace as pace_calc
 from gt7endurance.calc.prediction import Prediction, RaceState, predict, required_pace_ms
 from gt7endurance.storage.store import SessionConfig, Store
-from gt7endurance.telemetry import TelemetryPipeline, TelemetryReceiver, data_age_ns
+from gt7endurance.telemetry import TelemetryPipeline, TelemetryReceiver, asked_for, data_age_ns
+from gt7endurance.telemetry.protocol import KINDS_BY_SIZE
 from gt7endurance.telemetry import discover
 from gt7endurance.telemetry.capture import CaptureWriter
 from gt7endurance.tracking.clock import RUNNING
@@ -68,6 +69,12 @@ DATABASE = Path("data") / "sessions.db"
 CAPTURES = Path("data") / "captures"
 STATE_INTERVAL_S = 1.0
 LAP_KINDS = ("normal", "pit", "start")
+# the state carries this many laps of game-sector times; the bests are of the whole session
+SECTOR_LAPS_SENT = 20
+
+
+def recent(times: dict | None) -> dict | None:
+    return times and {**times, "laps": times["laps"][-SECTOR_LAPS_SENT:]}
 PHONE_COMMANDS = ("tyres", "tyres_move", "tyres_remove")
 
 
@@ -241,7 +248,7 @@ class Server:
                                                self.dirty.set())
         session.on_lap = lambda lap: self.dirty.set()
         self.receiver = TelemetryReceiver(ip, TelemetryPipeline(on_sample=session.on_sample),
-                                          on_datagram=self.capture.write)
+                                          on_datagram=self.capture.write, **asked_for())
         self.receiver_task = asyncio.create_task(self.receiver.run())
         if self.awake.how is None and self.awake.hold() is None:
             self.emit({"type": "notice", "message": "this computer could not be kept awake from "
@@ -554,6 +561,9 @@ class Server:
                 if stats else 0,
                 "handler_errors": receiver.handler_errors if receiver else 0,
                 "last_error": receiver.last_error if receiver else None,
+                # which of the game's packets is arriving: C has the lap clock, A does not
+                "packet": getattr(KINDS_BY_SIZE.get(receiver.receiving_size if receiver else None),
+                                  "name", None),
                 # how this computer is being kept from sleeping; None when it is not
                 "kept_awake": self.awake.how,
             },
@@ -664,11 +674,16 @@ class Server:
                  "drop_percent": share(s.delta.drop)}
                 for s in stints
             ],
+            # each lap through the game's own sectors, where the layout is calibrated
+            "sector_times": recent(session.sector_times()),
             # the stint on the car now, sector by sector. each sector is set against the same
             # sector earlier in the stint; left-out sectors carry the reason as their verdict
             "stint_delta": None if shown is None else {
                 "run": shown.run, "from_lap": shown.from_lap, "compound": shown.compound,
                 "sectors": 0 if session.racing_line is None else session.racing_line.sectors,
+                # how many of those make up each of the game's own sectors; empty when the
+                # game's are not known for this layout
+                "groups": [] if session.racing_line is None else list(session.racing_line.groups),
                 "fading_since": shown.delta.fading_since, "fading_by": shown.delta.fading_by,
                 "drop_percent": share(shown.delta.drop),
                 "laps": [

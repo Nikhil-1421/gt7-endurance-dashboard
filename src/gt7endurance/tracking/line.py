@@ -4,6 +4,11 @@ telemetry has no sector times and no pit or off-track flag, but it has the
 car's position. the path of one lap seen whole is kept as the racing line.
 from it come sector gates, placed so that each sector took the same time on
 that lap, and a measure of how far from the line the car is at any moment.
+
+where the game's own sector boundaries are known for the layout (sectors/),
+they are gates too, and the equal-time gates are placed inside each of the
+game's sectors instead of round the whole lap. a game sector's time is then
+the sum of its parts, and nothing else about the timing changes.
 """
 
 import math
@@ -26,14 +31,33 @@ class RacingLine:
     points: tuple[tuple[float, float, float], ...]
     # (x, z, direction x, direction z): crossed in order, the last sector ends at the finish line
     gates: tuple[tuple[float, float, float, float], ...]
+    # how many of the sectors make up each of the game's own, in order; empty when the
+    # game's boundaries are not known for this layout
+    groups: tuple[int, ...] = ()
 
     @property
     def sectors(self) -> int:
         return len(self.gates) + 1
 
+    def grouped(self, values) -> tuple | None:
+        """one lap's sector times summed into the game's sectors; None where a part is missing."""
+        if not self.groups or len(values) != self.sectors:
+            return None
+        out, at = [], 0
+        for size in self.groups:
+            part = values[at:at + size]
+            out.append(None if any(v is None for v in part) else sum(part))
+            at += size
+        return tuple(out)
+
     @classmethod
-    def build(cls, trace: list[tuple[float, float, float]]) -> "RacingLine":
-        """a line from one lap's packets, each (x, z, speed), in order."""
+    def build(cls, trace: list[tuple[float, float, float]],
+              splits: tuple[float, ...] = ()) -> "RacingLine":
+        """a line from one lap's packets, each (x, z, speed), in order.
+
+        splits are where on this lap the game's sector boundaries were
+        crossed, as positions in the trace, which need not be whole.
+        """
         if len(trace) < 20 * STEP:
             raise ValueError("a lap is needed to build a racing line")
         # a lap that began partway round, as the first of a free run does, leaves a gap
@@ -42,6 +66,8 @@ class RacingLine:
                 > CLOSES_WITHIN_M:
             raise ValueError("the lap does not come back to where it began")
         points = tuple((round(x, 2), round(z, 2), round(v, 2)) for x, z, v in trace[::STEP])
+        if splits:
+            return cls(points, *cls._within(trace, splits))
         sectors = min(max(round(len(trace) * TICK_S / SECTOR_SECONDS), MIN_SECTORS), MAX_SECTORS)
         gates = []
         for k in range(1, sectors):
@@ -51,6 +77,34 @@ class RacingLine:
             gates.append((round(trace[at][0], 2), round(trace[at][1], 2),
                           round((x1 - x0) / length, 4), round((z1 - z0) / length, 4)))
         return cls(points, tuple(gates))
+
+    @staticmethod
+    def _within(trace, splits) -> tuple[tuple, tuple]:
+        """gates at the game's boundaries, with each game sector divided into parts of equal time."""
+        last = len(trace) - 1
+        if list(splits) != sorted(splits) or not all(3 <= s <= last - 3 for s in splits):
+            raise ValueError("the game's sector boundaries are not in order on this lap")
+
+        def gate(at: float) -> tuple[float, float, float, float]:
+            # the point between two packets, and the way the car was heading through it
+            whole = min(int(at), last - 1)
+            share = at - whole
+            x = trace[whole][0] + share * (trace[whole + 1][0] - trace[whole][0])
+            z = trace[whole][1] + share * (trace[whole + 1][1] - trace[whole][1])
+            (x0, z0, _), (x1, z1, _) = trace[max(whole - 3, 0)], trace[min(whole + 3, last)]
+            length = math.hypot(x1 - x0, z1 - z0) or 1.0
+            return (round(x, 2), round(z, 2), round((x1 - x0) / length, 4),
+                    round((z1 - z0) / length, 4))
+
+        gates, groups = [], []
+        edges = [0.0, *splits, float(len(trace))]
+        for start, end in zip(edges, edges[1:]):
+            parts = max(1, round((end - start) * TICK_S / SECTOR_SECONDS))
+            groups.append(parts)
+            gates.extend(gate(start + (end - start) * k / parts) for k in range(1, parts))
+            if end < len(trace):
+                gates.append(gate(end))
+        return tuple(gates), tuple(groups)
 
     def locate(self, x: float, z: float, hint: int | None = None) -> tuple[float, int]:
         """distance from the line in metres, and the index of the nearest stretch of it."""
@@ -85,11 +139,15 @@ class RacingLine:
         return ((end - start) % len(self.points)) * STEP
 
     def as_dict(self) -> dict:
-        return {"points": [list(p) for p in self.points], "gates": [list(g) for g in self.gates]}
+        out = {"points": [list(p) for p in self.points], "gates": [list(g) for g in self.gates]}
+        if self.groups:
+            out["groups"] = list(self.groups)
+        return out
 
     @classmethod
     def from_dict(cls, data: dict) -> "RacingLine":
-        return cls(tuple(tuple(p) for p in data["points"]), tuple(tuple(g) for g in data["gates"]))
+        return cls(tuple(tuple(p) for p in data["points"]), tuple(tuple(g) for g in data["gates"]),
+                   tuple(data.get("groups", ())))
 
 
 @dataclass(frozen=True)

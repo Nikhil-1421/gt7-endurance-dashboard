@@ -54,6 +54,11 @@ OFFSETS = {
     "car_code": (0x124, "i"),
 }
 
+# past the base packet, in kind c only
+TAIL_OFFSETS = {
+    "lap_clock_raw": (0x15C, "i"),
+}
+
 DEFAULTS = {
     "packet_id": 1,
     "lap_count": 1,
@@ -69,7 +74,7 @@ def build_plain(kind: PacketKind = KIND_A, **values) -> bytes:
     buffer = bytearray(kind.size)
     struct.pack_into("<i", buffer, 0, MAGIC)
     for name, value in {**DEFAULTS, **values}.items():
-        offset, fmt = OFFSETS[name]
+        offset, fmt = OFFSETS[name] if name in OFFSETS else TAIL_OFFSETS[name]
         if len(fmt) > 1:
             struct.pack_into("<" + fmt, buffer, offset, *value)
         else:

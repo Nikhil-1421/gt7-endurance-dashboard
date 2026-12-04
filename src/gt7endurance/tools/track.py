@@ -35,7 +35,7 @@ from pathlib import Path
 
 from gt7endurance.calc import pace as pace_calc
 from gt7endurance.storage.store import SessionConfig, Store
-from gt7endurance.telemetry import LinkStatus, TelemetryPipeline, TelemetryReceiver
+from gt7endurance.telemetry import LinkStatus, TelemetryPipeline, TelemetryReceiver, asked_for
 from gt7endurance.telemetry.capture import CaptureWriter
 from gt7endurance.telemetry.discover import find_address
 from gt7endurance.tools.watch import format_lap
@@ -157,7 +157,7 @@ async def run(ip: str, session: SessionTracker) -> None:
     with CaptureWriter(CAPTURES / name) as capture:
         print(f"saving packets to {capture.path}", flush=True)
         receiver = TelemetryReceiver(ip, TelemetryPipeline(on_sample=session.on_sample),
-                                     on_datagram=capture.write)
+                                     on_datagram=capture.write, **asked_for())
         task = asyncio.create_task(receiver.run())
         try:
             while not task.done():

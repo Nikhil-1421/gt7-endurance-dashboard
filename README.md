@@ -381,9 +381,42 @@ python -m gt7endurance.tools.sector_build        # rebuild sector_map.json from 
 python -m gt7endurance.tools.sector_check <ip>   # watch the splits land where the game's do
 ```
 
-**The tracker does not use any of this yet.** It still times its own equal-time gates
-and still asks for the 296-byte packet. Wiring this in is step 3 of
-[docs/roadmap.md](docs/roadmap.md).
+### In the tracker
+
+The first lap seen whole is laid over every calibrated layout. If it follows one of
+them all the way round, the right way, and no other, the tracker:
+
+- names the track from it, correcting a layout picked wrongly by hand or by the older
+  track-bounds check. The lap does not have to be a lap's length: the first lap of a race
+  starts on the grid, behind the line, and is still placed.
+- puts gates at the game's own sector boundaries. Sectors longer than about 30 s are
+  split into equal parts, so the stint delta still shows where in a sector time went
+  and a pit stop still spoils only a small part of a lap. The columns read S1, S2.1,
+  S2.2, S3.
+- shows each lap's times through the game's sectors, the best of each, and the lap
+  those bests add up to. A sector the start, the pit lane or an excursion touched is
+  timed but is not a best.
+
+Replaying all 33 recordings through the tracker as telemetry, with nothing told to it,
+names every layout correctly and gives the game's sector times to within 4 ms.
+
+A layout that is not calibrated keeps the tracker's own equal-time gates, as before.
+Where two calibrated layouts fit a lap equally well the tracker does not guess: it uses
+the one already named, and otherwise falls back to its own gates.
+
+### The longest packet
+
+The tools now ask the game for its 368-byte packet (heartbeat `C`) and, until that
+arrives, for the 296-byte one as well, so a game that does not answer `C` still
+streams. From the long packet the tracker takes one thing: the game's clock for the lap
+in progress, which gives the time into the lap after the app is restarted partway
+round. In the recordings that clock counts one packet at a time and stops within a
+packet of the lap time the game then reports. The other fields said to be in that
+packet, the surface under each wheel and the car's category, are not used until they
+have been checked on the PS5.
+
+Asking for two packets at once has not been tried against the PS5 yet. If it misbehaves,
+`GT7_PACKET=A` in the environment asks for the 296-byte packet only, as before.
 
 ## Layout
 
@@ -405,6 +438,7 @@ src/gt7endurance/tracking/
     session.py      clock + laps + storage for one session
     track.py        track recognition from position
     line.py         the racing line of one lap: sector gates, distance from the line
+    layout.py       which calibrated layout a whole lap was driven on, and where it crossed its sectors
     tyres.py        tyre temperatures over a lap; entered compounds and tyre sets
     progress.py     how far round the lap the car is, from speed
     pits.py         pit stops, from what happens while the car stands still, and the pit lane

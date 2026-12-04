@@ -249,6 +249,8 @@ def test_serve_runs_a_session_from_commands_and_reports_state(tmp_path):
         assert (delta["compound"], delta["from_lap"]) == ("RH", 2)
         assert [lap["lap"] for lap in delta["laps"]] == list(range(2, len(lived["laps"]) + 1))
         assert all(len(lap["cells"]) == delta["sectors"] for lap in delta["laps"] if lap["cells"])
+        # no calibrated layout was driven, so the sectors are the tracker's own
+        assert delta["groups"] == [] and lived["sector_times"] is None
         assert set(lived["tyres"]) >= {"suggested_life"} and lived["live"]["in_pit"] is False
         assert lived["session"]["track_candidates"] == []
         # fuel to the flag: what one more lap would take is never less than what the flag takes
@@ -257,6 +259,8 @@ def test_serve_runs_a_session_from_commands_and_reports_state(tmp_path):
         # looking for consoles: nothing on this machine answers, and the tracker carries on.
         # a receiver holds the telemetry port, so the game is not asked
         assert lived["link"]["console"] == "127.0.0.1"
+        # asked for both packets, the stand-in console sends the one asked for last
+        assert lived["link"]["packet"] == "C"
         serve.send(cmd="discover")
         found = serve.read(lambda m: m["type"] == "consoles")
         assert (found["current"], found["asked_for_telemetry"]) == ("127.0.0.1", False)

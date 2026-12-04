@@ -888,8 +888,8 @@ function signed(ms) {
   return `${hundredths > 0 ? "+" : hundredths < 0 ? "−" : ""}${(Math.abs(hundredths) / 100).toFixed(2)}`;
 }
 function renderDelta(state) {
-  const delta = state.stint_delta;
-  const key = JSON.stringify(delta);
+  const delta = state.stint_delta, times = state.sector_times;
+  const key = JSON.stringify([delta, times]);
   if (key === app.deltaKey) return;
   app.deltaKey = key;
   $("sd-ring").replaceChildren(...(delta?.compound ? [ring(delta.compound, "small")] : []));
@@ -913,9 +913,15 @@ function renderDelta(state) {
     status.replaceChildren(el("span", "", delta.sectors ? "The first lap on these tyres is the reference for the second." : "Sector times start once one whole lap has been driven: that lap sets the sector lines."));
   }
 
+  // where the game's own sectors are known, the columns are those, each in its parts
+  const names = [];
+  for (const [index, size] of (delta.groups || []).entries()) {
+    for (let part = 1; part <= size; part++) names.push(size === 1 ? `S${index + 1}` : `S${index + 1}.${part}`);
+  }
+  const sectorName = (sector) => (names.length === delta.sectors ? names[sector] : `S${sector + 1}`);
   const top = el("tr");
   top.append(el("th", "", "Lap"));
-  for (let sector = 1; sector <= delta.sectors; sector++) top.append(el("th", "", `S${sector}`));
+  for (let sector = 0; sector < delta.sectors; sector++) top.append(el("th", "", sectorName(sector)));
   top.append(el("th", "", "Lap Δ"));
   head.replaceChildren(top);
 
@@ -932,10 +938,10 @@ function renderDelta(state) {
       } else if (cell.delta_ms != null) {
         node.classList.add(cell.verdict);
         node.textContent = signed(cell.delta_ms);
-        node.title = `S${sector + 1} in ${(cell.ms / 1000).toFixed(3)} s, ${signed(cell.delta_ms)} s against ${item.stint_lap === 2 ? "the first lap of the stint" : "the average of the laps before"}`;
+        node.title = `${sectorName(sector)} in ${(cell.ms / 1000).toFixed(3)} s, ${signed(cell.delta_ms)} s against ${item.stint_lap === 2 ? "the first lap of the stint" : "the average of the laps before"}`;
       } else if (cell.verdict === "first") {
         node.textContent = (cell.ms / 1000).toFixed(1);
-        node.title = `S${sector + 1} in ${(cell.ms / 1000).toFixed(3)} s. Nothing earlier in the stint to set it against.`;
+        node.title = `${sectorName(sector)} in ${(cell.ms / 1000).toFixed(3)} s. Nothing earlier in the stint to set it against.`;
       } else {
         const [label, why] = LEFT_OUT[cell.verdict] || [cell.verdict, ""];
         node.textContent = label;
@@ -953,7 +959,15 @@ function renderDelta(state) {
     return row;
   });
   body.replaceChildren(...rows.reverse());
-  $("sd-note").textContent = delta.sectors ? `${delta.sectors} sectors set from the first whole lap. Lap 2 of a stint against lap 1, then against the average of up to 3 laps before.` : "";
+  const game = names.length === delta.sectors && names.length > 0;
+  let note = !delta.sectors ? "" : `${game ? `The game's ${plural(delta.groups.length, "sector")}, timed in ${delta.sectors} parts` : `${delta.sectors} sectors set from the first whole lap`}. Lap 2 of a stint against lap 1, then against the average of up to 3 laps before.`;
+  if (times?.laps.length) {
+    // the times the game itself would show for each of its sectors
+    const last = times.laps[times.laps.length - 1];
+    const show = (list) => list.map((ms, index) => `S${index + 1} ${ms == null ? "–" : (ms / 1000).toFixed(3)}`).join("  ");
+    note += ` Lap ${last.number}: ${show(last.ms)}. Best of each: ${show(times.best_ms)}${times.theoretical_best_ms == null ? "" : `, ${lap(times.theoretical_best_ms)} put together`}.`;
+  }
+  $("sd-note").textContent = note;
 }
 
 // fuel to the flag: what the rest of the race needs against what is in the tank

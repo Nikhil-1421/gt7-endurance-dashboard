@@ -34,7 +34,7 @@ download, sign in to, and share laps through.
 | 1 | PS5 discovery and a connection that holds for the whole race | long-run tests built; checks on the PS5 outstanding |
 | 1b | First downloadable release | released as v0.2.0 for macOS and Windows; not yet used against the PS5 |
 | 2 | Car and track database | built; updates reach people only once the file is public |
-| 3 | Sector maps per track | sector work brought into the repository; not yet wired into the tracker |
+| 3 | Sector maps per track | built for the 33 calibrated layouts; checks on the PS5 outstanding; live delta moved to step 4 |
 | 4 | Lap traces saved for every lap | not started |
 | 5 | Practice and qualifying modes | not started |
 | 6 | Tyres without typing | not started |
@@ -145,7 +145,7 @@ What it holds:
   the second source.
 - A table of sector counts for every layout in the game, 2 to 16.
 
-Brought in on 2026-12-03, as it stood, and not yet used by the tracker:
+Brought in on 2026-12-03, as it stood:
 
 - `src/gt7endurance/sectors/` (map, delta, tyres, packet, live session and
   `sector_map.json`), the capture, build and check tools under `tools/`, and the 33
@@ -161,26 +161,53 @@ Brought in on 2026-12-03, as it stood, and not yet used by the tracker:
 - Still unconfirmed in the 368-byte packet: the surface under each wheel and the car's
   category. Only the lap clock is borne out by the recordings.
 
-To build:
+Built on 2026-12-04:
 
-- The game's sectors become the named ones, S1 upward. The tracker's finer gates stay
-  inside them for the stint delta, so a pit stop still spoils only a small part of a
-  lap.
-- Use his path matching to name the track where a layout is mapped. That replaces the
-  GPL-3.0 track-bounds file for those layouts.
-- Accept the 368-byte packet, falling back to the 296-byte one, and use its lap clock
-  for the lap in progress and its surface readings for leaving the track.
-- The live delta against a reference lap, and where time is lost by sector.
-- Nikhil maps the remaining layouts with the capture tool. A layout with no map keeps
-  the tracker's own equal-time gates, as now.
+- The first lap seen whole is laid over every calibrated layout. It has to follow one
+  of them all the way round, the right way, and no other. Lap length is not used, so
+  the first lap of a race, which starts on the grid, is placed too.
+- That names the track. It corrects a layout picked wrongly by hand or by the
+  track-bounds file. The GPL-3.0 bounds file is still what names an uncalibrated
+  layout, and names a calibrated one earlier in the lap, so it has not gone.
+- The game's sectors are the named ones, S1 upward. Sectors longer than about 30 s are
+  split into equal parts for the stint delta (S2.1, S2.2), so a pit stop still spoils
+  only a small part of a lap.
+- Each lap's game-sector times, the best of each and the lap they add up to are in the
+  state and on the dashboard.
+- All 33 recordings, sent through the tracker as telemetry with nothing told to it,
+  come out named correctly and timed within 4 ms of the game.
+- The 368-byte packet is accepted and asked for, with the 296-byte one asked for as
+  well until it arrives. Its lap clock gives the time into a lap whose start was not
+  seen. `GT7_PACKET=A` goes back to the short packet alone.
+
+Found on the way: the game's lap clock already reads one packet on the packet where
+the lap counter goes up. The tracker starts its laps on that packet, so its first
+sector was one packet short of the game's and its last one long. The times shown for
+the game's sectors allow for that; the stint delta is unaffected, being lap against lap.
+
+Not built here:
+
+- The live delta against a reference lap. It needs each lap's trace, so it is built
+  with step 4.
+- Leaving the track from the surface under each wheel. That field of the long packet
+  has not been confirmed, so it waits for a session on the PS5.
+- A layout is placed once, from the first whole lap. If that lap fits no layout, or
+  two equally, the session keeps the tracker's own gates to the end.
+
+Still to check on the PS5: that asking for both packets leaves the game sending the
+long one, and that the sectors and the track name come out right in a real session.
+
+Nikhil maps the remaining layouts with the capture tool. A layout with no map keeps
+the tracker's own equal-time gates, as now.
 
 Only his own files are ported. The folder they sit in is a copy of gt7dashboard, which
 is GPL-3.0.
 
 ### 4. Lap traces
 
-Speed, throttle, brake and position stored for each lap. The analysis in step 3, lap
-comparison and sharing all need them.
+Speed, throttle, brake and position stored for each lap. Lap comparison and sharing need
+them, and so does the live delta against a reference lap carried over from step 3:
+ahead or behind at this point of the lap, overall and by sector.
 
 ### 5. Practice and qualifying modes
 

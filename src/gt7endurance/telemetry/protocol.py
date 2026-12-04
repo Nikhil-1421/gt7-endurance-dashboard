@@ -26,7 +26,10 @@ class PacketKind:
 KIND_A = PacketKind("A", b"A", 0x128, 0xDEADBEAF)
 KIND_B = PacketKind("B", b"B", 0x13C, 0xDEADBEEF)
 KIND_TILDE = PacketKind("~", b"~", 0x158, 0x55FABB4F)
+KIND_C = PacketKind("C", b"C", 0x170, 0xDEADBEEF)
+# in a kind c packet: the clock of the lap in progress, in milliseconds
+LAP_CLOCK_OFFSET = 0x15C
 
-KINDS = (KIND_A, KIND_B, KIND_TILDE)
+KINDS = (KIND_A, KIND_B, KIND_TILDE, KIND_C)
 KINDS_BY_SIZE = {kind.size: kind for kind in KINDS}
 KINDS_BY_NAME = {kind.name: kind for kind in KINDS}

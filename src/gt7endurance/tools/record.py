@@ -12,7 +12,7 @@ import os
 import sys
 import time
 
-from gt7endurance.telemetry import TelemetryPipeline, TelemetryReceiver
+from gt7endurance.telemetry import TelemetryPipeline, TelemetryReceiver, asked_for
 from gt7endurance.telemetry.capture import CaptureWriter
 from gt7endurance.telemetry.discover import find_address
 
@@ -27,7 +27,8 @@ def arguments() -> tuple[str, str]:
 
 async def record(ip: str, path: str) -> None:
     with CaptureWriter(path) as writer:
-        receiver = TelemetryReceiver(ip, TelemetryPipeline(), on_datagram=writer.write)
+        receiver = TelemetryReceiver(ip, TelemetryPipeline(), on_datagram=writer.write,
+                                     **asked_for())
         task = asyncio.create_task(receiver.run())
         try:
             while not task.done():

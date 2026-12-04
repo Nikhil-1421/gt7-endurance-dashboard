@@ -82,7 +82,7 @@ def test_seed_is_read_from_the_datagram_not_assumed():
     assert crypto.decrypt(first)[1][:0x40] == crypto.decrypt(second)[1][:0x40]
 
 
-@pytest.mark.parametrize("length", [0, 1, 0x40, 295, 297, 315, 317, 343, 345, 368, 4096])
+@pytest.mark.parametrize("length", [0, 1, 0x40, 295, 297, 315, 317, 343, 345, 367, 369, 4096])
 def test_rejects_unsupported_lengths(length):
     with pytest.raises(crypto.DecryptError) as error:
         crypto.decrypt(bytes(length))

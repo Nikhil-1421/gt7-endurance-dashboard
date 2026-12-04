@@ -10,7 +10,9 @@ import asyncio
 import os
 import sys
 
-from gt7endurance.telemetry import LinkStatus, TelemetryPipeline, TelemetryReceiver, data_age_ns
+from gt7endurance.telemetry import (
+    LinkStatus, TelemetryPipeline, TelemetryReceiver, asked_for, data_age_ns,
+)
 from gt7endurance.telemetry.discover import find_address
 
 
@@ -54,7 +56,7 @@ def status_line(receiver: TelemetryReceiver) -> str:
 
 
 async def watch(ip: str) -> None:
-    receiver = TelemetryReceiver(ip, TelemetryPipeline())
+    receiver = TelemetryReceiver(ip, TelemetryPipeline(), **asked_for())
     task = asyncio.create_task(receiver.run())
     try:
         while not task.done():

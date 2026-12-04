@@ -135,3 +135,42 @@ def test_a_lap_that_began_partway_round_is_no_racing_line():
     # a lap begun a little before the line, as from a grid, overlaps itself and is fine
     from_the_grid = whole[-200:] + whole
     assert RacingLine.build(from_the_grid).sectors == 3
+
+
+def test_the_games_boundaries_become_gates_with_equal_parts_inside_each():
+    trace = circle(120)
+    packets = len(trace)
+    # the game splits this lap after 20 s and 95 s, the first between two packets
+    splits = (20 / TICK_S + 0.4, 95 / TICK_S)
+    line = RacingLine.build(trace, splits)
+
+    # 20 s is one part, 75 s is two or three, 25 s is one
+    assert line.groups == (1, 2, 1) and line.sectors == 4
+    lap = drive(SectorTimer(line), trace, 1000)
+    assert sum(lap.ms) == pytest.approx(packets * TICK_S * 1000, abs=1)
+    part = 0.4 * TICK_S * 1000
+    assert line.grouped(lap.ms) == pytest.approx((20_000 + part, 75_000 - part, 25_000), abs=4)
+    # the two parts of the middle sector took the same time
+    assert lap.ms[1] == pytest.approx(lap.ms[2], abs=2)
+
+
+def test_a_part_that_could_not_be_timed_leaves_its_game_sector_untimed():
+    line = RacingLine.build(circle(120), (20 / TICK_S, 95 / TICK_S))
+    assert line.grouped((20_000, None, 37_000, 25_000)) == (20_000, None, 25_000)
+    # times from before the line had the game's sectors, or from another line
+    assert line.grouped((40_000, 40_000, 40_000)) is None
+    assert RacingLine.build(circle(120)).grouped((30_000,) * 4) is None
+
+
+def test_the_games_sectors_survive_being_stored():
+    line = RacingLine.build(circle(120), (20 / TICK_S, 95 / TICK_S))
+    assert RacingLine.from_dict(line.as_dict()) == line
+    plain = RacingLine.build(circle(120))
+    assert "groups" not in plain.as_dict() and RacingLine.from_dict(plain.as_dict()).groups == ()
+
+
+def test_boundaries_out_of_order_or_at_the_very_ends_are_refused():
+    trace = circle(120)
+    for splits in ((95 / TICK_S, 20 / TICK_S), (1.0,), (len(trace) - 1.0,)):
+        with pytest.raises(ValueError):
+            RacingLine.build(trace, splits)

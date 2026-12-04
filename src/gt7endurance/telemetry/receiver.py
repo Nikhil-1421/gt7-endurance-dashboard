@@ -4,18 +4,38 @@ gt7 only streams to an address that keeps sending it heartbeats, so the
 receiver sends one on a fixed interval for as long as it runs, whether or not
 packets are arriving. that is the whole recovery mechanism: when the console
 or the network comes back, the stream resumes without any reconnect step.
+
+the heartbeat's byte says which packet the game should send. a receiver can be
+given a fallback kind: until packets of the kind it wants are arriving it asks
+for both, the fallback first, so a game that does not know the wanted kind
+still streams, and one that does is left sending the wanted kind.
 """
 
 import asyncio
+import os
 import time
 from typing import Callable
 
 from .monitor import LinkStatus, link_status
 from .pipeline import TelemetryPipeline
-from .protocol import HEARTBEAT_PORT, KIND_A, TELEMETRY_PORT, PacketKind
+from .protocol import HEARTBEAT_PORT, KIND_A, KIND_C, KINDS_BY_NAME, TELEMETRY_PORT, PacketKind
 
 HEARTBEAT_INTERVAL_S = 1.0
 REBIND_DELAY_S = 1.0
+# packets of the wanted kind within this long mean the game is sending it
+WANTED_SEEN_NS = 5_000_000_000
+
+
+def asked_for(environ=os.environ) -> dict:
+    """the packet the tools ask the game for: the longest, and the shortest until that arrives.
+
+    GT7_PACKET names one kind to ask for and nothing else, should the game
+    ever take badly to being asked for two.
+    """
+    named = KINDS_BY_NAME.get(environ.get("GT7_PACKET", ""))
+    if named is not None:
+        return {"kind": named}
+    return {"kind": KIND_C, "fallback": KIND_A}
 
 
 class _Protocol(asyncio.DatagramProtocol):
@@ -38,6 +58,7 @@ class TelemetryReceiver:
         console_ip: str,
         pipeline: TelemetryPipeline,
         kind: PacketKind = KIND_A,
+        fallback: PacketKind | None = None,
         bind_host: str = "0.0.0.0",
         telemetry_port: int = TELEMETRY_PORT,
         heartbeat_port: int = HEARTBEAT_PORT,
@@ -49,6 +70,7 @@ class TelemetryReceiver:
         self.console_ip = console_ip
         self.pipeline = pipeline
         self.kind = kind
+        self.fallback = None if fallback is kind else fallback
         self.bind_host = bind_host
         self.telemetry_port = telemetry_port
         self.heartbeat_port = heartbeat_port
@@ -64,6 +86,9 @@ class TelemetryReceiver:
         self.binds = 0
         self.last_error: str | None = None
         self.local_port: int | None = None
+        # the size of the last datagram from the console, which says what kind it is sending
+        self.receiving_size: int | None = None
+        self._wanted_seen_ns: int | None = None
 
         self._transport: asyncio.DatagramTransport | None = None
         self._wake: asyncio.Event | None = None
@@ -118,14 +143,23 @@ class TelemetryReceiver:
             pass
 
     def _send_heartbeat(self) -> None:
+        if self.fallback is not None and not self._wanted_arriving():
+            self._transport.sendto(self.fallback.heartbeat, (self.console_ip, self.heartbeat_port))
         self._transport.sendto(self.kind.heartbeat, (self.console_ip, self.heartbeat_port))
         self.heartbeats_sent += 1
+
+    def _wanted_arriving(self) -> bool:
+        return self._wanted_seen_ns is not None \
+            and self.clock_ns() - self._wanted_seen_ns < WANTED_SEEN_NS
 
     def _on_datagram(self, data: bytes, addr) -> None:
         if addr[0] != self.console_ip:
             self.ignored_sources += 1
             return
         now_ns = self.clock_ns()
+        self.receiving_size = len(data)
+        if len(data) == self.kind.size:
+            self._wanted_seen_ns = now_ns
         # a failing listener must not stop reception or each other, but it must be visible
         if self.on_datagram is not None:
             try:

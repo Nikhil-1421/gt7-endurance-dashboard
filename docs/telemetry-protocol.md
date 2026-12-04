@@ -248,12 +248,22 @@ but nothing in the packet has been seen to change as tyres wear.
 | A | `A` | 296 (0x128) | `0xDEADBEAF` | base packet | corroborated (S1, S2, S5) |
 | B | `B` | 316 (0x13C) | `0xDEADBEEF` | 5 floats: steering and body accelerations | corroborated (S1, S5) |
 | ~ | `~` | 344 (0x158) | `0x55FABB4F` | pedal bytes, 6 floats | corroborated (S1, S5) |
-| C | `C` | 368 (0x170) | `0xDEADBEEF` | see open questions | single source (S1), conflicting |
+| C | `C` | 368 (0x170) | `0xDEADBEEF` | lap clock at 0x15C; rest see open questions | size, mask and lap clock borne out by 33 recordings; rest single source (S1) |
 
 The kind of an incoming datagram is chosen by its length. This project requests kind A
 by default, because the base packet holds every field the application needs. B and ~
 are accepted and their base 296 bytes decoded; their extra bytes are kept raw and not
-interpreted. Kind C is not supported: a 368-byte datagram is rejected and counted.
+interpreted.
+
+Kind C is accepted since 2026-12-04, and the tools ask for it, with A as well until C
+arrives (`telemetry/receiver.py`). Its base 296 bytes are decoded like any other. Of
+its tail only the int32 at 0x15C is interpreted: the clock of the lap in progress in
+milliseconds, not positive when the car is not on a lap. The evidence is the 33
+calibration recordings in `calibration/`, made on a PS5 on 2026-09-23 with heartbeat
+`C`: every datagram was 368 bytes and decrypted with this mask, the value at 0x15C
+reads one packet on the first packet of a lap and one more each packet after, and it
+stops within a packet of the lap time the game then reports (`tests/test_game_sectors.py`).
+The other fields S1 gives for this packet are not read.
 
 ## Encryption
 
@@ -397,8 +407,10 @@ do in the game while recording.
 7. **Off track.** What is `lap_count` in menus and replays, and is the stream active
    there?
 8. **Lap time of 0.** Does the game ever send 0 instead of −1 for an unset lap time?
-9. **Packet C.** Does a `C` heartbeat produce 368-byte packets on the current game
-   version, and does the field S1 calls `currentLap` track the on-screen lap timer?
+9. **Packet C.** Answered in part by the recordings above: a `C` heartbeat does produce
+   368-byte packets, and the value at 0x15C is the lap clock. Still open: the surface
+   under each wheel (0x158) and the car's category (0x16C), and what the game does when
+   one address asks for kinds A and C together, which the receiver now does.
 10. **EV and hybrid fuel.** What do the fuel fields show for those cars?
 11. **Finding the console.** Does the PS5 answer the discovery search and the broadcast
     heartbeat as the sources say? Run `python -m gt7endurance.tools.find` with the PS5

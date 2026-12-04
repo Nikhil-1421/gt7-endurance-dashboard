@@ -8,8 +8,8 @@ import pytest
 from builders import build_datagram
 from gt7endurance.telemetry.monitor import LinkStatus
 from gt7endurance.telemetry.pipeline import TelemetryPipeline
-from gt7endurance.telemetry.protocol import KIND_A, KIND_B, KIND_TILDE
-from gt7endurance.telemetry.receiver import TelemetryReceiver
+from gt7endurance.telemetry.protocol import KIND_A, KIND_B, KIND_C, KIND_TILDE
+from gt7endurance.telemetry.receiver import WANTED_SEEN_NS, TelemetryReceiver, asked_for
 
 LOOPBACK = "127.0.0.1"
 SECOND_NS = 1_000_000_000
@@ -101,7 +101,7 @@ def test_sends_heartbeats_from_the_telemetry_socket_on_an_interval():
     run(scenario)
 
 
-@pytest.mark.parametrize("kind", [KIND_A, KIND_B, KIND_TILDE], ids=lambda kind: kind.name)
+@pytest.mark.parametrize("kind", [KIND_A, KIND_B, KIND_TILDE, KIND_C], ids=lambda kind: kind.name)
 def test_heartbeat_byte_selects_the_packet_kind(kind):
     async def scenario():
         async with Harness(kind=kind) as h:
@@ -294,3 +294,46 @@ def test_stop_ends_the_run_and_releases_the_port():
         again.close()
 
     run(scenario)
+
+
+def test_both_packets_are_asked_for_until_the_wanted_one_arrives():
+    """a game that does not know the longest packet still has to stream."""
+    async def scenario():
+        async with Harness(kind=KIND_C, fallback=KIND_A) as h:
+            await until(lambda: len(h.console.drain()) >= 4)
+            # the fallback first, so that the wanted kind is the last thing the game was asked for
+            assert [payload for payload, _ in h.console.heartbeats[:4]] == [b"A", b"C", b"A", b"C"]
+
+            # the short packet arriving changes nothing: the long one is still asked for
+            await h.send(packet_id=1)
+            assert h.receiver.receiving_size == KIND_A.size
+            h.console.heartbeats.clear()
+            await until(lambda: len(h.console.drain()) >= 4)
+            assert {payload for payload, _ in h.console.heartbeats} == {b"A", b"C"}
+
+            # once the long one arrives it alone is asked for
+            await h.send(kind=KIND_C, packet_id=2, lap_clock_raw=1234)
+            assert h.receiver.receiving_size == KIND_C.size
+            assert h.samples[-1].packet.lap_clock_ms == 1234
+            await asyncio.sleep(0.05)
+            h.console.drain()
+            h.console.heartbeats.clear()
+            await until(lambda: len(h.console.drain()) >= 4)
+            assert {payload for payload, _ in h.console.heartbeats} == {b"C"}
+
+            # and if it stops, both again
+            h.now_ns += WANTED_SEEN_NS
+            await asyncio.sleep(0.05)
+            h.console.drain()
+            h.console.heartbeats.clear()
+            await until(lambda: len(h.console.drain()) >= 4)
+            assert {payload for payload, _ in h.console.heartbeats} == {b"A", b"C"}
+
+    run(scenario)
+
+
+def test_the_tools_ask_for_the_longest_packet_unless_told():
+    assert asked_for({}) == {"kind": KIND_C, "fallback": KIND_A}
+    assert asked_for({"GT7_PACKET": "A"}) == {"kind": KIND_A}
+    assert asked_for({"GT7_PACKET": "~"}) == {"kind": KIND_TILDE}
+    assert asked_for({"GT7_PACKET": "nonsense"}) == {"kind": KIND_C, "fallback": KIND_A}
