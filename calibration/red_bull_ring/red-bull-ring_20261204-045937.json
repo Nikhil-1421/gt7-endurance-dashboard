@@ -1,0 +1,19 @@
+{
+  "track": "Red Bull Ring",
+  "recorded": "20261204-045937",
+  "csv": "red-bull-ring_20261204-045937.csv",
+  "samples": 5680,
+  "laps": {
+    "2": 91.655
+  },
+  "best_lap_from_telemetry": 91.655,
+  "best_lap_as_shown": 91.655,
+  "sector_times": [
+    23.388,
+    40.343,
+    27.924
+  ],
+  "sector_count": 3,
+  "source": "lap 2 of session-6-20261204-045937.gt7cap, a session the tracker recorded",
+  "lap_clock": "counted from packets"
+}

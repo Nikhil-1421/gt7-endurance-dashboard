@@ -71,8 +71,8 @@ def test_a_lap_not_seen_from_its_start_has_no_trace():
 
 
 def test_a_real_lap_is_stored_small_and_whole():
-    rows, _ = recording("trial_mountain_circuit")
-    _, lap = flying_lap(rows)
+    rows, meta = recording("trial_mountain_circuit")
+    _, lap = flying_lap(rows, meta)
     recorder = TraceRecorder()
     recorder.lap_started(0)
     for n, row in enumerate(lap):
@@ -154,7 +154,7 @@ def slowed(lap, start, end):
 def race(folder, slow_from, slow_to, laps_after=1):
     """the start, the recorded lap twice, then the lap with one stretch driven at half speed."""
     rows, meta = recording(folder)
-    before, lap = flying_lap(rows)
+    before, lap = flying_lap(rows, meta)
     lap_ms = round(sum(meta["sector_times"]) * 1000)
     slow = slowed(lap, slow_from, slow_to)
     slow_ms = lap_ms + round((slow_to - slow_from) * 1000 / 60)
@@ -215,7 +215,7 @@ def decode_first(sent):
 
 def test_a_faster_lap_takes_over_as_the_reference_and_an_excluded_one_gives_it_back(tmp_path):
     rows, meta = recording("northern_isle_speedway")
-    before, lap = flying_lap(rows)
+    before, lap = flying_lap(rows, meta)
     lap_ms = round(sum(meta["sector_times"]) * 1000)
     slow = slowed(lap, 200, 320)
     slow_ms = lap_ms + 2000

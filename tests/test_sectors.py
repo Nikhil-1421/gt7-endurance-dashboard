@@ -70,8 +70,8 @@ def middle_five_seconds(lap):
     return [(x, y, z) for _, _, x, y, z in lap[middle:middle + 300]]
 
 
-def test_thirty_three_layouts_are_calibrated(sector_map):
-    assert len(SESSIONS) == 33 and len(sector_map) == 33
+def test_every_recorded_layout_is_in_the_map(sector_map):
+    assert len(SESSIONS) == len(sector_map) == 34
     assert {track.sectors for track in sector_map} == {2, 3, 4, 5, 6}
 
 
@@ -115,7 +115,8 @@ def test_attempts_that_were_abandoned_stay_on_the_reference_line(sector_map):
                 offsets.append(999.0 if position is None else position.offset_m)
                 hint = None if position is None else position.index
             assert sum(1 for o in offsets if o < 25.0) / len(offsets) > 0.95, meta["track"]
-    assert attempts == 11
+    # eleven retries, and the end of the lap before the one taken from a race at the red bull ring
+    assert attempts == 12
 
 
 def test_the_track_is_named_from_five_seconds_of_driving(sector_map):
@@ -141,25 +142,42 @@ def test_a_lap_driven_the_wrong_way_round_is_not_its_own_track(sector_map):
         assert match is None or match.track.name != meta["track"]
 
 
-def test_a_layout_that_was_never_calibrated_is_refused(sector_map):
-    """the red bull ring and le mans recordings from the ps5: neither layout is in the map.
+def fixture_points(name):
+    points = []
+    for _, datagram in CaptureReader(FIXTURES / name):
+        packet = decode(decrypt(datagram)[1])
+        if packet.lap_count >= 1 and packet.speed_mps > 10:
+            points.append(packet.position)
+    return points
 
-    coordinates are local to each track, so these laps run close to the lines
-    of several calibrated layouts. before the fit had to be close on average,
-    30 of the 70 or so five-second stretches of the red bull ring lap were named as
-    another track, most of them without doubt.
+
+def test_a_layout_that_was_never_calibrated_is_refused(sector_map):
+    """the le mans recording from the ps5: that layout is not in the map.
+
+    coordinates are local to each track, so a lap runs close to the lines of
+    several calibrated layouts. before the fit had to be close on average,
+    30 of the 70 or so five-second stretches of a red bull ring lap, then not
+    in the map either, were named as another track, most of them without doubt.
     """
-    for name, at_least in (("ps5-20261127-154926.gt7cap", 70),
-                           ("ps5-lemans-pitstop-20261127.gt7cap", 6)):
-        points = []
-        for _, datagram in CaptureReader(FIXTURES / name):
-            packet = decode(decrypt(datagram)[1])
-            if packet.lap_count >= 1 and packet.speed_mps > 10:
-                points.append(packet.position)
-        assert sector_map.identify(points) is None
-        windows = [points[start:start + 300] for start in range(0, len(points) - 300, 150)]
-        assert len(windows) >= at_least
-        assert [w for w in windows if sector_map.identify(w) is not None] == []
+    points = fixture_points("ps5-lemans-pitstop-20261127.gt7cap")
+    assert sector_map.identify(points) is None
+    windows = [points[start:start + 300] for start in range(0, len(points) - 300, 150)]
+    assert len(windows) >= 6
+    assert [w for w in windows if sector_map.identify(w) is not None] == []
+
+
+def test_a_layout_calibrated_from_a_race_is_known_in_another_session(sector_map):
+    """the red bull ring was mapped from a single-player race on 2026-12-04.
+
+    this recording is an online lobby a week earlier, in another car. every
+    five-second stretch of it that is named at all is named the red bull ring.
+    """
+    points = fixture_points("ps5-20261127-154926.gt7cap")
+    assert sector_map.identify(points).track.slug == "red_bull_ring"
+    windows = [points[start:start + 300] for start in range(0, len(points) - 300, 150)]
+    named = [match.track.slug for match in map(sector_map.identify, windows) if match is not None]
+    assert len(windows) >= 70 and len(named) > 0.9 * len(windows)
+    assert set(named) == {"red_bull_ring"}
 
 
 def test_the_map_is_exactly_what_the_build_tool_makes_from_the_recordings():

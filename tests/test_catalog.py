@@ -3,6 +3,7 @@
 import asyncio
 import copy
 import json
+from pathlib import Path
 
 import pytest
 
@@ -10,6 +11,9 @@ from gt7endurance import catalog, updates
 from gt7endurance.sectors.map import SectorMap
 from gt7endurance.tools import catalog_build, sector_capture
 from gt7endurance.tools.serve import Server
+
+# the revision of the database that ships with the program
+SHIPPED = json.loads((Path(catalog.__file__).parent / "data" / "catalog.json").read_text())["revision"]
 
 TABLES = {
     "country": [{"ID": "2", "Name": "Japan", "Code": "jp"},
@@ -57,7 +61,7 @@ def test_sector_counts_come_from_calibration_first_and_the_table_second():
     tracks = {t.name: t for t in catalog.tracks().values()}
     calibrated = [t for t in tracks.values() if t.sectors_from == catalog.CALIBRATED]
     listed = [t for t in tracks.values() if t.sectors_from == catalog.LISTED]
-    assert (len(calibrated), len(listed)) == (33, 46)
+    assert (len(calibrated), len(listed)) == (len(SectorMap.load()), 46)
     # every calibrated layout carries the count the game showed on its calibration lap
     for track in SectorMap.load():
         assert (tracks[track.name].sectors, tracks[track.name].sectors_from) == (
@@ -144,13 +148,13 @@ def test_a_fetched_database_is_used_only_when_it_is_sound_and_newer(tmp_path):
     kept.write_text(json.dumps(newer()))
     catalog.refresh()
     assert catalog.car_name(99_999) == "Test New Car '27"
-    assert catalog.revision() == 2
+    assert catalog.revision() == SHIPPED + 1
 
     # one no newer than the bundled one, a broken one, and one that is not json at all
-    for content in (json.dumps(newer(revision=1)), json.dumps(newer(format=7)), "{not json"):
+    for content in (json.dumps(newer(revision=SHIPPED)), json.dumps(newer(format=7)), "{not json"):
         kept.write_text(content)
         catalog.refresh()
-        assert (catalog.revision(), catalog.car_name(99_999)) == (1, None)
+        assert (catalog.revision(), catalog.car_name(99_999)) == (SHIPPED, None)
 
 
 class Published:
@@ -180,11 +184,11 @@ def test_a_newer_published_database_is_fetched_and_kept(tmp_path):
     catalog.use(tmp_path / "catalog.json")
     published = Published(newer())
     outcome, detail = updates.check(tmp_path, opener=published, now=1000.0)
-    assert (outcome, detail) == (updates.UPDATED, "revision 2: 591 cars, 122 tracks")
+    assert (outcome, detail) == (updates.UPDATED, f"revision {SHIPPED + 1}: 591 cars, 122 tracks")
     # in use at once, and still there the next time the app starts
     assert catalog.car_name(99_999) == "Test New Car '27"
     catalog.use(tmp_path / "catalog.json")
-    assert catalog.revision() == 2
+    assert catalog.revision() == SHIPPED + 1
 
     # asked again within the day: no request is made
     assert updates.check(tmp_path, opener=published, now=1000.0 + 3600) == (updates.NOT_DUE, "")
@@ -203,7 +207,7 @@ def test_anything_else_that_comes_back_changes_nothing(tmp_path, body, said):
     catalog.use(tmp_path / "catalog.json")
     outcome, detail = updates.check(tmp_path, opener=Published(body), now=1000.0)
     assert outcome == updates.FAILED and said in detail
-    assert not (tmp_path / "catalog.json").exists() and catalog.revision() == 1
+    assert not (tmp_path / "catalog.json").exists() and catalog.revision() == SHIPPED
 
 
 def test_a_database_that_has_lost_most_of_its_cars_is_not_taken(tmp_path):
@@ -228,9 +232,9 @@ def test_the_tracker_lists_the_tracks_for_the_dashboard_to_offer(tmp_path, monke
         return server.hello()
 
     hello = asyncio.run(ask())
-    assert hello["catalog"] == 1
+    assert hello["catalog"] == SHIPPED
     (message,) = said
-    assert (message["type"], message["revision"], len(message["tracks"])) == ("catalog", 1, 122)
+    assert (message["type"], message["revision"], len(message["tracks"])) == ("catalog", SHIPPED, 122)
     # grouped by venue for the picker
     venues = [track["venue"] for track in message["tracks"]]
     assert venues == sorted(venues)

@@ -40,11 +40,12 @@ def recording(folder):
     return rows, json.loads(meta.read_text())
 
 
-def flying_lap(rows):
+def flying_lap(rows, meta):
     """the rows of the timed lap, and the two seconds before it."""
+    number = int(min(meta["laps"], key=meta["laps"].get))
     laps = [int(r["lap"]) for r in rows]
-    end = max(i for i in range(1, len(laps)) if laps[i] == 2 and laps[i - 1] == 1)
-    start = max(i for i in range(1, end) if laps[i] == 1 and laps[i - 1] != 1)
+    end = max(i for i in range(1, len(laps)) if laps[i] == number + 1 and laps[i - 1] == number)
+    start = max(i for i in range(1, end) if laps[i] == number and laps[i - 1] != number)
     return rows[max(start - 120, 0):start], rows[start:end]
 
 
@@ -57,7 +58,7 @@ def datagram(row, packet_id, lap, last_lap_ms=-1):
 
 def two_laps(rows, meta):
     """the recorded lap driven twice over, as the game would send it."""
-    before, lap = flying_lap(rows)
+    before, lap = flying_lap(rows, meta)
     lap_ms = round(sum(meta["sector_times"]) * 1000)
     script = [(row, 0, -1) for row in before] + [(row, 1, -1) for row in lap] \
         + [(row, 2, lap_ms) for row in lap] + [(row, 3, lap_ms) for row in lap[:30]]
@@ -122,7 +123,7 @@ def test_a_lap_is_named_and_timed_as_the_game_timed_it(tmp_path, folder):
 
 def lap_points(folder):
     rows, meta = recording(folder)
-    return [(float(r["x"]), float(r["y"]), float(r["z"])) for r in flying_lap(rows)[1]], meta
+    return [(float(r["x"]), float(r["y"]), float(r["z"])) for r in flying_lap(rows, meta)[1]], meta
 
 
 def test_every_calibrated_layout_fits_only_itself():
@@ -151,7 +152,7 @@ def test_a_lap_of_no_calibrated_layout_fits_none():
 def test_the_first_lap_of_a_race_begins_behind_the_line_and_is_still_placed(tmp_path):
     """a race starts on the grid: lap 1 is longer than a lap by the run to the line."""
     rows, meta = recording("grand_valley_south")
-    before, lap = flying_lap(rows)
+    before, lap = flying_lap(rows, meta)
     grid = lap[-240:]
     lap_ms = round(sum(meta["sector_times"]) * 1000)
     script = [(row, 0, -1) for row in grid[:60]] + [(row, 1, -1) for row in grid[60:] + lap] \
@@ -219,7 +220,7 @@ def test_without_the_sector_map_the_tracker_sets_its_own_gates(tmp_path):
 def test_the_lap_clock_in_the_recordings_counts_packets_and_ends_on_the_lap_time(folder):
     """what the tracker takes the longest packet's lap clock to be, held against the recordings."""
     rows, meta = recording(folder)
-    _, lap = flying_lap(rows)
+    _, lap = flying_lap(rows, meta)
     clock = [float(row["lap_time_s"]) for row in lap]
     # one packet on the first packet of the lap, and one more each packet after
     assert clock[0] == pytest.approx(1 / 60, abs=0.0011)
@@ -230,7 +231,7 @@ def test_the_lap_clock_in_the_recordings_counts_packets_and_ends_on_the_lap_time
 
 def test_the_lap_clock_times_a_lap_whose_start_was_not_seen(tmp_path):
     rows, meta = recording("northern_isle_speedway")
-    _, lap = flying_lap(rows)
+    _, lap = flying_lap(rows, meta)
     time = FakeTime()
     store, session = tracker(tmp_path, time)
     send(session, time, two_laps(rows, meta))

@@ -94,6 +94,9 @@ the only one that answered. Otherwise the driver chooses.
 | `last_lap` is the real elapsed time between lap events | Reported 83,900 and 91,000 ms; arrival times give 83,901 and 91,007 ms |
 | `lap_count` is 0 at first and lap times are unset (−1) until set | First 395 packets |
 | `total_laps` is 0 outside a lap-count race | Whole capture |
+| `total_laps` is the race's lap count in a lap race, from before the start | A 5-lap single-player race at the Nürburgring GP on 2026-12-04: 5 in every packet, the grid included. `lap_count` went to 6 as the fifth lap ended |
+| Single-player races are timed at 1/60 s a packet, online lobbies at 1001/60000 | Three single-player races on 2026-12-04: 5,500 packets for a lap reported as 91,655 ms. The lobby recording above: 5,455 packets for 91,000 ms |
+| On a grid start the lap counter goes to 1 with the car ahead of the finish line | Interlagos, Red Bull Ring and Nürburgring GP on 2026-12-04: lap 1 began about 30 m past the line, so it is short of a lap |
 | Water and oil temperature are the constants 85 and 110 | Whole capture |
 | Fuel level falls steadily from a capacity of 100 | 99.92 to 96.10, never increasing |
 | Speed equals the length of the velocity vector | Sampled across the capture |
@@ -255,8 +258,8 @@ by default, because the base packet holds every field the application needs. B a
 are accepted and their base 296 bytes decoded; their extra bytes are kept raw and not
 interpreted.
 
-Kind C is accepted since 2026-12-04, and the tools ask for it, with A as well until C
-arrives (`telemetry/receiver.py`). Its base 296 bytes are decoded like any other. Of
+Kind C is accepted since 2026-12-04, and the tools ask for it, falling back to A when
+nothing arrives (`telemetry/receiver.py`). Its base 296 bytes are decoded like any other. Of
 its tail only the int32 at 0x15C is interpreted: the clock of the lap in progress in
 milliseconds, not positive when the car is not on a lap. The evidence is the 33
 calibration recordings in `calibration/`, made on a PS5 on 2026-09-23 with heartbeat
@@ -407,10 +410,12 @@ do in the game while recording.
 7. **Off track.** What is `lap_count` in menus and replays, and is the stream active
    there?
 8. **Lap time of 0.** Does the game ever send 0 instead of −1 for an unset lap time?
-9. **Packet C.** Answered in part by the recordings above: a `C` heartbeat does produce
-   368-byte packets, and the value at 0x15C is the lap clock. Still open: the surface
-   under each wheel (0x158) and the car's category (0x16C), and what the game does when
-   one address asks for kinds A and C together, which the receiver now does.
+9. **Packet C.** A `C` heartbeat alone produces 368-byte packets (the calibration
+   recordings), and the value at 0x15C is the lap clock. Asked for A and then C together
+   every second, the PS5 sent only 296-byte packets (seven sessions, 144,771 packets, on
+   2026-12-04), so the receiver now asks for one kind at a time. Still open: whether the
+   tracker itself receives C when it asks for C alone, and the surface under each wheel
+   (0x158) and the car's category (0x16C).
 10. **EV and hybrid fuel.** What do the fuel fields show for those cars?
 11. **Finding the console.** Does the PS5 answer the discovery search and the broadcast
     heartbeat as the sources say? Run `python -m gt7endurance.tools.find` with the PS5

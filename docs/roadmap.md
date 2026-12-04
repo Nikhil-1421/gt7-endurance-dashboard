@@ -36,8 +36,8 @@ download, sign in to, and share laps through.
 | 1 | PS5 discovery and a connection that holds for the whole race | long-run tests built; checks on the PS5 outstanding |
 | 1b | First downloadable release | released as v0.2.0 for macOS and Windows; not yet used against the PS5 |
 | 2 | Car and track database | built; the repository is public, so updates can be fetched; not yet watched from an installed app |
-| 3 | Sector maps per track | built for the 33 calibrated layouts; checks on the PS5 outstanding; live delta moved to step 4 |
-| 4 | Lap traces saved for every lap | built, with the live delta; checks on the PS5 outstanding; a view to compare two laps comes with step 7 |
+| 3 | Sector maps per track | built and run on the PS5; 34 layouts calibrated; the long packet still to be seen arriving |
+| 4 | Lap traces saved for every lap | built, with the live delta, and run on the PS5; a view to compare two laps comes with step 7 |
 | 5 | Session types: lap races, every game mode, practice and qualifying | not started |
 | 6 | Tyres without typing | not started |
 | 7 | Clean race dashboard | not started |
@@ -196,8 +196,24 @@ Not built here:
 - A layout is placed once, from the first whole lap. If that lap fits no layout, or
   two equally, the session keeps the tracker's own gates to the end.
 
-Still to check on the PS5: that asking for both packets leaves the game sending the
-long one, and that the sectors and the track name come out right in a real session.
+Run on the PS5 on 2026-12-04, three single-player races (Interlagos, Red Bull Ring,
+Nürburgring GP):
+
+- Interlagos, a calibrated layout, was named and given the game's three sectors.
+  Nikhil reported the sectors, the track name, the pit stop and a restart all passing.
+- **Asked for both packets together, the game sent the short one**, in every session.
+  The receiver now asks for one kind at a time, the long one first. Whether the tracker
+  then receives the long one has still to be seen on the PS5.
+- **A grid start puts the car about 30 m past the finish line when lap 1 begins**, so
+  lap 1 is short of a lap and cannot be the racing line. The sectors come from lap 2,
+  or the first lap after it with no pit lane in it: at Interlagos, where the stop came
+  on laps 2 and 3, that was lap 4. The track is still named at the end of lap 1.
+- A layout can now be calibrated from any clean lap of a recorded race and the sector
+  times the game showed for it (`tools/sector_from_recording.py`). The Red Bull Ring
+  was added that way, making 34 layouts.
+
+Still to check on the PS5: that the tracker receives the long packet when it asks for
+it alone.
 
 Nikhil maps the remaining layouts with the capture tool. A layout with no map keeps
 the tracker's own equal-time gates, as now.
@@ -230,8 +246,9 @@ round the lap). The traces it needs are stored; the view belongs with the dashbo
 work in step 7 and with other drivers' laps in step 8. Choosing the reference lap by
 hand also waits for that.
 
-Still to check on the PS5: the delta in a real session, where no two laps follow the
-same line, and what it does through a pit stop.
+Run on the PS5 on 2026-12-04: traces were kept for all 16 laps of three races, with
+ten packets missing among them, and Nikhil reported the live delta working on both a
+calibrated and an uncalibrated layout, through a pit stop.
 
 ### 5. Session types: lap races, every game mode, practice and qualifying
 
@@ -254,8 +271,10 @@ Races of a set number of laps:
   which is 0 in a timed race, so the tracker reads the kind and the number of laps
   itself and nothing is typed. The race length is asked for only when the game does not
   give one.
-- To check on the PS5: that the lap count in the packet is what the sources say it is
-  in a lap race, and what the lap counter does when the leader finishes first.
+- Seen on the PS5 on 2026-12-04, a 5-lap race at the Nürburgring GP: the packet's lap
+  count read 5 from the grid onward, and the lap counter went to 6 as the fifth lap
+  ended. So the race's length is read from the game, and a lap counter past the total
+  is the finish. Still to see: what the lap counter does when the leader finishes first.
 
 Every game mode, not only online lobbies:
 

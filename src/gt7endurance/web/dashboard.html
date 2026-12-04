@@ -1500,7 +1500,7 @@ function render() {
 
   renderLaps(laps, pace.fastest_ms);
   renderScenarios(state.scenarios);
-  $("counters").textContent = `${link.accepted.toLocaleString()} packets, ${link.missed} missed, ${link.rejected} rejected`;
+  $("counters").textContent = `${link.accepted.toLocaleString()} packets${link.packet ? ` (${link.packet})` : ""}, ${link.missed} missed, ${link.rejected} rejected`;
   if (link.last_error && !link.bound) {
     app.portError = true;
     banner(`The tracker cannot open the telemetry port: ${link.last_error}. Is another tracker running?`, true);

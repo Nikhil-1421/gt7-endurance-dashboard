@@ -9,7 +9,7 @@ from builders import build_datagram
 from gt7endurance.telemetry.monitor import LinkStatus
 from gt7endurance.telemetry.pipeline import TelemetryPipeline
 from gt7endurance.telemetry.protocol import KIND_A, KIND_B, KIND_C, KIND_TILDE
-from gt7endurance.telemetry.receiver import WANTED_SEEN_NS, TelemetryReceiver, asked_for
+from gt7endurance.telemetry.receiver import ARRIVING_NS, TURN, TelemetryReceiver, asked_for
 
 LOOPBACK = "127.0.0.1"
 SECOND_NS = 1_000_000_000
@@ -296,38 +296,35 @@ def test_stop_ends_the_run_and_releases_the_port():
     run(scenario)
 
 
-def test_both_packets_are_asked_for_until_the_wanted_one_arrives():
-    """a game that does not know the longest packet still has to stream."""
+def test_one_packet_is_asked_for_at_a_time_and_then_whichever_arrives():
+    """asked for two kinds together the ps5 sent the shorter, so they take turns."""
+    async def asked(h, count):
+        h.console.drain()
+        h.console.heartbeats.clear()
+        await until(lambda: len(h.console.drain()) >= count)
+        return [payload for payload, _ in h.console.heartbeats[:count]]
+
     async def scenario():
         async with Harness(kind=KIND_C, fallback=KIND_A) as h:
-            await until(lambda: len(h.console.drain()) >= 4)
-            # the fallback first, so that the wanted kind is the last thing the game was asked for
-            assert [payload for payload, _ in h.console.heartbeats[:4]] == [b"A", b"C", b"A", b"C"]
+            # nothing arriving: the wanted kind alone, then the fallback alone, and round again
+            await until(lambda: len(h.console.drain()) >= 2 * TURN + 2)
+            first = [payload for payload, _ in h.console.heartbeats[:2 * TURN + 2]]
+            assert first == [b"C"] * TURN + [b"A"] * TURN + [b"C"] * 2
 
-            # the short packet arriving changes nothing: the long one is still asked for
-            await h.send(packet_id=1)
-            assert h.receiver.receiving_size == KIND_A.size
-            h.console.heartbeats.clear()
-            await until(lambda: len(h.console.drain()) >= 4)
-            assert {payload for payload, _ in h.console.heartbeats} == {b"A", b"C"}
-
-            # once the long one arrives it alone is asked for
-            await h.send(kind=KIND_C, packet_id=2, lap_clock_raw=1234)
+            # the long packet arrives: it alone is asked for from then on
+            await h.send(kind=KIND_C, packet_id=1, lap_clock_raw=1234)
             assert h.receiver.receiving_size == KIND_C.size
             assert h.samples[-1].packet.lap_clock_ms == 1234
-            await asyncio.sleep(0.05)
-            h.console.drain()
-            h.console.heartbeats.clear()
-            await until(lambda: len(h.console.drain()) >= 4)
-            assert {payload for payload, _ in h.console.heartbeats} == {b"C"}
+            assert set(await asked(h, 2 * TURN)) == {b"C"}
 
-            # and if it stops, both again
-            h.now_ns += WANTED_SEEN_NS
-            await asyncio.sleep(0.05)
-            h.console.drain()
-            h.console.heartbeats.clear()
-            await until(lambda: len(h.console.drain()) >= 4)
-            assert {payload for payload, _ in h.console.heartbeats} == {b"A", b"C"}
+            # it stops: turns again, starting with the wanted kind
+            h.now_ns += ARRIVING_NS
+            assert await asked(h, TURN + 1) == [b"C"] * TURN + [b"A"]
+
+            # the short packet arrives instead: that is what keeps being asked for
+            await h.send(packet_id=2)
+            assert h.receiver.receiving_size == KIND_A.size
+            assert set(await asked(h, 2 * TURN)) == {b"A"}
 
     run(scenario)
 

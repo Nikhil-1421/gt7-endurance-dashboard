@@ -272,7 +272,9 @@ def test_serve_runs_a_session_from_commands_and_reports_state(tmp_path):
         serve.send(cmd="trace", lap_id=10_000)
         assert "not in this session" in serve.read(lambda m: m["type"] == "error")["message"]
         # the lap in progress is set against the fastest lap that counts
-        assert lived["delta"]["reference"]["lap"] >= 2 and lived["delta"]["behind_ms"] is not None
+        assert lived["delta"]["reference"]["lap"] >= 2
+        # a state sent on the very packet a lap ends has no figure yet
+        serve.read(lambda m: m["type"] == "state" and (m["delta"] or {}).get("behind_ms") is not None)
         serve.send(cmd="discover")
         found = serve.read(lambda m: m["type"] == "consoles")
         assert (found["current"], found["asked_for_telemetry"]) == ("127.0.0.1", False)

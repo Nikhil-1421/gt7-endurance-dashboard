@@ -6,9 +6,12 @@ packets are arriving. that is the whole recovery mechanism: when the console
 or the network comes back, the stream resumes without any reconnect step.
 
 the heartbeat's byte says which packet the game should send. a receiver can be
-given a fallback kind: until packets of the kind it wants are arriving it asks
-for both, the fallback first, so a game that does not know the wanted kind
-still streams, and one that does is left sending the wanted kind.
+given a fallback kind, for a game that does not answer the kind it wants. only
+one kind is ever asked for at a time: asked for two together, the ps5 sent the
+shorter (seven sessions on 2026-12-04, every packet 296 bytes). so while
+nothing is arriving the receiver asks for the wanted kind alone for a few
+seconds, then the fallback alone for a few, and so on; once packets arrive it
+keeps asking for whichever kind they are.
 """
 
 import asyncio
@@ -22,8 +25,10 @@ from .protocol import HEARTBEAT_PORT, KIND_A, KIND_C, KINDS_BY_NAME, TELEMETRY_P
 
 HEARTBEAT_INTERVAL_S = 1.0
 REBIND_DELAY_S = 1.0
-# packets of the wanted kind within this long mean the game is sending it
-WANTED_SEEN_NS = 5_000_000_000
+# packets within this long mean the game is sending, and say which kind
+ARRIVING_NS = 3_000_000_000
+# with nothing arriving, each kind is asked for alone for this many heartbeats in turn
+TURN = 3
 
 
 def asked_for(environ=os.environ) -> dict:
@@ -88,7 +93,8 @@ class TelemetryReceiver:
         self.local_port: int | None = None
         # the size of the last datagram from the console, which says what kind it is sending
         self.receiving_size: int | None = None
-        self._wanted_seen_ns: int | None = None
+        self._received_ns: int | None = None
+        self._silent_beats = 0
 
         self._transport: asyncio.DatagramTransport | None = None
         self._wake: asyncio.Event | None = None
@@ -143,14 +149,20 @@ class TelemetryReceiver:
             pass
 
     def _send_heartbeat(self) -> None:
-        if self.fallback is not None and not self._wanted_arriving():
-            self._transport.sendto(self.fallback.heartbeat, (self.console_ip, self.heartbeat_port))
-        self._transport.sendto(self.kind.heartbeat, (self.console_ip, self.heartbeat_port))
+        self._transport.sendto(self.asking().heartbeat, (self.console_ip, self.heartbeat_port))
         self.heartbeats_sent += 1
 
-    def _wanted_arriving(self) -> bool:
-        return self._wanted_seen_ns is not None \
-            and self.clock_ns() - self._wanted_seen_ns < WANTED_SEEN_NS
+    def asking(self) -> PacketKind:
+        """the kind the next heartbeat asks for."""
+        if self.fallback is None:
+            return self.kind
+        if self._received_ns is not None and self.clock_ns() - self._received_ns < ARRIVING_NS:
+            # whatever is arriving: changing the kind asked for is not known to change the stream
+            self._silent_beats = 0
+            return self.fallback if self.receiving_size == self.fallback.size else self.kind
+        turn = (self._silent_beats // TURN) % 2
+        self._silent_beats += 1
+        return self.fallback if turn else self.kind
 
     def _on_datagram(self, data: bytes, addr) -> None:
         if addr[0] != self.console_ip:
@@ -158,8 +170,7 @@ class TelemetryReceiver:
             return
         now_ns = self.clock_ns()
         self.receiving_size = len(data)
-        if len(data) == self.kind.size:
-            self._wanted_seen_ns = now_ns
+        self._received_ns = now_ns
         # a failing listener must not stop reception or each other, but it must be visible
         if self.on_datagram is not None:
             try:

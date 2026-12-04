@@ -382,7 +382,7 @@ public copy of the file, turns it on.
 ## The game's sectors
 
 GT7 sends no sector times and no distance round the lap. `src/gt7endurance/sectors/`
-supplies both for the 33 layouts that have been calibrated, each from a lap recorded on
+supplies both for the 34 layouts that have been calibrated, each from a lap recorded on
 a PS5 with the sector times the game showed for it typed in afterwards. Replaying those
 laps gives back the game's own sector times to within 4 ms.
 
@@ -404,6 +404,22 @@ python -m gt7endurance.tools.sector_build        # rebuild sector_map.json from 
 python -m gt7endurance.tools.sector_check <ip>   # watch the splits land where the game's do
 ```
 
+Or without driving a lap for the purpose. Every session the tracker follows is saved
+packet for packet, so any clean lap of a race will do, given the sector times the game
+showed for it:
+
+```bash
+python -m gt7endurance.tools.sector_from_recording <recording.gt7cap> <lap> "<track>" <s1> <s2> ...
+python -m gt7endurance.tools.sector_build
+```
+
+The recordings are in the app's data folder, under `data/captures/`. The lap is checked
+first: every packet of it has to be there, and the sector times have to add up to the
+lap time the game reported, which catches a wrong lap number as well as a mistyped
+time. The Red Bull Ring was mapped this way, from lap 2 of a five-minute race on
+2026-12-04, and a recording of an online lobby there a week earlier is then recognised
+as that layout throughout.
+
 ### In the tracker
 
 The first lap seen whole is laid over every calibrated layout. If it follows one of
@@ -420,7 +436,7 @@ them all the way round, the right way, and no other, the tracker:
   those bests add up to. A sector the start, the pit lane or an excursion touched is
   timed but is not a best.
 
-Replaying all 33 recordings through the tracker as telemetry, with nothing told to it,
+Replaying all 34 recordings through the tracker as telemetry, with nothing told to it,
 names every layout correctly and gives the game's sector times to within 4 ms.
 
 A layout that is not calibrated keeps the tracker's own equal-time gates, as before.
@@ -429,17 +445,23 @@ the one already named, and otherwise falls back to its own gates.
 
 ### The longest packet
 
-The tools now ask the game for its 368-byte packet (heartbeat `C`) and, until that
-arrives, for the 296-byte one as well, so a game that does not answer `C` still
-streams. From the long packet the tracker takes one thing: the game's clock for the lap
-in progress, which gives the time into the lap after the app is restarted partway
-round. In the recordings that clock counts one packet at a time and stops within a
+The tools ask the game for its 368-byte packet (heartbeat `C`), with the 296-byte one
+as the fallback for a game that does not answer `C`. Only one is asked for at a time:
+while nothing is arriving the long one is asked for alone for three seconds, then the
+short one for three, and so on, and once packets arrive the tracker keeps asking for
+whichever kind they are. The dashboard's packet count says which, `(C)` or `(A)`.
+
+From the long packet the tracker takes one thing: the game's clock for the lap in
+progress, which gives the time into the lap after the app is restarted partway round.
+In the calibration recordings that clock counts one packet at a time and stops within a
 packet of the lap time the game then reports. The other fields said to be in that
 packet, the surface under each wheel and the car's category, are not used until they
 have been checked on the PS5.
 
-Asking for two packets at once has not been tried against the PS5 yet. If it misbehaves,
-`GT7_PACKET=A` in the environment asks for the 296-byte packet only, as before.
+Tried on the PS5 on 2026-12-04, an earlier version asked for both kinds together every
+second, and the game sent the short one throughout. Asking for the long one alone has
+not been tried from the tracker since. `GT7_PACKET=A` in the environment asks for the
+296-byte packet only.
 
 ## Layout
 
@@ -490,6 +512,7 @@ src/gt7endurance/tools/
     catalog_build.py    rebuild the car and track database after a game update
     sector_capture.py   record a calibration lap and the sector times the game showed
     sector_build.py     build the sector map from the calibration laps
+    sector_from_recording.py  a calibration lap taken from a race the tracker recorded
     sector_check.py     check the sector map against the game, live or from a recording
     app.py          the app of its own: tracker, page and a small window
 src/gt7endurance/web/
@@ -497,7 +520,7 @@ src/gt7endurance/web/
     local.py        web server for the dashboard on this computer
     share.py        web server for the phone view
     phone.html      the phone page
-calibration/        the 33 laps the sector map was built from
+calibration/        the 34 laps the sector map was built from
 packaging/          pyinstaller recipe and a check for built apps
 tests/              594 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console

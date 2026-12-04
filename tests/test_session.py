@@ -91,7 +91,7 @@ def test_armed_session_starts_itself_names_car_and_track_and_records_laps(tmp_pa
     assert (session.car, session.track) == ("AMG GT3 '20", "Red Bull Ring")
     assert messages == [
         "car: AMG GT3 '20", "session clock started", "track: Red Bull Ring",
-        "sectors: lap 2 is the racing line, 3 sectors",
+        "sectors: lap 2 is the racing line, the game's 3 sectors in 3 parts",
         "clock: this session's timing follows real time",
     ]
     assert [l.ticks for l in laps] == [5029, 5455]
@@ -101,8 +101,11 @@ def test_armed_session_starts_itself_names_car_and_track_and_records_laps(tmp_pa
     first, second = laps
     assert first.sectors is None
     assert sum(second.sectors["ms"]) == pytest.approx(5455 * 1001 / 60, abs=2)
-    # gates are placed a third of the lap's time apart
-    assert max(second.sectors["ms"]) - min(second.sectors["ms"]) <= 20
+    # the red bull ring's own sectors, mapped from a race a week after this recording
+    assert session.racing_line.groups == (1, 1, 1)
+    shown = session.sector_times()["laps"][0]
+    assert sum(shown["ms"]) == 91_000 and shown["number"] == 2
+    assert shown["ms"] == [23_190, 39_818, 27_992]
     assert second.sectors["flags"] == [[], [], []]
     assert len(stored.racing_line["points"]) == -(-5455 // 6) and session.racing_line.sectors == 3
 
