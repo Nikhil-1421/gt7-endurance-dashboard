@@ -8,6 +8,8 @@ download, sign in to, and share laps through.
 
 - A clean dashboard for tracking a race as it happens, with the fuel, tyre and pit stop
   work already built.
+- Every kind of race: timed races and races of a set number of laps, and every way of
+  racing in the game, not only online lobbies.
 - A practice mode that helps a driver settle a stint length for each tyre.
 - Sector maps per track, and an analysis of where time is lost against a reference lap.
 - A car and track database, so nothing is typed by hand.
@@ -36,7 +38,7 @@ download, sign in to, and share laps through.
 | 2 | Car and track database | built; the repository is public, so updates can be fetched; not yet watched from an installed app |
 | 3 | Sector maps per track | built for the 33 calibrated layouts; checks on the PS5 outstanding; live delta moved to step 4 |
 | 4 | Lap traces saved for every lap | built, with the live delta; checks on the PS5 outstanding; a view to compare two laps comes with step 7 |
-| 5 | Practice and qualifying modes | not started |
+| 5 | Session types: lap races, every game mode, practice and qualifying | not started |
 | 6 | Tyres without typing | not started |
 | 7 | Clean race dashboard | not started |
 | 8 | Accounts and shared laps | not started |
@@ -231,10 +233,46 @@ hand also waits for that.
 Still to check on the PS5: the delta in a real session, where no two laps follow the
 same line, and what it does through a pit stop.
 
-### 5. Practice and qualifying modes
+### 5. Session types: lap races, every game mode, practice and qualifying
 
-Both are sessions without a race clock, made of short runs on a declared tyre, so the
-session type is built once and both modes sit on it.
+Today a session is one thing: a timed race with a countdown. This step gives a session
+a type, which all four parts below need, so it is built once. Lap races and game modes
+were added to the plan by Nikhil on 2026-12-04. Order within the step: lap races, then
+the game modes, then practice, then qualifying.
+
+Races of a set number of laps:
+
+- Today only timed (Endurance) races are tracked. A session must be given a length in
+  time, and the headline figure, fuel to the flag and stops to the flag all count down
+  a clock. On a lap race they are wrong.
+- To build: a race that ends after a number of laps. The headline becomes laps to go
+  out of the total, with the time the race should take at the present pace. Fuel to the
+  flag, stops still needed, tyre life and the stint length all work from laps left
+  instead of time left. The pit stop, tyre, sector and delta work is unchanged: none of
+  it depends on how the race ends.
+- The game says which kind of race it is. The packet carries the race's lap count,
+  which is 0 in a timed race, so the tracker reads the kind and the number of laps
+  itself and nothing is typed. The race length is asked for only when the game does not
+  give one.
+- To check on the PS5: that the lap count in the packet is what the sources say it is
+  in a lap race, and what the lap counter does when the leader finishes first.
+
+Every game mode, not only online lobbies:
+
+- The tracker has been run in a single-player timed race (Willow Springs, Le Mans) and
+  in an online lobby's free run (Red Bull Ring). Sport mode races, custom races with a
+  grid or rolling start, time trials, and lobby races from start to finish have not been
+  tried. Each can differ in how a session starts, what the lap counter does before the
+  start and after the flag, and whether the pit lane is driven or taken over by the game.
+- To build: whatever those differences turn out to need, so that starting, lap
+  counting, pit stops and the finish are right in each mode, with a recording of each as
+  a test. Where a mode cannot be told from the telemetry, the session type chosen by the
+  driver settles it.
+- This is mostly finding out. A recording of each mode comes first; the list is in the
+  Start Here page of the project.
+
+Practice and qualifying are both sessions without a race clock, made of short runs on
+a declared tyre, so they sit on the same session type.
 
 Practice:
 
