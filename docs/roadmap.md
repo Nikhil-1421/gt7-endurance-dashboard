@@ -33,7 +33,7 @@ download, sign in to, and share laps through.
 |---|---|---|
 | 1 | PS5 discovery and a connection that holds for the whole race | long-run tests built; checks on the PS5 outstanding |
 | 1b | First downloadable release | released as v0.2.0 for macOS and Windows; not yet used against the PS5 |
-| 2 | Car and track database | built; updates reach people only once the file is public |
+| 2 | Car and track database | built; the repository is public, so updates can be fetched; not yet watched from an installed app |
 | 3 | Sector maps per track | built for the 33 calibrated layouts; checks on the PS5 outstanding; live delta moved to step 4 |
 | 4 | Lap traces saved for every lap | not started |
 | 5 | Practice and qualifying modes | not started |
@@ -100,8 +100,8 @@ Built on 2026-12-04:
 - `tools/catalog_build.py` rebuilds it from the public gt7info tables after a game
   update and says what changed. Nikhil runs it and commits the file.
 - The app asks once a day for a newer file and keeps it in its data folder
-  (`updates.py`). The repository is private, so nothing can be fetched yet: a new list
-  goes out with the next release until the file has a public home.
+  (`updates.py`). The repository was made public on 2026-12-04, so the file on `main`
+  can be fetched. That has not been watched happening from an installed app.
 - When the track is not recognised after the first lap, the dashboard offers the whole
   list, grouped by venue.
 - Sector counts are in the database for 79 of the 122 layouts: 33 from calibration laps
@@ -109,9 +109,9 @@ Built on 2026-12-04:
 
 Still to do:
 
-- A public home for the file, which is Nikhil's decision.
-- The GPL-3.0 track-bounds file is still what recognises a track. It goes when the
-  sector map's path matching is wired in at step 3, for the layouts that are calibrated.
+- The GPL-3.0 track-bounds file is still what recognises a layout that is not
+  calibrated. Since step 3 a calibrated layout is named from its own map, so the file
+  can go once every layout in use is mapped.
 - Three names in the sector table match no layout in the source: Broad Bean Raceway,
   its reverse, and Nurburgring Endurance II.
 
