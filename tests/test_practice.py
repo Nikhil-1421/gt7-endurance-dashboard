@@ -98,7 +98,7 @@ def test_practice_stints_are_read_compound_by_compound(tmp_path):
 
     figures = practice.starting_figures(found)
     assert figures == {"tyre_life": {"RH": 5, "RM": 5}, "fuel_per_lap": 2.5,
-                       "expected_lap_ms": STEADY, "expected_on": "RH"}
+                       "expected_lap_ms": STEADY, "expected_on": "RH", "conditions": ""}
     # a race starting on the mediums expects a lap on the mediums
     assert practice.starting_figures(found, "RM")["expected_on"] == "RM"
     assert practice.starting_figures(found, "W")["expected_on"] == "RH"
@@ -126,7 +126,7 @@ def test_a_database_from_before_session_types_holds_races(tmp_path):
     session_id = store.create_session(SessionConfig(duration_ms=600_000))
     store.close()
     raw = sqlite3.connect(path)
-    raw.executescript("alter table sessions drop column mode;"
+    raw.executescript("drop table conditions; alter table sessions drop column mode;"
                       "alter table sessions drop column expected_fuel_per_lap;"
                       "pragma user_version = 11;")
     raw.close()
@@ -227,6 +227,109 @@ def test_a_race_is_never_between_runs(tmp_path):
     tyres = asyncio.run(scenario())
     assert not tyres["between_runs"] and tyres["next_run"] is None
     assert [(s["run"], s["compound"]) for s in tyres["sets"]] == [(1, "RM"), (1, "RH")]
+
+
+def test_stints_driven_under_different_conditions_are_kept_apart(tmp_path):
+    """asked for after the first practice on the ps5: traction control and brake balance said
+    per run, and a lobby whose wear rate is changed partway through."""
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+        store = server.store
+        # two stints on hards at 3x wear that fade late, then the lobby goes to 8x and the
+        # traction control comes down: two more that fade early
+        write_session(store, SessionConfig(mode=PRACTICE),
+                      [("RH", 12, 10), ("RH", 11, 9), ("RH", 8, 5), ("RH", 9, 6)], ended=False)
+        store.set_conditions(1, 1, 1, "lobby", {"tyre_wear": 3, "fuel_use": 1})
+        store.set_conditions(1, 1, 1, "car", {"tcs": 3})
+        store.set_conditions(1, 3, 1, "lobby", {"tyre_wear": 8, "fuel_use": 1})
+        store.set_conditions(1, 3, 1, "car", {"tcs": 1, "brake_balance": -1})
+        await server.attach(server.resumed(1), "192.0.2.1")
+        return server, server.state()["practice"]
+
+    server, found = asyncio.run(scenario())
+    now, before = found["compounds"]
+    # the suggestion is from the stints under what is in force now, not from all four
+    assert (now["conditions"], now["current"], now["stints"], now["suggested"]) == (
+        "wear 8x, fuel 1x, TC 1, BB -1", True, 2, {"laps": 4, "why": "fading"})
+    assert (before["conditions"], before["current"], before["stints"], before["suggested"]) == (
+        "wear 3x, fuel 1x, TC 3", False, 2, {"laps": 8, "why": "fading"})
+    assert found["conditions_text"] == "wear 8x, fuel 1x, TC 1, BB -1"
+    assert [s["conditions"] for s in found["stints"]] == [
+        "wear 3x, fuel 1x, TC 3"] * 2 + ["wear 8x, fuel 1x, TC 1, BB -1"] * 2
+
+    # a race says what its own rates are, and is offered the stints driven under them
+    tracker = SessionTracker.view(server.store, 1)
+    everything = practice.findings(tracker)
+    assert practice.starting_figures(everything)["tyre_life"] == {"RH": 4}
+    at_three = practice.starting_figures(everything, lobby={"tyre_wear": 3, "fuel_use": None})
+    assert (at_three["tyre_life"], at_three["conditions"]) == (
+        {"RH": 8}, "wear 3x, fuel 1x, TC 3")
+    # rates nobody practised under are offered nothing
+    assert practice.starting_figures(everything, lobby={"tyre_wear": 15})["tyre_life"] == {}
+
+
+def test_the_car_and_the_lobby_are_set_from_the_lap_in_progress_or_the_next_run(tmp_path):
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1", "mode": "practice",
+                              "compound": "RM", "settings": {"tyre_wear": 3}})
+        await server.cmd_setup({"cmd": "setup", "setup": {"tcs": 2, "abs": "weak"}})
+        await send(packets([(0, None, 5), (1, None, 300), (2, 89_000, 300), (3, 80_000, 60)]))
+        # changed from the cockpit on lap 3: this stint is no longer one thing
+        await server.cmd_setup({"cmd": "setup", "setup": {"tcs": 1, "abs": "weak"}})
+        mixed = server.state()["practice"]
+        # in the pits: the lobby's wear goes up, and it counts from the run about to begin
+        await send(packets([(0, None, 60)], first_id=20_000))
+        await server.cmd_settings({"cmd": "settings", "settings": {"tyre_wear": 10}})
+        await send(packets([(1, None, 300), (2, 91_000, 60)], first_id=20_060))
+        for bad in ({"tcs": 9}, {"brake_balance": 6}, {"abs": "strong"}, {"wing": 3},
+                    {"note": "x" * 81}):
+            with pytest.raises(ValueError):
+                await server.cmd_setup({"cmd": "setup", "setup": bad})
+        return server, mixed, server.state()["practice"]
+
+    server, mixed, after = asyncio.run(scenario())
+    entries = [(c.run, c.from_lap, c.kind, c.settings) for c in server.store.conditions(1)]
+    assert entries == [
+        (1, 1, "lobby", {"tyre_wear": 3}), (1, 1, "car", {"tcs": 2, "abs": "weak"}),
+        (1, 3, "car", {"tcs": 1, "abs": "weak"}), (2, 1, "lobby", {"tyre_wear": 10})]
+    assert mixed["stints"][0]["changed_on"] == [3] and mixed["compounds"] == []
+    assert [(s["run"], s["conditions"], s["changed_on"]) for s in after["stints"]] == [
+        (1, "wear 3x, TC 2, ABS weak", [3]), (2, "wear 10x, TC 1, ABS weak", [])]
+    assert after["conditions"] == {"tyre_wear": 10, "tcs": 1, "abs": "weak"}
+
+
+def test_a_note_and_a_copy_of_everything_need_no_session(tmp_path):
+    async def scenario():
+        server, said, send, time = rig(tmp_path / "app")
+        await server.cmd_note({"cmd": "note", "text": "start screen looks cramped in safari"})
+        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1", "mode": "practice"})
+        await send(packets([(0, None, 5), (1, None, 300), (2, 89_000, 30)]))
+        await server.cmd_note({"cmd": "note", "text": "fade came a lap late here"})
+        with pytest.raises(ValueError):
+            await server.cmd_note({"cmd": "note", "text": "  "})
+        (tmp_path / "out").mkdir()
+        (server.captures).mkdir(parents=True, exist_ok=True)
+        (server.captures / "session-1-x.gt7cap").write_bytes(b"GT7CAP1\n")
+        await server.cmd_export({"cmd": "export", "to": str(tmp_path / "out")})
+        await server.cmd_export({"cmd": "export", "to": str(tmp_path / "out")})
+        with pytest.raises(ValueError, match="no folder"):
+            await server.cmd_export({"cmd": "export", "to": str(tmp_path / "nowhere")})
+        return server, said
+
+    server, said = asyncio.run(scenario())
+    import json
+    out = tmp_path / "out" / "gt7-test-data"
+    notes = [json.loads(line) for line in (out / "notes.jsonl").read_text().splitlines()]
+    assert [(n["session"], n.get("lap"), n["text"]) for n in notes] == [
+        (None, None, "start screen looks cramped in safari"), (1, 2, "fade came a lap late here")]
+    assert events(server.store, 1, "driver_note") == [
+        {"text": "fade came a lap late here", "run": 1, "lap": 2}]
+    # the copy is a database that opens, with the session in it, and the recording
+    copy = Store(out / "sessions.db")
+    assert [s.id for s in copy.sessions()] == [1] and len(copy.laps(1)) == 1
+    assert (out / "captures" / "session-1-x.gt7cap").exists()
+    assert sum("copied to" in n for n in notices(said)) == 2
 
 
 def test_the_driver_decides_the_stint_length(tmp_path):

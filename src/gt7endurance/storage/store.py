@@ -14,7 +14,7 @@ from gt7endurance.tracking.clock import ClockState, wall_clock_ms
 from gt7endurance.tracking.laps import LapEvent, TrackerState
 from gt7endurance.tracking.trace import LapTrace
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 MAX_DURATION_MS = 24 * 60 * 60 * 1000
 MAX_RACE_LAPS = 2000
 # what a session is for. a race has a flag to reach; practice and qualifying are made of
@@ -123,6 +123,23 @@ _MODE = """
     alter table sessions add column expected_fuel_per_lap real;
 """
 
+# what a run was driven under, from a lap on: the car's settings (kind 'car') and the
+# lobby's wear and fuel rates (kind 'lobby'). stints under different conditions are not
+# averaged together
+_CONDITIONS = """
+    create table conditions (
+        id integer primary key,
+        session_id integer not null references sessions(id),
+        run integer not null,
+        from_lap integer not null,
+        kind text not null,
+        settings text not null,
+        set_elapsed_ms integer,
+        recorded_wall_ms integer not null,
+        unique (session_id, run, from_lap, kind)
+    );
+"""
+
 _MIGRATIONS = {
     1: """
         alter table sessions add column car_code integer;
@@ -165,6 +182,7 @@ _MIGRATIONS = {
     9: _TRACES,
     10: _RACE_LAPS,
     11: _MODE,
+    12: _CONDITIONS,
 }
 
 
@@ -277,6 +295,16 @@ class StoredTyreSet:
 
 
 @dataclass(frozen=True)
+class StoredConditions:
+    id: int
+    run: int
+    from_lap: int
+    # 'car' or 'lobby'
+    kind: str
+    settings: dict
+
+
+@dataclass(frozen=True)
 class StoredEvent:
     id: int
     wall_ms: int
@@ -296,7 +324,7 @@ class Store:
 
         version = self._db.execute("pragma user_version").fetchone()[0]
         if version == 0:
-            self._db.executescript(_SCHEMA + _TRACES + _RACE_LAPS + _MODE)
+            self._db.executescript(_SCHEMA + _TRACES + _RACE_LAPS + _MODE + _CONDITIONS)
             version = SCHEMA_VERSION
         while version in _MIGRATIONS:
             self._db.executescript(_MIGRATIONS[version])
@@ -439,6 +467,41 @@ class Store:
                              (json.dumps(settings), session_id))
             self._event(session_id, elapsed_ms, "race_settings_set", {
                 "settings": settings, "before": before})
+
+    def set_conditions(self, session_id: int, run: int, from_lap: int, kind: str, settings: dict,
+                       elapsed_ms=None) -> int:
+        """what the car or the lobby is set to from a lap on, replacing an entry for that lap."""
+        row = self._db.execute(
+            "select id from conditions where session_id = ? and run = ? and from_lap = ?"
+            " and kind = ?", (session_id, run, from_lap, kind)).fetchone()
+        with self._db:
+            if row is None:
+                entry = self._db.execute(
+                    "insert into conditions (session_id, run, from_lap, kind, settings,"
+                    " set_elapsed_ms, recorded_wall_ms) values (?, ?, ?, ?, ?, ?, ?)",
+                    (session_id, run, from_lap, kind, json.dumps(settings), elapsed_ms,
+                     self._wall_ms())).lastrowid
+            else:
+                entry = row["id"]
+                self._db.execute("update conditions set settings = ? where id = ?",
+                                 (json.dumps(settings), entry))
+            self._event(session_id, elapsed_ms, "conditions_set", {
+                "run": run, "from_lap": from_lap, "kind": kind, "settings": settings})
+        return entry
+
+    def conditions(self, session_id: int) -> list[StoredConditions]:
+        rows = self._db.execute(
+            "select * from conditions where session_id = ? order by run, from_lap, id",
+            (session_id,)).fetchall()
+        return [StoredConditions(r["id"], r["run"], r["from_lap"], r["kind"],
+                                 json.loads(r["settings"])) for r in rows]
+
+    def backup(self, path) -> None:
+        """a copy of the whole database as it stands, safe to take while it is in use."""
+        target = sqlite3.connect(str(path))
+        with target:
+            self._db.backup(target)
+        target.close()
 
     def set_racing_line(self, session_id: int, line: dict, from_lap: int, elapsed_ms=None) -> None:
         with self._db:

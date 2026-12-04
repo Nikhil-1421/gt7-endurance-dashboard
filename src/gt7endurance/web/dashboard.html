@@ -295,6 +295,7 @@ td.actions { text-align: right; }
   <button id="layout-button" class="hidden" type="button">Layout</button>
   <button id="settings-button" class="hidden" type="button">Race settings</button>
   <button id="phone-button" class="hidden" type="button" aria-expanded="false">Phone</button>
+  <button id="feedback-button" class="hidden" type="button" title="Say what you saw, and copy the recordings for looking at">Feedback</button>
   <button id="end-button" class="danger hidden" type="button">End session</button>
 </header>
 <div id="phone-panel" class="hidden">
@@ -337,6 +338,18 @@ td.actions { text-align: right; }
     </div>
     <p class="hint">Not asked for: Initial Fuel, because the fuel in the tank is read from the car.</p>
     <div class="row" style="align-items: center;"><button class="primary" type="submit">Save</button><button type="button" id="settings-cancel">Cancel</button><span id="set-problem"></span></div>
+  </form>
+</dialog>
+<dialog id="feedback-dialog">
+  <form method="dialog">
+    <div>
+      <h2>Feedback</h2>
+      <p class="hint">Say what you saw, in your own words. The note is kept with the session, run and lap you are on, beside the recording of what the game sent, so there is nothing else to describe.</p>
+    </div>
+    <textarea id="fb-text" rows="4" placeholder="The fade message came a lap late" style="width: 100%; font: inherit; color: inherit; background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: 8px;"></textarea>
+    <div class="row"><button class="primary" type="button" id="fb-save">Keep this note</button><span class="hint" id="fb-saved"></span></div>
+    <div class="row" style="border-top: 1px solid var(--line); padding-top: 12px;"><button type="button" id="fb-export">Copy everything to Downloads</button><span class="hint" id="fb-exported">When you are done testing: the sessions, recordings and notes go to Downloads/gt7-test-data.</span></div>
+    <div class="row"><button type="submit">Close</button></div>
   </form>
 </dialog>
 <dialog id="layout-dialog">
@@ -397,17 +410,26 @@ td.actions { text-align: right; }
         <div id="pr-status"></div>
         <div class="scroll">
           <table>
-            <thead><tr><th>Tyres</th><th>Stints</th><th title="Laps on the compound in all, and the longest stint">Laps</th><th>Best</th><th title="The middle lap time of the laps that count: what a lap on it can be expected to take">Typical lap</th><th>Fuel a lap</th><th title="In each stint that faded, the laps before time began to go">Held for</th><th title="From where the stints faded. With no fade seen, the longest stint, as a least figure">Suggested</th><th title="What you decide. It goes with the tyre life to the race.">Your stint length</th></tr></thead>
+            <thead><tr><th>Tyres</th><th title="What the stints were driven under: the lobby's wear and fuel rates and the car's settings, as entered. A compound has a row for each, and only the row under what is in force now gets a suggestion to act on.">Driven under</th><th>Stints</th><th title="Laps on the compound in all, and the longest stint">Laps</th><th>Best</th><th title="The middle lap time of the laps that count: what a lap on it can be expected to take">Typical lap</th><th>Fuel a lap</th><th title="In each stint that faded, the laps before time began to go">Held for</th><th title="From where the stints faded. With no fade seen, the longest stint, as a least figure">Suggested</th><th title="What you decide. It goes with the tyre life to the race.">Your stint length</th></tr></thead>
             <tbody id="pr-compounds"></tbody>
           </table>
         </div>
         <div class="scroll">
           <table>
-            <thead><tr><th>Stint</th><th>Tyres</th><th>Laps</th><th>Best</th><th title="Average of the laps that count: not the lap out of the pits or one at a stop">Average</th><th>Fuel a lap</th><th title="The stint lap from which time was lost lap after lap">Fade</th></tr></thead>
+            <thead><tr><th>Stint</th><th>Tyres</th><th>Driven under</th><th>Laps</th><th>Best</th><th title="Average of the laps that count: not the lap out of the pits or one at a stop">Average</th><th>Fuel a lap</th><th title="The stint lap from which time was lost lap after lap">Fade</th></tr></thead>
             <tbody id="pr-stints"></tbody>
           </table>
         </div>
         <div class="note">A stint is a run, or the laps between tyre changes. A fade is three laps in a row losing time, or the last three laps more than 0.8% off the stint's best three. The stint length is yours to decide: nothing is applied until you press it or type one.</div>
+        <div class="life-row" id="pr-setup">
+          <span>Car settings from <b id="su-when">this lap</b>:</span>
+          <input id="su-tcs" inputmode="numeric" placeholder="TC" title="Traction control, 0 to 5" aria-label="Traction control, 0 to 5" autocomplete="off">
+          <input id="su-bb" inputmode="numeric" placeholder="BB" title="Brake balance, −5 to +5" aria-label="Brake balance, minus 5 to plus 5" autocomplete="off">
+          <select id="su-abs" aria-label="ABS" style="width: auto; padding: 3px 6px;"><option value="">ABS not said</option><option value="default">ABS default</option><option value="weak">ABS weak</option><option value="off">ABS off</option></select>
+          <input id="su-note" placeholder="anything else you changed" aria-label="Anything else you changed" autocomplete="off" style="width: 200px; text-align: left;">
+          <button class="small" type="button" id="su-save">Save</button>
+          <span id="su-now"></span>
+        </div>
         <div class="life-row handover" data-handover="practice">
           <span>The race next, on this console with these settings:</span>
           <input data-h="hours" inputmode="numeric" placeholder="h" aria-label="Race length, hours" autocomplete="off">
@@ -1549,15 +1571,30 @@ function renderPractice(state) {
     el("strong", "", `${NAMES[now.compound] || now.compound}, ${plural(now.laps, "lap")} into this stint. `),
     document.createTextNode(now.counted > 3 ? "Holding its pace." : "Too few laps yet to say whether it holds."));
 
+  // the car's settings: the boxes follow what is stored, but never under a hand that is typing
+  $("su-when").textContent = state.tyres?.between_runs ? "the next run" : "this lap";
+  const setupKey = JSON.stringify(found.conditions || {});
+  if (setupKey !== app.setupKey) {
+    app.setupKey = setupKey;
+    const now = found.conditions || {};
+    $("su-tcs").value = now.tcs ?? "";
+    $("su-bb").value = now.brake_balance ?? "";
+    $("su-abs").value = now.abs ?? "";
+    $("su-note").value = now.note ?? "";
+  }
+  $("su-now").textContent = found.conditions_text ? `Now: ${found.conditions_text}.` : "Nothing said yet. Stints are kept apart by what you enter here and by the wear and fuel rates in Race settings.";
+
   // rebuilt only when what it shows changes, so a number being typed is not swept away
   const key = JSON.stringify([found.compounds, found.stints, app.sample]);
   if (key === app.practiceKey) return;
   app.practiceKey = key;
   const fuel = (litres) => litres == null ? "–" : `${litres.toFixed(2)} l`;
   $("pr-compounds").replaceChildren(...found.compounds.map((c) => {
-    const row = el("tr");
+    const row = el("tr", c.current === false ? "uncounted" : "");
     const name = el("td");
     name.append(ring(c.compound, "small"), document.createTextNode(` ${c.name}`));
+    const under = el("td", "num", c.conditions || "–");
+    if (c.current === false) under.append(document.createTextNode(" "), el("span", "tag", "not now"));
     const held = el("td", "num", c.useful.length ? c.useful.map((n) => plural(n, "lap")).join(", ") : c.longest > 3 ? "no fade seen" : "–");
     const suggested = el("td", "num");
     if (c.suggested) {
@@ -1576,16 +1613,17 @@ function renderPractice(state) {
     input.setAttribute("aria-label", `Your stint length on ${c.name}, laps`);
     input.disabled = app.sample;
     input.onchange = () => { const laps = parseInt(input.value, 10); send({ cmd: "tyre_life", compound: c.compound, laps: laps >= 1 ? laps : null }); };
-    mine.append(input);
-    if (c.suggested && c.suggested.laps !== c.entered && !app.sample) {
+    // the stint length belongs to the compound as it is now: rows under other conditions only inform
+    if (c.current !== false) mine.append(input);
+    if (c.suggested && c.suggested.laps !== c.entered && !app.sample && c.current !== false) {
       mine.append(document.createTextNode(" "), actionButton(`Use ${c.suggested.laps}`, () => send({ cmd: "tyre_life", compound: c.compound, laps: c.suggested.laps }), "small"));
     }
-    row.append(name, el("td", "num", String(c.stints)), el("td", "num", `${c.laps}, longest ${c.longest}`), el("td", "time", lap(c.best_ms)), el("td", "num", lap(c.pace_ms, 1)), el("td", "num", fuel(c.fuel_per_lap)), held, suggested, mine);
+    row.append(name, under, el("td", "num", String(c.stints)), el("td", "num", `${c.laps}, longest ${c.longest}`), el("td", "time", lap(c.best_ms)), el("td", "num", lap(c.pace_ms, 1)), el("td", "num", fuel(c.fuel_per_lap)), held, suggested, mine);
     return row;
   }));
   if (!found.compounds.length) {
     const empty = el("tr"), cell = el("td", "", "Nothing by compound yet: say which tyres are on, and drive a stint on them.");
-    cell.colSpan = 9;
+    cell.colSpan = 10;
     cell.style.color = "var(--dim)";
     cell.style.whiteSpace = "normal";
     empty.append(cell);
@@ -1599,7 +1637,13 @@ function renderPractice(state) {
     if (stint.current) name.append(el("span", "tag", "on now"));
     const fade = el("td", "num", stint.fading_since != null ? `from lap ${stint.fading_since}` : stint.counted > 3 ? "none" : "–");
     if (stint.fading_since != null) fade.classList.add("bad-text");
-    row.append(el("td", "num", `${index + 1}${stint.from_lap > 1 ? ` (from lap ${stint.from_lap})` : ""}`), name, el("td", "num", String(stint.laps)), el("td", "time", lap(stint.best_ms)), el("td", "num", lap(stint.average_ms, 1)), el("td", "num", fuel(stint.fuel_per_lap)), fade);
+    const under = el("td", "num", stint.conditions || "–");
+    if (stint.changed_on?.length) {
+      const mixed = el("span", "tag pit", `changed on lap ${stint.changed_on.join(", ")}`);
+      mixed.title = "Settings were changed during this stint, so it is not counted towards its compound";
+      under.append(document.createTextNode(" "), mixed);
+    }
+    row.append(el("td", "num", `${index + 1}${stint.from_lap > 1 ? ` (from lap ${stint.from_lap})` : ""}`), name, under, el("td", "num", String(stint.laps)), el("td", "time", lap(stint.best_ms)), el("td", "num", lap(stint.average_ms, 1)), el("td", "num", fuel(stint.fuel_per_lap)), fade);
     return row;
   }));
 }
@@ -1675,6 +1719,7 @@ function render() {
   $("end-button").classList.toggle("hidden", !state || app.sample);
   $("settings-button").classList.toggle("hidden", !state);
   $("layout-button").classList.toggle("hidden", !state);
+  $("feedback-button").classList.toggle("hidden", app.sample || !(app.desktop?.local || app.child));
   $("pit-pill").classList.toggle("hidden", !state?.live?.in_pit);
   // shown only when the tracker says it could not: an older tracker says nothing either way
   $("sleep-pill").classList.toggle("hidden", !state || app.sample || state.session.status === "ended" || state.link.kept_awake !== null);
@@ -2391,6 +2436,31 @@ for (const row of document.querySelectorAll("[data-handover]")) {
     send(command);
   };
 }
+$("su-save").onclick = () => {
+  const number = (id) => $(id).value.trim() === "" ? null : Number($(id).value);
+  send({ cmd: "setup", setup: { tcs: number("su-tcs"), brake_balance: number("su-bb"), abs: $("su-abs").value || null, note: $("su-note").value.trim() || null } });
+};
+// feedback: a note in the driver's words, and a copy of everything for looking at. neither
+// needs a session, so on the tracker's own page they go to it directly
+function sendAlways(command) {
+  if (app.child) { send(command); return Promise.resolve(); }
+  return fetch("/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) })
+    .then((response) => response.json()).then((answer) => { if (!answer.ok) throw new Error(answer.error || "the tracker did not take it"); });
+}
+$("feedback-button").onclick = () => { $("fb-saved").textContent = ""; $("feedback-dialog").showModal(); $("fb-text").focus(); };
+$("fb-save").onclick = () => {
+  const text = $("fb-text").value.trim();
+  if (!text) { $("fb-saved").textContent = "Write something first."; return; }
+  sendAlways({ cmd: "note", text })
+    .then(() => { $("fb-text").value = ""; $("fb-saved").textContent = "Kept. Add another, or close."; })
+    .catch((error) => { $("fb-saved").textContent = `Not kept: ${error.message}`; });
+};
+$("fb-export").onclick = () => {
+  $("fb-exported").textContent = "Copying…";
+  sendAlways({ cmd: "export" })
+    .then(() => { $("fb-exported").textContent = "Copied to Downloads/gt7-test-data. Tell Claude it is there."; })
+    .catch((error) => { $("fb-exported").textContent = `Not copied: ${error.message}`; });
+};
 $("start-button").onclick = () => startTracker(false);
 $("find-button").onclick = () => findConsole();
 $("find-ps5").onclick = () => askForConsoles(true);

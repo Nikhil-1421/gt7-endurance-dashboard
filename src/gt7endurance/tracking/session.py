@@ -44,7 +44,9 @@ from gt7endurance.calc.stint import StintDelta, StintLap, stint_delta, suggested
 from gt7endurance.tracking.line import TICK_S, RacingLine, SectorTimer
 from gt7endurance.tracking.pits import PitDetector, PitLane, PitService, PitVisit
 from gt7endurance.tracking.progress import LapProgress
-from gt7endurance.tracking.settings import RaceSettings, parse as parse_settings
+from gt7endurance.tracking.settings import (
+    LOBBY_CONDITIONS, RaceSettings, parse as parse_settings, parse_setup,
+)
 from gt7endurance.tracking.trace import TraceRecorder
 from gt7endurance.tracking.track import TrackDetector
 from gt7endurance.tracking import tyres as tyre_rules
@@ -165,6 +167,8 @@ class Stint:
     delta: StintDelta
     # the laps themselves, as stored
     laps: tuple = ()
+    # the first lap of the stint after it in the same run; None when it is the run's last
+    until: int | None = None
 
 
 class SessionTracker:
@@ -1054,9 +1058,46 @@ class SessionTracker:
 
     def set_settings(self, entered: dict) -> RaceSettings:
         settings = parse_settings(entered)
+        before = self.settings.as_dict()
         self.store.set_race_settings(self.session_id, settings.as_dict(),
                                      self.clock.real_elapsed_ms())
+        lobby = {key: getattr(settings, key) for key in LOBBY_CONDITIONS
+                 if getattr(settings, key) is not None}
+        if lobby and any(before.get(key) != lobby.get(key) for key in LOBBY_CONDITIONS):
+            # the wear or fuel rate was changed: laps from here are driven under the new one
+            self.store.set_conditions(self.session_id, *self._applies_from(), "lobby", lobby,
+                                      self.clock.real_elapsed_ms())
         return settings
+
+    # what a run is driven under
+
+    def _applies_from(self) -> tuple[int, int]:
+        """the run and lap that something set now counts from: the next run when the car
+        is in the pits between runs, the lap in progress otherwise."""
+        if self.between_runs():
+            return self.laps.state.run + 1, 1
+        return lap_in_progress(self.store, self.session_id)
+
+    def set_car_setup(self, entered: dict) -> dict:
+        """the car's own settings, as the driver has them from here on."""
+        setup = parse_setup(entered)
+        self.store.set_conditions(self.session_id, *self._applies_from(), "car", setup,
+                                  self.clock.real_elapsed_ms())
+        return setup
+
+    def conditions_at(self, run: int, lap: int, entries=None) -> dict:
+        """the lobby's rates and the car's settings in force on a lap. they carry from run
+        to run until changed."""
+        entries = self.store.conditions(self.session_id) if entries is None else entries
+        merged = {}
+        for kind in ("lobby", "car"):
+            earlier = [e for e in entries if e.kind == kind and (e.run, e.from_lap) <= (run, lap)]
+            if earlier:
+                merged.update(max(earlier, key=lambda e: (e.run, e.from_lap)).settings)
+        return merged
+
+    def conditions_now(self) -> dict:
+        return self.conditions_at(*self._applies_from())
 
     def stop_model(self) -> tuple[Fraction | None, float | None, bool]:
         """what a stop costs before refuelling, the refuelling rate, and whether the cost is measured.
@@ -1120,7 +1161,7 @@ class SessionTracker:
                 None if tyre_set is None else tyre_set.id,
                 stint_run == run and from_lap <= current and (until is None or current < until),
                 stint_delta([self._stint_lap(lap, spoiled, sector_count) for lap in mine]),
-                tuple(mine)))
+                tuple(mine), until))
         return out
 
     @staticmethod

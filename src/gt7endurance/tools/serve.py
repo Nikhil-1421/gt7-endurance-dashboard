@@ -19,6 +19,9 @@ commands (fields in brackets are optional):
     {"cmd": "handover", ["minutes": ...], ["laps": ...]}
     {"cmd": "use_practice"}
     {"cmd": "decline_practice"}
+    {"cmd": "setup", "setup": {["tcs"], ["brake_balance"], ["abs"], ["note"]}}
+    {"cmd": "note", "text": ...}
+    {"cmd": "export", ["to": folder]}
     {"cmd": "resume", "ip": ...}
     {"cmd": "end"}
     {"cmd": "adjust", "delta_ms": ...}
@@ -62,6 +65,18 @@ restarted or another began. with no lap recorded the session goes back to
 waiting for the start. otherwise it is ended, and unless the race was over a
 new one with the same settings waits for the start in its place.
 
+setup is the car's own settings, entered because the game does not report
+them. together with the lobby's tyre wear and fuel rates they are what a run
+is driven under: each counts from the lap in progress, or from the next run
+when the car is in the pits between runs, and practice keeps stints driven
+under different ones apart.
+
+note keeps a line from the driver with the session, run and lap it was said
+on, in the session's events and in notes.jsonl in the data folder. export
+copies the sessions, the recordings and the notes to gt7-test-data in the
+Downloads folder, which is how they are handed over for looking at. neither
+needs a session.
+
 settings are the game's race settings, as tracking/settings.py lists them.
     {"cmd": "calc", "id": ..., ["pace_ms"], ["laps"], ["pit_losses_ms"]}
 """
@@ -69,6 +84,7 @@ settings are the game's race settings, as tracking/settings.py lists them.
 import asyncio
 import ipaddress
 import json
+import shutil
 import sys
 import time
 from fractions import Fraction
@@ -90,7 +106,7 @@ from gt7endurance import catalog
 from gt7endurance.tracking import practice
 from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.session import SessionTracker, lap_in_progress
-from gt7endurance.tracking.settings import parse as parse_settings
+from gt7endurance.tracking.settings import LOBBY_CONDITIONS, describe, parse as parse_settings
 from gt7endurance.web.share import ShareServer, lan_address
 
 DATABASE = Path("data") / "sessions.db"
@@ -126,8 +142,12 @@ def findings_dict(found, entered: dict) -> dict:
              "laps": s.laps, "counted": s.counted, "best_ms": s.best_ms,
              "average_ms": ms(s.average_ms), "fading_since": s.fading_since,
              "fading_by": s.fading_by, "drop_percent": percent(s.drop),
-             "fuel_per_lap": litres(s.fuel_per_lap)}
+             "fuel_per_lap": litres(s.fuel_per_lap),
+             # what it was driven under, in a few words, and the laps on which that changed
+             "conditions": describe(s.conditions), "changed_on": list(s.changed_on)}
             for s in found.stints],
+        # what the car and the lobby are set to now, as entered
+        "conditions": found.conditions, "conditions_text": describe(found.conditions),
         "compounds": [
             {"compound": c.compound, "name": tyre_rules.COMPOUNDS[c.compound], "stints": c.stints,
              "laps": c.laps, "longest": c.longest, "best_ms": c.best_ms, "pace_ms": c.pace_ms,
@@ -136,7 +156,10 @@ def findings_dict(found, entered: dict) -> dict:
                  "laps": c.suggested[0], "why": c.suggested[1]},
              # what the driver has decided, which is what counts
              "entered": entered.get(c.compound),
-             "fuel_per_lap": litres(c.fuel_per_lap)}
+             "fuel_per_lap": litres(c.fuel_per_lap),
+             # a compound has a row for each set of conditions it was driven under; only
+             # the row under those in force now speaks for the tyres as they are
+             "conditions": describe(c.conditions), "current": c.current}
             for c in found.compounds],
     }
 PHONE_COMMANDS = ("tyres", "tyres_move", "tyres_remove")
@@ -533,8 +556,11 @@ class Server:
                 if (stored.car_code, stored.track_id) != key[1:]:
                     continue
                 found = practice.findings(SessionTracker.view(self.store, stored.id))
+                # the race's own wear and fuel rates, where entered, pick the stints that count
+                rates = session.settings.as_dict()
                 figures = practice.starting_figures(
-                    found, None if on_now is None else on_now.compound)
+                    found, None if on_now is None else on_now.compound,
+                    {key: rates.get(key) for key in LOBBY_CONDITIONS})
                 if figures["tyre_life"] or figures["expected_lap_ms"] or figures["fuel_per_lap"]:
                     offer = {"session": stored.id, "created_wall_ms": stored.created_wall_ms,
                              "laps": found.laps, **figures}
@@ -693,6 +719,50 @@ class Server:
         for code, laps in tyre_life.items():
             if current.get(code) != laps:
                 session.set_tyre_life(code, laps)
+
+    async def cmd_setup(self, c: dict) -> None:
+        """the car's own settings from here on: traction control, brake balance, abs, a note."""
+        self.require_session().set_car_setup(c.get("setup"))
+
+    async def cmd_note(self, c: dict) -> None:
+        """something the driver wants looked at, kept with where the session was when it was said."""
+        text = str(c.get("text") or "").strip()
+        if not text:
+            raise ValueError("the note is empty")
+        entry = {"wall_ms": self.wall_ms(), "text": text[:2000], "session": None}
+        if self.session is not None:
+            run, lap = lap_in_progress(self.store, self.session.session_id)
+            entry.update(session=self.session.session_id, run=run, lap=lap,
+                         mode=self.session.config.mode,
+                         elapsed_ms=self.session.clock.real_elapsed_ms())
+            self.store.log_event(self.session.session_id, "driver_note", {
+                "text": entry["text"], "run": run, "lap": lap}, entry["elapsed_ms"])
+        # also in a file of their own, so that a note made with no session is kept too
+        with open(self.database.parent / "notes.jsonl", "a", encoding="utf-8") as notes:
+            notes.write(json.dumps(entry) + "\n")
+        self.emit({"type": "notice", "message": f"note kept: {text[:80]}"})
+
+    async def cmd_export(self, c: dict) -> None:
+        """a copy of everything recorded, put where it can be handed over: the Downloads folder."""
+        target = Path(c["to"]).expanduser() if c.get("to") else Path.home() / "Downloads"
+        if not target.is_dir():
+            raise ValueError(f"there is no folder {target} to copy into")
+        target = target / "gt7-test-data"
+        (target / "captures").mkdir(parents=True, exist_ok=True)
+        if self.capture is not None:
+            self.capture.flush()
+        self.store.backup(target / "sessions.db")
+        copied = 0
+        for path in sorted(self.captures.glob("*.gt7cap")):
+            there = target / "captures" / path.name
+            if not there.exists() or there.stat().st_size != path.stat().st_size:
+                shutil.copyfile(path, there)
+                copied += 1
+        notes = self.database.parent / "notes.jsonl"
+        if notes.exists():
+            shutil.copyfile(notes, target / "notes.jsonl")
+        self.emit({"type": "notice", "message": f"copied to {target}: the sessions, "
+                   f"{copied} new recordings and the notes"})
 
     async def cmd_tyre_life(self, c: dict) -> None:
         """how many laps the driver expects a set of this compound to last."""

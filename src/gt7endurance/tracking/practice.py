@@ -16,6 +16,7 @@ from gt7endurance.calc import pace as pace_calc
 from gt7endurance.calc.stint import practice_life
 from gt7endurance.calc.stops import FuelLap, fuel_use
 from gt7endurance.tracking import tyres as tyre_rules
+from gt7endurance.tracking.settings import describe
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,11 @@ class StintFinding:
     fading_by: str | None
     drop: Fraction | None
     fuel_per_lap: float | None
+    # the lobby's rates and the car's settings the stint began under
+    conditions: dict = None
+    # laps of the stint on which those were changed; such a stint is not one thing, and is
+    # left out of what its compound is said to do
+    changed_on: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -49,14 +55,21 @@ class CompoundFinding:
     # a stint length and why: "fading" or "no fade yet", where the stints say anything
     suggested: tuple[int, str] | None
     fuel_per_lap: float | None
+    # what these stints were driven under, and whether that is what is in force now
+    conditions: dict = None
+    current: bool = True
 
 
 @dataclass(frozen=True)
 class Findings:
     stints: tuple[StintFinding, ...]
+    # a row for each compound under each set of conditions it was driven under, those in
+    # force now first
     compounds: tuple[CompoundFinding, ...]
     laps: int
     fuel_per_lap: float | None
+    # the conditions in force now
+    conditions: dict = None
 
 
 def _middle(values: list[int]) -> int | None:
@@ -71,55 +84,100 @@ def _fuel(laps) -> float | None:
     return use.per_lap
 
 
+def _key(conditions: dict) -> tuple:
+    return tuple(sorted(conditions.items()))
+
+
 def findings(tracker) -> Findings:
-    """what the stints of a session say, stint by stint and compound by compound."""
+    """what the stints of a session say, stint by stint and compound by compound.
+
+    stints driven under different conditions (the lobby's wear and fuel rates,
+    the car's settings) are kept apart: a compound has a row for each.
+    """
     sets = tracker.store.tyre_sets(tracker.session_id)
     stops = tracker.store.pit_stops(tracker.session_id)
-    stints, on_compound = [], {}
-    every = []
+    entries = tracker.store.conditions(tracker.session_id)
+    now = tracker.conditions_now()
+    stints, grouped = [], {}
+    every, under_now = [], []
     for stint in tracker.stints():
         if not stint.laps and not stint.current:
             continue
         counted = pace_calc.eligible(tyre_rules.pace_laps(stint.laps, sets, stops))
         times = [lap.duration_ms for lap in counted]
+        conditions = tracker.conditions_at(stint.run, stint.from_lap, entries)
+        changed = tuple(sorted({
+            e.from_lap for e in entries if e.run == stint.run and stint.from_lap < e.from_lap
+            and (stint.until is None or e.from_lap < stint.until)}))
         stints.append(StintFinding(
             stint.run, stint.from_lap, stint.compound, stint.current, len(stint.laps), len(times),
             min(times, default=None), Fraction(sum(times), len(times)) if times else None,
-            stint.delta.fading_since, stint.delta.fading_by, stint.delta.drop, _fuel(stint.laps)))
+            stint.delta.fading_since, stint.delta.fading_by, stint.delta.drop, _fuel(stint.laps),
+            conditions, changed))
         every.extend(stint.laps)
-        if stint.compound is not None:
-            on_compound.setdefault(stint.compound, []).append((stint, times))
+        if _key(conditions) == _key(now):
+            under_now.extend(stint.laps)
+        if stint.compound is not None and not changed:
+            grouped.setdefault((stint.compound, _key(conditions)), []).append(
+                (stint, times, conditions))
 
     compounds = []
-    for code in tyre_rules.COMPOUNDS:
-        mine = on_compound.get(code)
-        if not mine:
-            continue
-        times = [ms for _, stint_times in mine for ms in stint_times]
-        fades = [(len(stint.laps), stint.delta.fading_since) for stint, _ in mine]
-        per_lap = [fuel for fuel in (_fuel(stint.laps) for stint, _ in mine) if fuel is not None]
+    order = list(tyre_rules.COMPOUNDS)
+    # those in force now first, then the rest in the order they were first driven
+    for (code, key), mine in sorted(grouped.items(), key=lambda item: (
+            item[0][1] != _key(now), order.index(item[0][0]))):
+        times = [ms for _, stint_times, _ in mine for ms in stint_times]
+        fades = [(len(stint.laps), stint.delta.fading_since) for stint, _, _ in mine]
+        per_lap = [fuel for fuel in (_fuel(stint.laps) for stint, _, _ in mine)
+                   if fuel is not None]
         compounds.append(CompoundFinding(
-            code, len(mine), sum(len(stint.laps) for stint, _ in mine),
-            max(len(stint.laps) for stint, _ in mine), min(times, default=None), _middle(times),
+            code, len(mine), sum(len(stint.laps) for stint, _, _ in mine),
+            max(len(stint.laps) for stint, _, _ in mine), min(times, default=None),
+            _middle(times),
             tuple(sorted(max(1, since - 1) for _, since in fades if since is not None)),
-            practice_life(fades), sum(per_lap) / len(per_lap) if per_lap else None))
-    return Findings(tuple(stints), tuple(compounds), len(every), _fuel(every))
+            practice_life(fades), sum(per_lap) / len(per_lap) if per_lap else None,
+            mine[0][2], key == _key(now)))
+    # the fuel a lap is what laps under the conditions now in force used, when there are any
+    return Findings(tuple(stints), tuple(compounds), len(every),
+                    _fuel(under_now) if _fuel(under_now) is not None else _fuel(every), now)
 
 
-def starting_figures(found: Findings, compound: str | None = None) -> dict:
+def starting_figures(found: Findings, compound: str | None = None,
+                     lobby: dict | None = None) -> dict:
     """what a practice session offers a race: tyre life, fuel a lap, a lap time to expect.
 
-    the lap time is the one on the compound the race starts on when that was
-    practised, otherwise on the compound with the most laps.
+    lobby is the race's own wear and fuel rates where they were entered: stints
+    driven under other rates say nothing about it. without them, the stints
+    under the conditions practice ended on are used. the lap time is the one on
+    the compound the race starts on when that was practised, otherwise on the
+    compound with the most laps.
     """
-    timed = [c for c in found.compounds if c.pace_ms is not None]
+    lobby = {key: value for key, value in (lobby or {}).items() if value is not None}
+
+    def fits(c: CompoundFinding) -> bool:
+        if lobby:
+            return all(c.conditions.get(key) == value for key, value in lobby.items())
+        return c.current
+
+    usable = [c for c in found.compounds if fits(c)]
+    by_compound = {}
+    for c in usable:
+        # the row under the conditions now in force is the one to go by, then the most laps
+        best = by_compound.get(c.compound)
+        if best is None or (c.current, c.laps) > (best.current, best.laps):
+            by_compound[c.compound] = c
+    chosen_from = list(by_compound.values())
+    timed = [c for c in chosen_from if c.pace_ms is not None]
     chosen = next((c for c in timed if c.compound == compound), None) \
         or max(timed, key=lambda c: c.laps, default=None)
+    fuel = [c.fuel_per_lap for c in chosen_from if c.fuel_per_lap is not None]
     return {
-        "tyre_life": {c.compound: c.suggested[0] for c in found.compounds if c.suggested},
-        "fuel_per_lap": None if found.fuel_per_lap is None else round(found.fuel_per_lap, 3),
+        "tyre_life": {c.compound: c.suggested[0] for c in chosen_from if c.suggested},
+        "fuel_per_lap": round(sum(fuel) / len(fuel), 3) if fuel else None,
         "expected_lap_ms": None if chosen is None else chosen.pace_ms,
         "expected_on": None if chosen is None else chosen.compound,
+        # what the stints used were driven under, in a few words; empty when nothing was said
+        "conditions": describe(chosen_from[0].conditions) if chosen_from else "",
     }
 
 

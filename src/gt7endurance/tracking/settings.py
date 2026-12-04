@@ -71,6 +71,55 @@ def _start(value) -> str | None:
     return value
 
 
+# the car's own settings that a driver changes between runs or from the cockpit. none of
+# them is in the telemetry, so they are entered; all are optional
+ABS = ("default", "weak", "off")
+# the two of the lobby's settings that decide how long tyres and fuel last
+LOBBY_CONDITIONS = ("tyre_wear", "fuel_use")
+
+
+def parse_setup(data: dict | None) -> dict:
+    """the car's settings as entered, with what was left blank left out."""
+    data = data or {}
+    unknown = set(data) - {"tcs", "brake_balance", "abs", "note"}
+    if unknown:
+        raise ValueError(f"unknown car setting: {', '.join(sorted(unknown))}")
+    setup = {}
+    tcs = _number(data.get("tcs"), "traction control", 0, 5, True)
+    balance = _number(data.get("brake_balance"), "brake balance", -5, 5, True)
+    if tcs is not None:
+        setup["tcs"] = tcs
+    if balance is not None:
+        setup["brake_balance"] = balance
+    if data.get("abs") not in (None, ""):
+        if data["abs"] not in ABS:
+            raise ValueError(f"abs is one of {', '.join(ABS)}")
+        setup["abs"] = data["abs"]
+    note = str(data.get("note") or "").strip()
+    if len(note) > 80:
+        raise ValueError("keep the note to 80 characters")
+    if note:
+        setup["note"] = note
+    return setup
+
+
+def describe(conditions: dict) -> str:
+    """conditions in a few words, for a table: 'wear 5x, TC 2, BB +1'."""
+    parts = []
+    for key, label in (("tyre_wear", "wear"), ("fuel_use", "fuel")):
+        if conditions.get(key) is not None:
+            parts.append(f"{label} off" if conditions[key] == 0 else f"{label} {conditions[key]}x")
+    if conditions.get("tcs") is not None:
+        parts.append(f"TC {conditions['tcs']}")
+    if conditions.get("brake_balance") is not None:
+        parts.append(f"BB {conditions['brake_balance']:+d}")
+    if conditions.get("abs"):
+        parts.append(f"ABS {conditions['abs']}")
+    if conditions.get("note"):
+        parts.append(conditions["note"])
+    return ", ".join(parts)
+
+
 def parse(data: dict | None) -> RaceSettings:
     """settings from what was entered or stored. raises ValueError on anything out of range."""
     data = data or {}
