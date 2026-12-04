@@ -193,7 +193,7 @@ main { flex: 1; min-height: 0; overflow: auto; padding: 16px 18px 18px; display:
 .key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
 #sd-status { font-weight: 600; }
 .live-delta { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 18px; align-items: center; }
-.live-delta .value { min-width: 4.2ch; font-variant-numeric: tabular-nums; }
+.live-delta .value { min-width: 6.4ch; font-variant-numeric: tabular-nums; }
 .live-delta .value.behind { color: var(--bad); }
 .live-delta .value.ahead { color: var(--good); }
 .delta-bar { position: relative; height: 14px; border-radius: 7px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
@@ -911,8 +911,8 @@ const LEFT_OUT = {
   untimed: ["–", "No time for this sector"],
 };
 function signed(ms) {
-  const hundredths = Math.round(ms / 10);
-  return `${hundredths > 0 ? "+" : hundredths < 0 ? "−" : ""}${(Math.abs(hundredths) / 100).toFixed(2)}`;
+  const whole = Math.round(ms);
+  return `${whole > 0 ? "+" : whole < 0 ? "−" : ""}${(Math.abs(whole) / 1000).toFixed(3)}`;
 }
 // ahead of or behind the reference lap, where the car is now
 const DELTA_BAR_MS = 2000;
@@ -999,7 +999,7 @@ function renderDelta(state) {
   const rows = delta.laps.map((item) => {
     const row = el("tr");
     const which = el("td", "which");
-    which.append(el("b", "", String(item.lap)), document.createTextNode(`stint ${item.stint_lap}`));
+    which.append(el("b", "", String(item.lap)), document.createTextNode(`tyre lap ${item.stint_lap}`));
     row.append(which);
     for (let sector = 0; sector < delta.sectors; sector++) {
       const cell = item.cells[sector];
@@ -1664,7 +1664,7 @@ function onMessage(message) {
     render();
     askCalculator();
   } else if (message.type === "live") {
-    // between states, four times a second
+    // between states, ten times a second
     if (app.state?.delta) showBehind(message.behind_ms);
   } else if (message.type === "hello") {
     const handler = app.onNextHello || onHello;

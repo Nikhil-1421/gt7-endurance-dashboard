@@ -225,7 +225,7 @@ that counts towards pace and was seen whole. The comparison is by place, not by 
 the car's position is dropped onto the reference lap's path and the time that lap had
 taken to reach that point is set against the time this one has. It needs no map of the
 track, so it works on every layout. Red and a bar to the right is behind, green and a
-bar to the left is ahead; the bar is two seconds either side. The figure moves four
+bar to the left is ahead; the bar is two seconds either side. The figure moves ten
 times a second.
 
 Under it are this lap's finished sectors against the reference lap's, and the lap

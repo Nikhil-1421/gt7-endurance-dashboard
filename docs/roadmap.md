@@ -40,7 +40,7 @@ download, sign in to, and share laps through.
 | 4 | Lap traces saved for every lap | built, with the live delta, and run on the PS5; a view to compare two laps comes with step 7 |
 | 5 | Session types: lap races, every game mode, practice and qualifying | not started |
 | 6 | Tyres without typing | not started |
-| 7 | Clean race dashboard | not started |
+| 7 | Home page, history and replay, and the clean race dashboard | not started |
 | 8 | Accounts and shared laps | not started |
 | 9 | Phone, tablet and desktop apps | not started |
 
@@ -235,7 +235,8 @@ Built on 2026-12-04:
   roughly 10 to 15 MB. A lap not seen from its start has no trace.
 - The live delta: the lap in progress against the fastest lap that counts and was seen
   whole, read at the place the car is. It uses the reference lap's own path, not a map,
-  so it works on every layout. Sent to the dashboard four times a second.
+  so it works on every layout. Sent to the dashboard ten times a second (four at first; raised after
+  Nikhil saw it lag on the PS5).
 - By sector: this lap's finished sectors and the whole of the last lap against the
   reference, in the game's sectors where the layout is calibrated.
 - A **Live delta** tile on the dashboard, and `{"cmd": "trace"}` to fetch one lap's
@@ -289,6 +290,15 @@ Every game mode, not only online lobbies:
   driver settles it.
 - This is mostly finding out. A recording of each mode comes first; the list is in the
   Start Here page of the project.
+- **Rolling starts** (asked for by Nikhil on 2026-12-04). How a race starts changes
+  where lap 1 begins and how long it is: on the three grid starts recorded, lap 1 began
+  about 30 m past the line. A rolling start has not been recorded. The tracker should
+  tell the two apart from the telemetry where it can (the car is standing still on a
+  grid when the lap counter first moves) and otherwise let the driver choose the start
+  on the form.
+- **Starting to track with the race already under way.** The session waits for the lap
+  counter to go from 0 to 1, so on 2026-12-04 a session begun on lap 2 never started and
+  six minutes went unrecorded. It should start itself at the next lap it sees begin.
 
 Practice and qualifying are both sessions without a race clock, made of short runs on
 a declared tyre, so they sit on the same session type.
@@ -332,9 +342,35 @@ unnecessary to enter in most cases.
 3. **Inference from grip**, once shared laps exist to compare against (after step 8).
    A suggestion with a confidence, not a decision.
 
-### 7. Clean race dashboard
+### 7. Home page, history and replay, and the clean race dashboard
 
-Done once, after steps 5 and 6 have changed what the race screen has to show.
+Done once, after steps 5 and 6 have changed what the race screen has to show. The home
+page, replay and penalties were added by Nikhil on 2026-12-04, after his first session
+with the tracker on the PS5.
+
+- **A home page.** Where the app opens: start a session, and get to everything that has
+  been recorded. Past sessions with their results, laps and pit stops; statistics across
+  sessions (best laps by track and car, pace, fuel and tyre figures); replays; the car
+  and track information. Today the app opens straight onto the start form and a finished
+  session can be reached only as "the latest". This is also where history and export,
+  never built, belong.
+- **Replay.** Play back a recorded lap from its trace: the car moving round the track,
+  with speed, throttle, brake and gear, at real speed or scrubbed by hand, alone or
+  against the reference lap. Every lap seen whole since step 4 has the trace this needs.
+  The view that lays two laps over each other is the same piece of work.
+- **The race dashboard**, laid out afresh. To settle while doing it: the word "stint".
+  The tracker means the laps on one set of tyres. Each row of the Stint delta table was
+  labelled "stint 1", "stint 2", meaning the first and second lap on those tyres, which
+  read as every lap being a stint; the label now says "tyre lap 1". Choosing the
+  reference lap by hand also belongs here.
+- **Penalties and flags.** The game sends neither. The packet's flag field holds twelve
+  known bits, all about the car (on track, paused, loading, in gear, turbo, rev limiter,
+  handbrake, lights, ASM, TCS), and in the 144,771 packets of 2026-12-04 no other bit
+  was ever set. Whether a penalty was in force at any point in those races is not known.
+  So, in order: record a session in which a penalty is taken on purpose and look for
+  anything in the telemetry that moves with it; if nothing does, penalties are entered
+  with a tap (seconds, and served or added to the result) and counted into the outlook.
+  Yellow and other flags are in the same position.
 
 ### 8. Accounts and shared laps
 

@@ -74,8 +74,8 @@ from gt7endurance.web.share import ShareServer, lan_address
 DATABASE = Path("data") / "sessions.db"
 CAPTURES = Path("data") / "captures"
 STATE_INTERVAL_S = 1.0
-# the live delta is sent between states, when it has moved
-LIVE_INTERVAL_S = 0.25
+# the live delta is sent between states, ten times a second, when it has moved
+LIVE_INTERVAL_S = 0.1
 LAP_KINDS = ("normal", "pit", "start")
 # the state carries this many laps of game-sector times; the bests are of the whole session
 SECTOR_LAPS_SENT = 20
