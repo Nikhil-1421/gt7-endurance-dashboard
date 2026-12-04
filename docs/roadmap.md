@@ -384,17 +384,22 @@ From Nikhil's first practice session on the PS5 (2026-12-04, Big Willow, a lobby
 - **Changed.** Races, practice and qualifying each have their own arrangement of the
   dashboard, and rows are stretched to fill the width so that hiding a widget leaves no
   hole.
-- **Asked for, not built: what was changed between runs.** He wants to say per run
-  what the car was set to (traction control, brake balance and the like) and have that
-  count in the suggestion, and for the tracker to cope when a lobby's settings change
-  during a session. Both come to the same thing: a run is driven under conditions (the
-  lobby's tyre wear and fuel rates, the car's settings), and stints under different
-  conditions should not be averaged together. To build: conditions kept per run, the
-  lobby's taken from the race settings as they stood when the run began (each change
-  is already logged with its time) and the car's entered on a small form in the pits;
-  the suggestion for a compound drawn from the stints under the conditions now in
-  force, with the others shown beside it. To settle with him first: which car settings
-  he wants to record, and which lobby changes he meant.
+- **Built: what a run was driven under.** He asked to say per run what the car was set
+  to and have it count in the suggestion, and for the tracker to cope when a lobby's
+  settings change during a session. Both are one thing: stints driven under different
+  conditions should not be averaged together. The car's settings (traction control,
+  brake balance, ABS, a note) are entered on the practice widget, and the lobby's tyre
+  wear and fuel rates are taken from Race settings, each from the lap in progress or
+  from the next run when the car is in the pits. A compound has a row for each set of
+  conditions; the suggestion to act on is the one under what is in force now; a stint
+  during which something changed counts towards neither. A race is offered the stints
+  driven under its own rates. Taken as read until he says otherwise: those four car
+  settings are enough, and a lobby changing the track or the car mid-session is not
+  handled (the session keeps the first of each).
+- **Built: feedback without a form.** A Feedback button keeps a note in his words with
+  the session, run and lap, and copies everything recorded to Downloads. What passed
+  and failed is then read from the recordings and the notes, not asked of him item by
+  item. The fill-in sheet tried in the chat was more work for him than the testing.
 
 ### 6. Tyres without typing
 

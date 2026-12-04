@@ -293,12 +293,31 @@ lapping.
 - Beside it: the best and the typical lap on each compound, the fuel a lap, and every
   stint with where it faded.
 
+**What a run was driven under.** Stints are only comparable when the conditions were
+the same, so practice keeps them apart by two things. The lobby's tyre wear and fuel
+rates come from **Race settings**; change them there when the lobby changes them. The
+car's own settings go in the row at the foot of the widget: traction control, brake
+balance, ABS and a note for anything else. Each counts from the lap in progress, or
+from the next run when the car is in the pits. A compound then has a row for each set
+of conditions it was driven under; the suggestion to act on is the row under what is
+in force now, the others are marked "not now", and a stint during which something was
+changed counts towards neither. A race is offered the stints driven under its own wear
+and fuel rates.
+
 **Into the race.** When a race session is next started in the same car at the same
 track, a strip at the top offers what practice found: the stint length per compound,
 the fuel a lap and a lap time to expect (on the compound the race starts on, if it was
 practised). **Start the race from these** takes them: the tyre life is set, and the lap
 time and fuel figure stand in until the race has measured its own. **No** leaves the
 race as it is. The offer is not made twice.
+
+### Feedback
+
+**Feedback** in the header takes a note in your own words and keeps it with the
+session, run and lap you were on, beside the recording of what the game sent. **Copy
+everything to Downloads** puts the sessions, the recordings and the notes in
+`Downloads/gt7-test-data`, which is the folder to hand over when something needs
+looking at. Neither needs a session to be running.
 
 ### Qualifying
 
@@ -643,7 +662,7 @@ src/gt7endurance/web/
     phone.html      the phone page
 calibration/        the 34 laps the sector map was built from
 packaging/          pyinstaller recipe and a check for built apps
-tests/              712 tests and an eight-hour simulated race, fixtures (including a
+tests/              715 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why
