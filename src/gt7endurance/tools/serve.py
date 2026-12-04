@@ -27,11 +27,17 @@ commands (fields in brackets are optional):
     {"cmd": "settings", "settings": {...}, ["tyre_life": {compound: laps or null}]}
     {"cmd": "track", "track_id": ...}
     {"cmd": "catalog"}
+    {"cmd": "trace", "lap_id": ..., ["id"]}
     {"cmd": "discover"}
     {"cmd": "console", "ip": ...}
 
 catalog answers with a "catalog" message listing every track in the car and
 track database, for the driver to pick from when the track is not recognised.
+
+trace answers with a "trace" message: every packet of that lap, as columns of
+packets since the lap began, position, speed in m/s, engine speed, throttle and
+brake (0 to 255) and gear. between states a "live" message carries the delta to
+the reference lap whenever it has moved.
 
 discover looks for consoles on the network (telemetry/discover.py) and answers
 with a "consoles" message a couple of seconds later. console points the
@@ -68,6 +74,8 @@ from gt7endurance.web.share import ShareServer, lan_address
 DATABASE = Path("data") / "sessions.db"
 CAPTURES = Path("data") / "captures"
 STATE_INTERVAL_S = 1.0
+# the live delta is sent between states, when it has moved
+LIVE_INTERVAL_S = 0.25
 LAP_KINDS = ("normal", "pit", "start")
 # the state carries this many laps of game-sector times; the bests are of the whole session
 SECTOR_LAPS_SENT = 20
@@ -178,9 +186,11 @@ class Server:
     async def start(self) -> None:
         await self.share.start()
         self.ticker = asyncio.create_task(self.tick())
+        self.pulser = asyncio.create_task(self.pulse())
 
     async def close(self) -> None:
         self.ticker.cancel()
+        self.pulser.cancel()
         await self.detach()
         self.awake.release()
         await self.share.stop()
@@ -212,6 +222,21 @@ class Server:
             self.emit({"type": "error", "cmd": known.get("cmd"), "id": known.get("id"),
                        "message": str(exc) or exc.__class__.__name__})
         self.dirty.set()
+
+    async def pulse(self) -> None:
+        """the live delta, more often than the state: it is the one figure read at a glance."""
+        sent = None
+        while True:
+            await asyncio.sleep(LIVE_INTERVAL_S)
+            behind = None
+            if self.session is not None and self.receiver is not None:
+                try:
+                    behind = self.session.behind_ms()
+                except Exception:
+                    behind = None
+            if behind != sent:
+                sent = behind
+                self.emit({"type": "live", "behind_ms": behind})
 
     async def tick(self) -> None:
         while True:
@@ -378,6 +403,22 @@ class Server:
         if "excluded" in c:
             self.store.set_lap_excluded(lap_id, bool(c["excluded"]), reason)
 
+    async def cmd_trace(self, c: dict) -> None:
+        """one lap's trace, every packet of it, for comparing laps and for export."""
+        session = self.require_session()
+        lap_id = int(c["lap_id"])
+        lap = next((l for l in self.store.laps(session.session_id) if l.id == lap_id), None)
+        if lap is None:
+            raise ValueError(f"lap {lap_id} is not in this session")
+        trace = self.store.lap_trace(lap_id)
+        if trace is None:
+            raise ValueError(f"lap {lap.lap_number} was not seen from its start, so it has no trace")
+        self.emit({"type": "trace", "id": c.get("id"), "lap_id": lap_id, "run": lap.run,
+                   "lap": lap.lap_number, "duration_ms": lap.duration_ms, "ticks": lap.ticks,
+                   "missed": trace.missed, "columns": {
+                       name: list(getattr(trace, name)) for name in (
+                           "ticks", "x", "y", "z", "speed", "rpm", "throttle", "brake", "gear")}})
+
     async def cmd_pit(self, c: dict) -> None:
         session = self.require_session()
         self.store.add_pit_stop(session.session_id, int(c["duration_ms"]), "manual",
@@ -501,6 +542,7 @@ class Server:
         pit_stops = self.store.pit_stops(session.session_id)
         pace_laps = tyre_rules.pace_laps(laps, tyre_sets, pit_stops)
         counted = {(l.run, l.lap_number) for l in pace_calc.eligible(pace_laps)}
+        traced = self.store.traced_laps(session.session_id)
         at_stop = tyre_rules.spoiled_laps(tyre_sets, pit_stops)
         seen = {(p.run, p.lap_number): p for p in pit_stops if p.source == tyre_rules.TELEMETRY}
         losses = session.stop_losses()
@@ -605,7 +647,9 @@ class Server:
                  "source": l.source, "fuel_level": l.fuel_level, "tyre_temps": l.tyre_temps,
                  "compound": compound(l),
                  "at_stop": (l.run, l.lap_number) in at_stop,
-                 "counts_for_pace": (l.run, l.lap_number) in counted}
+                 "counts_for_pace": (l.run, l.lap_number) in counted,
+                 # whether every packet of the lap was kept: {"cmd": "trace"} fetches it
+                 "traced": l.id in traced}
                 for l in laps
             ],
             # entered by the driver, never read from telemetry
@@ -674,6 +718,8 @@ class Server:
                  "drop_percent": share(s.delta.drop)}
                 for s in stints
             ],
+            # ahead of or behind the fastest lap seen whole, here and sector by sector
+            "delta": session.delta(),
             # each lap through the game's own sectors, where the layout is calibrated
             "sector_times": recent(session.sector_times()),
             # the stint on the car now, sector by sector. each sector is set against the same

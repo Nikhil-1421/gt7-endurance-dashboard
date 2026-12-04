@@ -192,6 +192,21 @@ main { flex: 1; min-height: 0; overflow: auto; padding: 16px 18px 18px; display:
 .key { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--dim); align-items: center; }
 .key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
 #sd-status { font-weight: 600; }
+.live-delta { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 18px; align-items: center; }
+.live-delta .value { min-width: 4.2ch; font-variant-numeric: tabular-nums; }
+.live-delta .value.behind { color: var(--bad); }
+.live-delta .value.ahead { color: var(--good); }
+.delta-bar { position: relative; height: 14px; border-radius: 7px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
+.delta-bar i { position: absolute; top: 0; bottom: 0; width: 0; }
+.delta-bar i.behind { left: 50%; background: var(--bad); }
+.delta-bar i.ahead { right: 50%; background: var(--good); }
+.delta-bar b { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); opacity: 0.6; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; grid-column: 1 / -1; }
+.chips span { border-radius: 4px; padding: 1px 7px; font-size: 12px; font-weight: 600; background: rgba(255, 255, 255, 0.07); color: var(--dim); font-variant-numeric: tabular-nums; }
+.chips span.lost { background: #c2413a; color: #fff; }
+.chips span.gained { background: #2e9f68; color: #fff; }
+.chips span.same { background: #d9b430; color: #1c1600; }
+.chips em { font-style: normal; font-size: 11px; color: var(--dim); align-self: center; margin-right: 2px; }
 #sd-status span { font-weight: 400; color: var(--dim); }
 
 .kv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; font-size: 13px; }
@@ -414,6 +429,17 @@ td.actions { text-align: right; }
         </div>
       </div>
 
+      <div class="widget" data-w="live_delta">
+        <div class="eyebrow">Live delta<span id="ld-ref" style="text-transform: none; letter-spacing: 0; margin-left: 8px;"></span></div>
+        <div class="live-delta">
+          <div class="value" id="ld-value">–</div>
+          <div class="delta-bar" title="Two seconds either side of level"><i id="ld-fill"></i><b></b></div>
+          <div class="chips" id="ld-now"></div>
+          <div class="chips" id="ld-last"></div>
+        </div>
+        <div class="note" id="ld-note"></div>
+      </div>
+
       <div class="widget" data-w="next_stop"><div class="eyebrow">Next stop</div><div class="value projection-text" id="s-stop">–</div><div class="note" id="s-stop-note"></div></div>
 
       <div class="widget" data-w="fuel_to_flag">
@@ -604,6 +630,7 @@ const WIDGETS = [
   { id: "time_remaining", name: "Time remaining", span: 3 },
   { id: "tyre_pad", name: "Tyres on the car", span: 5, compact: true },
   { id: "stint_delta", name: "Stint delta", span: 7 },
+  { id: "live_delta", name: "Live delta", span: 12 },
   { id: "next_stop", name: "Next stop", span: 3 },
   { id: "fuel_to_flag", name: "Fuel to the flag", span: 3 },
   { id: "tyre_life", name: "Tyre life", span: 3 },
@@ -887,6 +914,50 @@ function signed(ms) {
   const hundredths = Math.round(ms / 10);
   return `${hundredths > 0 ? "+" : hundredths < 0 ? "−" : ""}${(Math.abs(hundredths) / 100).toFixed(2)}`;
 }
+// ahead of or behind the reference lap, where the car is now
+const DELTA_BAR_MS = 2000;
+function showBehind(ms) {
+  const value = $("ld-value"), fill = $("ld-fill");
+  value.textContent = ms == null ? "–" : signed(ms);
+  value.classList.toggle("behind", ms != null && ms >= 5);
+  value.classList.toggle("ahead", ms != null && ms <= -5);
+  fill.className = ms == null ? "" : ms > 0 ? "behind" : "ahead";
+  fill.style.width = ms == null ? "0" : `${Math.min(Math.abs(ms) / DELTA_BAR_MS, 1) * 50}%`;
+}
+function sectorChips(label, values) {
+  const nodes = [el("em", "", label)];
+  values.forEach((ms, index) => {
+    const chip = el("span", ms == null ? "" : ms >= 30 ? "lost" : ms <= -30 ? "gained" : "same", `S${index + 1} ${ms == null ? "–" : signed(ms)}`);
+    nodes.push(chip);
+  });
+  return nodes;
+}
+function renderLiveDelta(delta) {
+  const key = JSON.stringify(delta);
+  if (key === app.liveKey) return;
+  app.liveKey = key;
+  if (!delta) {
+    showBehind(null);
+    $("ld-ref").textContent = "";
+    $("ld-now").replaceChildren();
+    $("ld-last").replaceChildren();
+    $("ld-note").textContent = "Starts once a lap that counts has been driven from start to finish. The fastest such lap is the one to beat.";
+    return;
+  }
+  showBehind(delta.behind_ms);
+  $("ld-ref").textContent = `against lap ${delta.reference.lap}, ${lap(delta.reference.ms)}`;
+  $("ld-now").replaceChildren(...(delta.sectors.length ? sectorChips("this lap", delta.sectors) : []));
+  const last = delta.last;
+  if (!last) {
+    $("ld-last").replaceChildren();
+  } else if (last.is_reference) {
+    $("ld-last").replaceChildren(el("em", "", `lap ${last.lap} set the reference`));
+  } else {
+    $("ld-last").replaceChildren(...sectorChips(`lap ${last.lap} ${signed(last.ms)}`, last.sectors));
+  }
+  $("ld-note").textContent = delta.behind_ms == null ? "Not on the reference lap's path, or this lap was not seen from its start." : "Time against the reference lap at this point of the track. The bar is two seconds either side.";
+}
+
 function renderDelta(state) {
   const delta = state.stint_delta, times = state.sector_times;
   const key = JSON.stringify([delta, times]);
@@ -1423,6 +1494,7 @@ function render() {
   renderRules(state);
   renderSets(state.tyres);
   renderDelta(state);
+  renderLiveDelta(state.delta);
   renderFuelFlag(state);
   renderTyreStints(state);
 
@@ -1591,6 +1663,9 @@ function onMessage(message) {
     app.state = message;
     render();
     askCalculator();
+  } else if (message.type === "live") {
+    // between states, four times a second
+    if (app.state?.delta) showBehind(message.behind_ms);
   } else if (message.type === "hello") {
     const handler = app.onNextHello || onHello;
     app.onNextHello = null;

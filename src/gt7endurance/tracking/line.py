@@ -198,6 +198,13 @@ class SectorTimer:
         self._gate += 1
         self._before = None
 
+    def so_far(self) -> tuple[int, ...]:
+        """times of the sectors finished on the lap in progress; none if its start was not seen."""
+        if self._start is None:
+            return ()
+        marks = [self._start, *self._crossings]
+        return tuple(round((b - a) * 1001 / 60) for a, b in zip(marks, marks[1:]))
+
     def relabel(self, old: str, new: str) -> None:
         """change a flag on the lap in progress."""
         for flags in self._flags:

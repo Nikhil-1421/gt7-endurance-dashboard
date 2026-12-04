@@ -261,6 +261,18 @@ def test_serve_runs_a_session_from_commands_and_reports_state(tmp_path):
         assert lived["link"]["console"] == "127.0.0.1"
         # asked for both packets, the stand-in console sends the one asked for last
         assert lived["link"]["packet"] == "C"
+        # every lap seen from its start has its trace, and one can be fetched whole
+        assert all(l["traced"] for l in lived["laps"])
+        asked = lived["laps"][-1]
+        serve.send(cmd="trace", lap_id=asked["id"], id="t1")
+        trace = serve.read(lambda m: m["type"] == "trace")
+        assert (trace["id"], trace["lap"], trace["missed"]) == ("t1", asked["number"], 0)
+        assert len(set(map(len, trace["columns"].values()))) == 1
+        assert trace["columns"]["ticks"][0] == 0 and len(trace["columns"]["x"]) > 30
+        serve.send(cmd="trace", lap_id=10_000)
+        assert "not in this session" in serve.read(lambda m: m["type"] == "error")["message"]
+        # the lap in progress is set against the fastest lap that counts
+        assert lived["delta"]["reference"]["lap"] >= 2 and lived["delta"]["behind_ms"] is not None
         serve.send(cmd="discover")
         found = serve.read(lambda m: m["type"] == "consoles")
         assert (found["current"], found["asked_for_telemetry"]) == ("127.0.0.1", False)

@@ -211,6 +211,29 @@ the tyre life tile: the laps before the fade began, or two more than you entered
 the entered length was reached with no fade. It is never applied unasked. Damage is not
 in telemetry and cannot be left out; a lap you mark **Leave out** is.
 
+### Live delta and lap traces
+
+Every packet of every lap seen from its start is kept: position, speed, engine speed,
+throttle, brake and gear, each with its count of packets since the lap began. Nothing
+is smoothed, thinned or filled in; a packet that never arrived leaves a gap. A lap is
+stored in the session database as one compressed block, bit for bit as the game sent
+it, at about 60 kB for a two-and-a-half-minute lap. `{"cmd": "trace", "lap_id": ...}`
+returns one lap's trace whole.
+
+The **Live delta** tile sets the lap in progress against the fastest lap of the session
+that counts towards pace and was seen whole. The comparison is by place, not by time:
+the car's position is dropped onto the reference lap's path and the time that lap had
+taken to reach that point is set against the time this one has. It needs no map of the
+track, so it works on every layout. Red and a bar to the right is behind, green and a
+bar to the left is ahead; the bar is two seconds either side. The figure moves four
+times a second.
+
+Under it are this lap's finished sectors against the reference lap's, and the lap
+before, sector by sector, so where the time went is on the screen as soon as the lap
+ends. The sectors are the game's where the layout is calibrated. A faster lap takes
+over as the reference when it is recorded; a lap you mark **Leave out** stops being
+one. There is no delta in the pit lane, or on a lap the tracker did not see begin.
+
 ### Fuel to the flag
 
 Fuel needed to finish against fuel in the tank: the litres spare or short at the flag,
@@ -439,6 +462,8 @@ src/gt7endurance/tracking/
     track.py        track recognition from position
     line.py         the racing line of one lap: sector gates, distance from the line
     layout.py       which calibrated layout a whole lap was driven on, and where it crossed its sectors
+    trace.py        every packet of a lap, and how it is packed for storage
+    delta.py        ahead of or behind a reference lap at the place the car is
     tyres.py        tyre temperatures over a lap; entered compounds and tyre sets
     progress.py     how far round the lap the car is, from speed
     pits.py         pit stops, from what happens while the car stands still, and the pit lane

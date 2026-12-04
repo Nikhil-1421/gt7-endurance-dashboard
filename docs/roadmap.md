@@ -35,7 +35,7 @@ download, sign in to, and share laps through.
 | 1b | First downloadable release | released as v0.2.0 for macOS and Windows; not yet used against the PS5 |
 | 2 | Car and track database | built; the repository is public, so updates can be fetched; not yet watched from an installed app |
 | 3 | Sector maps per track | built for the 33 calibrated layouts; checks on the PS5 outstanding; live delta moved to step 4 |
-| 4 | Lap traces saved for every lap | not started |
+| 4 | Lap traces saved for every lap | built, with the live delta; checks on the PS5 outstanding; a view to compare two laps comes with step 7 |
 | 5 | Practice and qualifying modes | not started |
 | 6 | Tyres without typing | not started |
 | 7 | Clean race dashboard | not started |
@@ -208,6 +208,28 @@ is GPL-3.0.
 Speed, throttle, brake and position stored for each lap. Lap comparison and sharing need
 them, and so does the live delta against a reference lap carried over from step 3:
 ahead or behind at this point of the lap, overall and by sector.
+
+Built on 2026-12-04:
+
+- Every packet of every lap seen from its start is kept, with engine speed and gear as
+  well, exactly as the game sent it. One compressed block a lap in the session
+  database, about 60 kB for a two-and-a-half-minute lap; an eight-hour race comes to
+  roughly 10 to 15 MB. A lap not seen from its start has no trace.
+- The live delta: the lap in progress against the fastest lap that counts and was seen
+  whole, read at the place the car is. It uses the reference lap's own path, not a map,
+  so it works on every layout. Sent to the dashboard four times a second.
+- By sector: this lap's finished sectors and the whole of the last lap against the
+  reference, in the game's sectors where the layout is calibrated.
+- A **Live delta** tile on the dashboard, and `{"cmd": "trace"}` to fetch one lap's
+  trace.
+
+Not built here: a view that lays two laps over each other (speed, throttle and brake
+round the lap). The traces it needs are stored; the view belongs with the dashboard
+work in step 7 and with other drivers' laps in step 8. Choosing the reference lap by
+hand also waits for that.
+
+Still to check on the PS5: the delta in a real session, where no two laps follow the
+same line, and what it does through a pit stop.
 
 ### 5. Practice and qualifying modes
 

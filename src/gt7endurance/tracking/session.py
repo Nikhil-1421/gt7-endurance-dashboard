@@ -31,6 +31,7 @@ from gt7endurance.storage.store import SessionConfig, Store
 from gt7endurance.telemetry.pipeline import TelemetrySample
 from gt7endurance.tracking import clockrate
 from gt7endurance.tracking import layout as track_layout
+from gt7endurance.tracking.delta import LiveDelta, ReferenceLap
 from gt7endurance.tracking.clock import NOT_STARTED, RUNNING, SessionClock, wall_clock_ms
 from gt7endurance.tracking.laps import KIND_START, LapEvent, LapTracker, TrackerState
 from gt7endurance.calc.stint import StintDelta, StintLap, stint_delta, suggested_life
@@ -38,6 +39,7 @@ from gt7endurance.tracking.line import TICK_S, RacingLine, SectorTimer
 from gt7endurance.tracking.pits import PitDetector, PitLane, PitService, PitVisit
 from gt7endurance.tracking.progress import LapProgress
 from gt7endurance.tracking.settings import RaceSettings, parse as parse_settings
+from gt7endurance.tracking.trace import TraceRecorder
 from gt7endurance.tracking.track import TrackDetector
 from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.tyres import TyreAccumulator
@@ -180,6 +182,13 @@ class SessionTracker:
             self._sectors.lap_started(None)
         # the latest packet's id and the game's clock for the lap in progress, where it sends one
         self._lap_clock: tuple[int, int | None] = (-1, None)
+        # every packet of the lap in progress, and the lap it is being set against
+        self._recorder = TraceRecorder()
+        self._reference_lap = None
+        self._live: LiveDelta | None = None
+        self._behind_ticks: float | None = None
+        if clock.status == RUNNING:
+            self._choose_reference()
         # the packets of the lap in progress, kept until there is a racing line
         self._trace: list | None = None
         self._trace_start: int | None = None
@@ -240,6 +249,7 @@ class SessionTracker:
         self.clock.start()
         self.laps = LapTracker()
         self._progress.lost()
+        self._recorder.lost()
         self._started(START_MANUAL, None, True)
 
     def adjust_clock(self, delta_ms: int) -> None:
@@ -344,13 +354,23 @@ class SessionTracker:
             tyres = self._tyres.take(complete=laps[-1].ticks is not None)
             tyre_temps = {laps[0].lap_number: tyres.as_dict()} if len(laps) == 1 and tyres else {}
             sectors = self._finish_sectors(laps, sample, elapsed_ms)
+            # a trace belongs to a lap on the same terms as its tyre figures
+            trace = self._recorder.take()
+            traces = {laps[0].lap_number: trace} \
+                if trace is not None and len(laps) == 1 and laps[0].ticks is not None else {}
             rejected = self.store.record_laps(self.session_id, laps, elapsed_ms, after, tyre_temps,
-                                              sectors)
+                                              sectors, traces)
+            self._behind_ticks = None
             if laps[-1].boundary_observed:
                 self._progress.lap_completed(whole=len(laps) == 1 and laps[0].ticks is not None)
+                self._recorder.lap_started(sample.packet.packet_id)
             else:
                 self._progress.lost()
+                self._recorder.lost()
             self._calibrate_clock(laps, elapsed_ms)
+            self._choose_reference(traces)
+            if self._live is not None:
+                self._live.lap_started() if laps[-1].boundary_observed else self._live.lost()
             if self.on_lap is not None:
                 for lap in laps:
                     if lap not in rejected:
@@ -359,12 +379,18 @@ class SessionTracker:
             self.store.save_tracker(self.session_id, after)
             self._tyres.reset()
             self._progress.lost()
+            self._recorder.lost()
+            self._behind_ticks = None
+            if self._live is not None:
+                self._live.lost()
             self._trace = None
             if self._sectors is not None:
                 self._sectors.lap_started(None)
         if sample.packet.lap_count >= 1 and not sample.packet.paused and not sample.packet.loading:
             self._tyres.add(sample.packet.tyre_temps)
             self._progress.add(sample.packet.speed_mps, 1 + sample.missed_before)
+            self._recorder.add(sample.packet)
+            self._follow_reference(sample)
         service = self._pits.process(sample)
         if service is not None:
             self._record_stop(service, elapsed_ms)
@@ -591,6 +617,8 @@ class SessionTracker:
             self._tyres.reset()
             self._tyres.add(sample.packet.tyre_temps)
             self._progress.lap_started()
+            self._recorder.lap_started(sample.packet.packet_id)
+            self._recorder.add(sample.packet)
             self._trace, self._trace_start = [], sample.packet.packet_id
             self._last_received_ns = sample.received_ns
             self._started(START_ON_LAP_COUNTER, sample.packet.packet_id, observed)
@@ -920,6 +948,107 @@ class SessionTracker:
             else:
                 reasons.append("")
         return StintLap(lap.lap_number, ms, tuple(reasons))
+
+    # the reference lap
+
+    def _choose_reference(self, fresh: dict | None = None) -> None:
+        """set the lap in progress against the fastest lap that counts and was seen whole.
+
+        fresh holds the trace of a lap just recorded, by lap number, to save
+        reading it back.
+        """
+        stored = self.store.laps(self.session_id)
+        traced = self.store.traced_laps(self.session_id)
+        counted = tyre_rules.pace_laps(stored, self.store.tyre_sets(self.session_id),
+                                       self.store.pit_stops(self.session_id))
+        eligible = [lap for lap, seen in zip(stored, counted)
+                    if seen.kind == pace_calc.NORMAL and not lap.excluded and lap.ticks
+                    and lap.duration_ms is not None and lap.id in traced
+                    and "pit" not in sum((lap.sectors or {}).get("flags") or [], [])]
+        for best in sorted(eligible, key=lambda lap: (lap.duration_ms, lap.id)):
+            if self._reference_lap is not None and best.id == self._reference_lap.id:
+                self._reference_lap = best
+                return
+            trace = (fresh or {}).get(best.lap_number) if stored and best is stored[-1] else None
+            try:
+                reference = ReferenceLap.of(trace or self.store.lap_trace(best.id), best.ticks)
+            except ValueError:
+                # too many of its packets were lost: the next fastest
+                continue
+            self._reference_lap, self._live = best, LiveDelta(reference)
+            self._behind_ticks = None
+            return
+        self._reference_lap = self._live = self._behind_ticks = None
+
+    def _follow_reference(self, sample: TelemetrySample) -> None:
+        if self._live is None:
+            return
+        ticks = self.laps.current_lap_ticks(sample.packet.packet_id)
+        x, _, z = sample.packet.position
+        behind = None if ticks is None else self._live.update(ticks, x, z)
+        # the pit lane runs beside the track, close enough to be taken for it
+        self._behind_ticks = None if self._lane.in_pit else behind
+
+    def behind_ms(self) -> int | None:
+        """behind the reference lap at this place, on the session's clock; negative when ahead."""
+        if self._behind_ticks is None:
+            return None
+        return round(self._behind_ticks * Fraction(1001, 60) * self.clock.rate)
+
+    def delta(self) -> dict | None:
+        """the lap in progress and the last lap against the reference lap; None without one.
+
+        sectors are the game's where the layout is calibrated, the tracker's
+        own otherwise. only sectors finished on the lap in progress are given.
+        """
+        self._choose_reference()
+        reference = self._reference_lap
+        if reference is None:
+            return None
+        out = {"reference": {"lap_id": reference.id, "run": reference.run,
+                             "lap": reference.lap_number, "ms": reference.duration_ms},
+               "behind_ms": self.behind_ms(), "sectors": [], "last": None}
+        line, timer = self._line, self._sectors
+        mine = (reference.sectors or {}).get("ms")
+        if line is None or timer is None or not mine or len(mine) != line.sectors or None in mine:
+            return out
+
+        def grouped(ms: tuple) -> tuple:
+            # whole game sectors only, where there are any
+            if not line.groups:
+                return ms
+            sums, at = [], 0
+            for size in line.groups:
+                if at + size > len(ms):
+                    break
+                part = ms[at:at + size]
+                sums.append(None if None in part else sum(part))
+                at += size
+            return tuple(sums)
+
+        rate = self.clock.rate
+        out["sectors"] = [None if now is None else round((now - then) * rate)
+                          for now, then in zip(grouped(timer.so_far()), grouped(tuple(mine)))]
+        run, current = lap_in_progress(self.store, self.session_id)
+        last = next((lap for lap in reversed(self.store.laps(self.session_id))
+                     if lap.run == run and lap.lap_number == current - 1), None)
+        ms = (last.sectors or {}).get("ms") if last is not None else None
+        if ms and len(ms) == line.sectors and last.duration_ms is not None:
+            shown = self._as_shown(tuple(ms), last.duration_ms)
+            against = self._as_shown(tuple(mine), reference.duration_ms)
+            out["last"] = {
+                "lap_id": last.id, "lap": last.lap_number, "is_reference": last.id == reference.id,
+                "ms": last.duration_ms - reference.duration_ms,
+                "sectors": [None if a is None or b is None else a - b
+                            for a, b in zip(shown, against)]}
+        return out
+
+    def _as_shown(self, ms: tuple, lap_ms: int | None) -> list:
+        """one lap's sectors as the dashboard gives them: the game's where known."""
+        line = self._line
+        if line.groups:
+            return self._as_the_game_times(line.grouped(ms), lap_ms)
+        return [None if part is None else int(part * self.clock.rate) for part in ms]
 
     def sector_times(self) -> dict | None:
         """each lap's times through the game's own sectors, on the session's clock.

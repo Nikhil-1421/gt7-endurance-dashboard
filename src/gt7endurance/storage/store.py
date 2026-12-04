@@ -12,8 +12,9 @@ from pathlib import Path
 
 from gt7endurance.tracking.clock import ClockState, wall_clock_ms
 from gt7endurance.tracking.laps import LapEvent, TrackerState
+from gt7endurance.tracking.trace import LapTrace
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 MAX_DURATION_MS = 24 * 60 * 60 * 1000
 
 _SCHEMA = """
@@ -94,6 +95,17 @@ create table events (
 """
 
 
+# one lap's trace, as tracking/trace.py packs it. kept apart from the laps so that reading
+# the laps, which happens every second, never touches it
+_TRACES = """
+    create table lap_traces (
+        lap_id integer primary key references laps(id),
+        samples integer not null,
+        missed integer not null,
+        data blob not null
+    );
+"""
+
 _MIGRATIONS = {
     1: """
         alter table sessions add column car_code integer;
@@ -133,6 +145,7 @@ _MIGRATIONS = {
         alter table laps add column sectors text;
         alter table sessions add column racing_line text;
     """,
+    9: _TRACES,
 }
 
 
@@ -244,7 +257,7 @@ class Store:
 
         version = self._db.execute("pragma user_version").fetchone()[0]
         if version == 0:
-            self._db.executescript(_SCHEMA)
+            self._db.executescript(_SCHEMA + _TRACES)
             version = SCHEMA_VERSION
         while version in _MIGRATIONS:
             self._db.executescript(_MIGRATIONS[version])
@@ -383,14 +396,16 @@ class Store:
 
     def record_laps(self, session_id, laps: list[LapEvent], completed_elapsed_ms,
                     tracker: TrackerState, tyre_temps: dict | None = None,
-                    sectors: dict | None = None) -> list[LapEvent]:
+                    sectors: dict | None = None, traces: dict | None = None) -> list[LapEvent]:
         """store newly detected laps and the tracker state that follows them, atomically.
 
         a lap that is already stored is not written again; it is returned so the
-        caller can report it. tyre_temps maps a lap number to that lap's figures.
+        caller can report it. tyre_temps maps a lap number to that lap's figures,
+        and traces to its LapTrace.
         """
         tyre_temps = tyre_temps or {}
         sectors = sectors or {}
+        traces = traces or {}
         rejected = []
         with self._db:
             for lap in laps:
@@ -406,7 +421,7 @@ class Store:
                     })
                     continue
                 elapsed = completed_elapsed_ms if lap.boundary_observed else None
-                self._db.execute(
+                added = self._db.execute(
                     "insert into laps (session_id, run, lap_number, duration_ms,"
                     " original_duration_ms, source, kind, boundary_observed,"
                     " boundary_gap_packets, completed_elapsed_ms, recorded_wall_ms, packet_id,"
@@ -419,6 +434,11 @@ class Store:
                      else None,
                      json.dumps(sectors[lap.lap_number]) if lap.lap_number in sectors else None),
                 )
+                trace = traces.get(lap.lap_number)
+                if trace is not None:
+                    self._db.execute(
+                        "insert into lap_traces (lap_id, samples, missed, data) values (?, ?, ?, ?)",
+                        (added.lastrowid, len(trace), trace.missed, trace.encode()))
                 self._event(session_id, completed_elapsed_ms, "lap_recorded", {
                     "run": lap.run, "lap_number": lap.lap_number,
                     "duration_ms": lap.duration_ms, "source": lap.source, "kind": lap.kind,
@@ -426,6 +446,17 @@ class Store:
                 })
             self._save_tracker(session_id, tracker)
         return rejected
+
+    def lap_trace(self, lap_id: int) -> LapTrace | None:
+        row = self._db.execute("select data from lap_traces where lap_id = ?", (lap_id,)).fetchone()
+        return None if row is None else LapTrace.decode(row["data"])
+
+    def traced_laps(self, session_id: int) -> dict[int, tuple[int, int]]:
+        """the laps of a session that have a trace: lap id to (packets kept, packets missed)."""
+        rows = self._db.execute(
+            "select t.lap_id, t.samples, t.missed from lap_traces t join laps l on l.id = t.lap_id"
+            " where l.session_id = ?", (session_id,)).fetchall()
+        return {r["lap_id"]: (r["samples"], r["missed"]) for r in rows}
 
     def laps(self, session_id: int) -> list[StoredLap]:
         rows = self._db.execute(

@@ -25,7 +25,9 @@ from builders import FakeTime
 from endurance_sim import Car, Feed, TICK_NS
 from gt7endurance.storage.store import SessionConfig, Store
 from gt7endurance.telemetry import TelemetryPipeline, TelemetryReceiver
+from gt7endurance.calc import pace as pace_calc
 from gt7endurance.tools.serve import Server
+from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.session import SessionTracker
 
 TICKS_PER_SECOND = 60000 / 1001
@@ -205,17 +207,38 @@ def check(race: Race) -> None:
                                for n, stop in enumerate(car.stops)]
     assert len(race.session.stints()) == len(car.stops) + 1
 
+    # every lap seen from start to finish has its trace, and no other lap has one
+    traced = store.traced_laps(session_id)
+    assert set(traced) == {lap.id for lap in laps if lap.ticks is not None}
+    assert all(kept + missed == lap.ticks for lap in laps if lap.id in traced
+               for kept, missed in [traced[lap.id]])
+    # and the lap in progress is being set against the fastest of them that counts
+    reference = race.session.delta()["reference"]
+    assert reference["ms"] == min(lap.duration_ms for lap in laps if lap.id in traced
+                                  and (lap.run, lap.lap_number) in counted_laps(race.session))
+
     # the interruptions were noticed and written down
     events = [event.type for event in store.events(session_id)]
     assert events.count("session_recovered") == 4
     assert events.count("telemetry_gap") >= 5
     assert events.count("session_started") == 1
 
+    race.trace_bytes = sum(len(row[0]) for row in store._db.execute(
+        "select data from lap_traces"))
+
     # nothing slowed down or piled up
     assert race.states >= 1
     assert max(race.state_seconds) < STATE_BUDGET_S
     if race.memory_growth_mb is not None:
         assert race.memory_growth_mb < MEMORY_BUDGET_MB
+
+
+def counted_laps(session):
+    """the laps that count towards pace, as the dashboard marks them."""
+    store, session_id = session.store, session.session_id
+    seen = tyre_rules.pace_laps(store.laps(session_id), store.tyre_sets(session_id),
+                                store.pit_stops(session_id))
+    return {(lap.run, lap.lap_number) for lap in pace_calc.eligible(seen)}
 
 
 def test_a_forty_minute_race_with_interruptions_is_recorded_as_driven(tmp_path, monkeypatch):
@@ -234,6 +257,9 @@ def test_an_eight_hour_race_with_interruptions_is_recorded_as_driven(tmp_path, m
     race.run()
     assert len(race.car.lap_times) > 400 and len(race.car.stops) >= 10
     check(race)
+    # eight hours of traces, every packet, in a few megabytes
+    print(f"traces: {race.trace_bytes / 1e6:.1f} MB, slowest state {max(race.state_seconds):.3f} s")
+    assert race.trace_bytes < 40e6
     print(f"\n{len(race.car.lap_times)} laps, {len(race.car.stops)} stops, "
           f"{race.pipeline.stats.as_dict()}, slowest state {max(race.state_seconds) * 1000:.0f} ms, "
           f"memory growth {race.memory_growth_mb} MB")
