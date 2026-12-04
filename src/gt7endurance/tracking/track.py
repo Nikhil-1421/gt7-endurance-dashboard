@@ -68,6 +68,9 @@ class TrackDetector:
         self.match: TrackMatch | None = None
         # layouts that fit equally well when no single one could be picked
         self.candidates: tuple[int, ...] = ()
+        # how many laps have been looked at, and the layouts the last of them could be
+        self.checks = 0
+        self.plausible: tuple[int, ...] = ()
         self._lap_count: int | None = None
         self._recent: deque = deque(maxlen=RECENT_POSITIONS)
         self._box: list[float] | None = None
@@ -110,6 +113,8 @@ class TrackDetector:
              if b.direction == heading and crosses(start, end, *b.line)),
             reverse=True,
         )
+        self.checks += 1
+        self.plausible = tuple(track_id for score, track_id in scored if score >= MIN_OVERLAP)
         if not scored or scored[0][0] < MIN_OVERLAP:
             return None
         runner_up = scored[1][0] if len(scored) > 1 else None

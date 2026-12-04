@@ -92,6 +92,11 @@ class LapTracker:
         ticks = packet_id - self._lap_started_packet_id
         return ticks * TICK_MS_NUMERATOR // TICK_MS_DENOMINATOR
 
+    @property
+    def lap_started_packet_id(self) -> int | None:
+        """the packet the lap in progress began on; None if its start was not seen."""
+        return self._lap_started_packet_id
+
     def current_lap_ticks(self, packet_id: int) -> int | None:
         """packets since the lap in progress began; None if its start was not seen."""
         if self._lap_started_packet_id is None or packet_id < self._lap_started_packet_id:

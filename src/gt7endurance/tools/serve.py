@@ -17,6 +17,7 @@ commands (fields in brackets are optional):
      ["laps": ...], ["expected_lap_ms"], ["rolling_window"], ["planned_pit_losses_ms"],
      ["start_now"], ["compound"], ["settings"], ["tyre_life"]}
     {"cmd": "handover", ["minutes": ...], ["laps": ...]}
+    {"cmd": "take_as_race"}
     {"cmd": "use_practice"}
     {"cmd": "decline_practice"}
     {"cmd": "setup", "setup": {["tcs"], ["brake_balance"], ["abs"], ["note"]}}
@@ -65,8 +66,17 @@ restarted or another began. with no lap recorded the session goes back to
 waiting for the start. otherwise it is ended and a new one waits for the start
 in its place: with the same settings, tyres and track when the race was begun
 again, and with only the race settings when the race had run its course, since
-the next may be in another car at another track. a night of races is followed
-this way with the tracker started once.
+the next may be in another car at another track.
+
+a session set up for races decides at each start what it is following. a race
+says its distance, or was given a length, or starts from a grid; laps that
+begin with the car moving and none of those are a warm-up ("warm_up" in the
+state): recorded in full with nothing counted down. when a race then forms,
+the warm-up is ended and a race session follows, on the very packet it starts
+on. take_as_race is for the one case that cannot be told: a timed race from a
+rolling start with no length given. a night of races, with laps in the room
+between them, is followed this way with the tracker started once, and one
+session hands over to the next between two packets with none lost.
 
 setup is the car's own settings, entered because the game does not report
 them. together with the lobby's tyre wear and fuel rates they are what a run
@@ -108,11 +118,13 @@ from gt7endurance.tracking.clock import RUNNING, wall_clock_ms
 from gt7endurance import catalog
 from gt7endurance.tracking import practice
 from gt7endurance.tracking import tyres as tyre_rules
-from gt7endurance.tracking.session import SessionTracker, lap_in_progress
+from gt7endurance.tracking.session import STANDING, SessionTracker, lap_in_progress
 from gt7endurance.tracking.settings import LOBBY_CONDITIONS, describe, parse as parse_settings
 from gt7endurance.web.share import ShareServer, lan_address
 
 RACE_OVER = "race over"
+WARM_UP_OVER = "race after a warm-up"
+ANOTHER_CAR = "warm-up in another car"
 DATABASE = Path("data") / "sessions.db"
 CAPTURES = Path("data") / "captures"
 STATE_INTERVAL_S = 1.0
@@ -245,7 +257,6 @@ class Server:
         self.packets_noted = None
         self.console_ip: str | None = None
         self.searching: asyncio.Task | None = None
-        self.renewing: asyncio.Task | None = None
         # what practice has to offer the race session attached, by that session's car and track
         self.offer: tuple | None = None
         self.awake = KeepAwake()
@@ -368,22 +379,36 @@ class Server:
         # the new capture file is opened first: if it cannot be, what is attached now stays
         capture = CaptureWriter(capture_path(session.session_id, self.captures))
         await self.detach()
-        self.session = session
         self.console_ip = ip
         self.capture = capture
         address = lan_address(ip)
         self.share_url = f"http://{address}:{self.share.port}" if address and self.share.port else None
-        session.on_change = lambda text: (self.emit({"type": "notice", "message": text}),
-                                               self.dirty.set())
-        session.on_lap = lambda lap: self.dirty.set()
-        session.on_new_grid = self.new_grid
-        self.offer = None
-        self.receiver = TelemetryReceiver(ip, TelemetryPipeline(on_sample=session.on_sample),
+        self.switch(session)
+        # packets go to whichever session is being followed when they arrive, so that one
+        # session can hand over to the next between two packets with none lost
+        self.receiver = TelemetryReceiver(ip, TelemetryPipeline(on_sample=self.on_sample),
                                           on_datagram=self.capture.write, **asked_for())
         self.receiver_task = asyncio.create_task(self.receiver.run())
         if self.awake.how is None and self.awake.hold() is None:
             self.emit({"type": "notice", "message": "this computer could not be kept awake from "
                        "here: set it not to sleep while the race is on"})
+
+    def switch(self, session: SessionTracker) -> None:
+        """follow this session from the next packet on. the recording carries on in the same
+        file: it is the console's stream, whichever session a packet falls to."""
+        self.session = session
+        session.on_change = lambda text: (self.emit({"type": "notice", "message": text}),
+                                          self.dirty.set())
+        session.on_lap = lambda lap: self.dirty.set()
+        session.on_new_grid = self.new_grid
+        session.on_race_start = self.race_start
+        self.offer = None
+        self.packets_noted = None
+        self.dirty.set()
+
+    def on_sample(self, sample) -> None:
+        if self.session is not None:
+            self.session.on_sample(sample)
 
     async def detach(self) -> None:
         if self.receiver is not None:
@@ -460,13 +485,15 @@ class Server:
         if config.mode == RACE and old.config.mode == RACE:
             # a race begun again starts on what it started on
             on_now = tyre_rules.fitted(sets, 1, 1)
-        if why == RACE_OVER:
+        if why in (RACE_OVER, WARM_UP_OVER, ANOTHER_CAR):
             # another race, quite possibly in another car at another track: nothing about
-            # the tyres or the track is taken for granted
+            # the tyres is taken for granted
             on_now = None
         session = self.create(config, stored.race_settings, stored.tyre_life,
                               None if on_now is None else on_now.compound)
         if old.track_id is not None and why != RACE_OVER:
+            # the laps before were driven where what follows them will be, as a rule: the
+            # room a warm-up was in is the room its race is in. the first lap checks it
             session.carry_track(old.track_id, old.session_id)
         self.store.log_event(session.session_id, "follows", {"session": old.session_id, "why": why})
         # after practice or qualifying the race waits for its start, however the car is lapping
@@ -475,66 +502,107 @@ class Server:
         for answer in ("practice_used", "practice_declined"):
             given = self.store.last_event(old.session_id, answer)
             if given is not None and config.mode == RACE and old.config.mode == RACE \
-                    and why != RACE_OVER:
+                    and why not in (RACE_OVER, WARM_UP_OVER, ANOTHER_CAR):
                 self.store.log_event(session.session_id, answer, given.payload)
         return session
 
-    def new_grid(self, session: SessionTracker) -> None:
-        """the tracker saw a running race back on a grid. what follows cannot be done from
-        inside the receiver that called, so it is left for the loop."""
-        if self.renewing is None or self.renewing.done():
-            self.renewing = asyncio.create_task(self.renew(session))
-
-    async def renew(self, old: SessionTracker) -> None:
+    def new_grid(self, old: SessionTracker, sample) -> None:
+        """the tracker saw a grid that is not this session's: a race back on one, or a warm-up
+        whose race is forming. the session that follows takes this same packet."""
         try:
             if old is not self.session:
                 return
-            ip = self.console_ip
+            recorded = len(self.store.laps(old.session_id))
+            forming = sample.packet.total_laps > 0
+            if not recorded:
+                # nothing to keep: the same session waits for whatever starts next
+                self.store.withdraw_start(
+                    old.session_id, {"why": "back at the start with no lap done"},
+                    old.clock.real_elapsed_ms())
+                self.switch(self.resumed(old.session_id))
+                self.emit({"type": "notice", "message":
+                           "a race is forming before a lap of the warm-up was done: waiting "
+                           "for its start" if old.warm_up and forming else
+                           "out again in another car before a lap was done: waiting for lap 1"
+                           if old.warm_up else
+                           "back on the grid before a lap was done: waiting for the start again"})
+            else:
+                why = (WARM_UP_OVER if forming else ANOTHER_CAR) if old.warm_up \
+                    else RACE_OVER if self.outlook().finished else "race restarted"
+                new = self.follow_on(old, why)
+                self.emit({"type": "notice", "message": {
+                    WARM_UP_OVER: f"a race is forming: the warm-up, session {old.session_id}, "
+                                  f"ended with {plural_laps(recorded)}, and session "
+                                  f"{new.session_id} is waiting for the start",
+                    ANOTHER_CAR: f"out in another car: the warm-up in the last one, session "
+                                 f"{old.session_id}, ended with {plural_laps(recorded)}, and "
+                                 f"session {new.session_id} takes the laps in this one",
+                    RACE_OVER: f"race over: session {old.session_id} ended with "
+                               f"{plural_laps(recorded)}, and session {new.session_id} is "
+                               f"waiting for whatever comes next",
+                }.get(why, f"the game is back on a grid: session {old.session_id} ended with "
+                           f"{plural_laps(recorded)}, and session {new.session_id} is waiting "
+                           f"for the start with the same settings")})
+            self.session.on_sample(sample)
+        except Exception as error:
+            self.carry_on(old, error)
+
+    def race_start(self, old: SessionTracker, sample) -> None:
+        """a warm-up's next lap 1 began from a grid: a race, starting on this packet."""
+        try:
+            if old is not self.session:
+                return
             recorded = len(self.store.laps(old.session_id))
             if not recorded:
                 self.store.withdraw_start(
-                    old.session_id, {"why": "back on a grid with no lap done"},
+                    old.session_id, {"why": "a race started with no lap of the warm-up done"},
                     old.clock.real_elapsed_ms())
-                await self.attach(self.resumed(old.session_id), ip)
-                self.emit({"type": "notice", "message": "back on the grid before a lap was "
-                           "done: waiting for the start again"})
-                return
-            finished = self.outlook().finished
-            # a lap count the game gave is the game's to give again; one that was typed stands
-            length = self.store.last_event(old.session_id, "race_length_set")
-            typed_laps = None if length is not None and length.payload.get("by") == "game" \
-                else old.config.race_laps
-            # a race that ran its course is followed by another race, so that a night of
-            # them is tracked without a hand on the tracker. what was expected of the last
-            # one's laps and fuel is not carried: the next may be in another car
-            config = SessionConfig(
-                duration_ms=old.config.duration_ms, race_laps=typed_laps,
-                expected_lap_ms=None if finished else old.config.expected_lap_ms,
-                rolling_window=old.config.rolling_window,
-                planned_pit_losses_ms=old.config.planned_pit_losses_ms,
-                expected_fuel_per_lap=None if finished else old.config.expected_fuel_per_lap)
-            # the new session exists before the old one is ended: if it cannot be made, the
-            # old one is still running and carries on
-            new = self.successor(old, config, RACE_OVER if finished else "race restarted")
-            old.end()
-            self.emit(self.state())
-            await self.attach(new, ip)
-            self.emit({"type": "notice", "message": (
-                f"race over: session {old.session_id} ended with {plural_laps(recorded)}, and "
-                f"session {new.session_id} is waiting for the next start" if finished else
-                f"the game is back on a grid: session {old.session_id} ended with "
-                f"{plural_laps(recorded)}, and session {new.session_id} is waiting for the "
-                f"start with the same settings")})
+                new = self.resumed(old.session_id)
+                self.switch(new)
+                self.emit({"type": "notice", "message": "a race has started from the grid"})
+            else:
+                new = self.follow_on(old, WARM_UP_OVER)
+                self.emit({"type": "notice", "message": f"a race has started from the grid: "
+                           f"the warm-up, session {old.session_id}, ended with "
+                           f"{plural_laps(recorded)}, and session {new.session_id} is the race"})
+            new.expect_start(STANDING)
+            new.on_sample(sample)
         except Exception as error:
-            # the session carries on as it would have before any of this: the laps that
-            # follow are another run of it. better that than a tracker that takes in nothing
-            if old.clock.status == RUNNING:
-                old.on_new_grid = None
-                old.superseded = False
-            self.emit({"type": "error", "cmd": "new_grid", "id": None,
-                       "message": f"could not follow the restart: {error!r}"})
-        finally:
-            self.dirty.set()
+            self.carry_on(old, error)
+
+    def follow_on(self, old: SessionTracker, why: str) -> SessionTracker:
+        """end a race or a warm-up and follow a new race session in its place."""
+        restarted = why == "race restarted"
+        # a lap count the game gave is the game's to give again; one that was typed stands
+        length = self.store.last_event(old.session_id, "race_length_set")
+        typed_laps = None if length is not None and length.payload.get("by") == "game" \
+            else old.config.race_laps
+        # what was expected of the last race's laps and fuel is carried only into the same
+        # race begun again: the next may be in another car
+        config = SessionConfig(
+            duration_ms=old.config.duration_ms, race_laps=typed_laps,
+            expected_lap_ms=old.config.expected_lap_ms if restarted else None,
+            rolling_window=old.config.rolling_window,
+            planned_pit_losses_ms=old.config.planned_pit_losses_ms,
+            expected_fuel_per_lap=old.config.expected_fuel_per_lap if restarted else None)
+        # the new session exists before the old one is ended: if it cannot be made, the old
+        # one is still running and carries on
+        new = self.successor(old, config, why)
+        old.end()
+        self.emit(self.state())
+        self.switch(new)
+        return new
+
+    def carry_on(self, old: SessionTracker, error: Exception) -> None:
+        """what follows could not be set up. the session carries on as it would have before
+        any of this, its next laps another run: better that than a tracker taking in nothing."""
+        if old.clock.status == RUNNING:
+            old.on_new_grid = old.on_race_start = None
+            old.superseded = False
+            self.switch(old)
+            old.on_new_grid = old.on_race_start = None
+        self.emit({"type": "error", "cmd": "new_grid", "id": None,
+                   "message": f"could not follow the next start: {error!r}"})
 
     async def cmd_handover(self, c: dict) -> None:
         """practice or qualifying is over and the race is next, on the same console."""
@@ -552,7 +620,7 @@ class Server:
             old.end()
         self.emit(self.state())
         new = self.successor(old, config, old.config.mode)
-        await self.attach(new, ip)
+        self.switch(new)
         self.emit({"type": "notice", "message": f"{old.config.mode} session {old.session_id} "
                    f"ended; race session {new.session_id} is waiting for the start"})
 
@@ -783,6 +851,11 @@ class Server:
         self.emit({"type": "notice", "message": f"copied to {target}: the sessions, "
                    f"{copied} new recordings and the notes"})
 
+    async def cmd_take_as_race(self, c: dict) -> None:
+        """laps taken for a warm-up are the race after all: a timed race from a rolling start
+        cannot be told from a car leaving the pits."""
+        self.require_session().take_as_race()
+
     async def cmd_tyre_life(self, c: dict) -> None:
         """how many laps the driver expects a set of this compound to last."""
         laps = None if c.get("laps") is None else int(c["laps"])
@@ -968,8 +1041,13 @@ class Server:
                 "joins_under_way": session.joins_under_way,
                 # a timed race has a duration, a lap race a number of laps; a session may have
                 # neither, and then nothing is projected
-                "duration_ms": session.config.duration_ms,
+                "duration_ms": None if session.warm_up else session.config.duration_ms,
                 "race_laps": outlook.race_laps,
+                # laps with no race on, in a session set up for races: nothing is counted
+                # down, and the race is followed by itself when its grid forms
+                "warm_up": session.warm_up,
+                # how lap 1 began, standing or rolling, where it was seen
+                "start": session.start_kind,
                 "elapsed_ms": outlook.elapsed_ms,
                 "remaining_ms": outlook.remaining_ms,
                 "car": session.car,

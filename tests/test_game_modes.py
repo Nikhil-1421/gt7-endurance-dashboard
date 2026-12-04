@@ -12,12 +12,17 @@ three recordings from a ps5 on 2026-12-04, each cut from what the tracker kept:
 """
 
 import asyncio
+import math
+import struct
 from pathlib import Path
 
 import pytest
 
 import packed
-from builders import TICK_NS, FakeTime, build_datagram
+from builders import OFFSETS, TICK_NS, FakeTime, build_datagram
+from gt7endurance import catalog
+from gt7endurance.telemetry import crypto
+from gt7endurance.telemetry.capture import CaptureReader
 from gt7endurance.storage.store import PRACTICE, QUALIFYING, SessionConfig, Store
 from gt7endurance.telemetry.pipeline import TelemetryPipeline
 from gt7endurance.telemetry.receiver import TelemetryReceiver
@@ -28,6 +33,8 @@ CAPTURES = Path(__file__).parent / "fixtures" / "captures"
 BEFORE_THE_START = CAPTURES / "ps5-before-the-start-20261204.gt7p"
 JOINED_ON_LAP_2 = CAPTURES / "ps5-joined-on-lap-2-20261204.gt7p"
 RACE_RESTARTED = CAPTURES / "ps5-race-restarted-20261204.gt7p"
+# laps in an online lobby with no race on: the red bull ring in an amg gt3, 2026-11-27
+IN_THE_ROOM = CAPTURES / "ps5-20261127-154926.gt7cap"
 
 ON_THE_ROAD, IN_A_MENU = 1, 0
 
@@ -57,10 +64,9 @@ def rig(tmp_path):
         on_sample=lambda sample: server.session and server.session.on_sample(sample))
 
     async def attach(session, ip):
-        server.session, server.console_ip, server.offer = session, ip, None
-        session.on_new_grid = server.new_grid
-        session.on_change = lambda text: said.append({"type": "notice", "message": text})
+        server.console_ip = ip
         server.receiver = TelemetryReceiver(ip, pipeline, clock_ns=time.mono_ns)
+        server.switch(session)
 
     async def detach():
         server.receiver = None
@@ -71,8 +77,6 @@ def rig(tmp_path):
         for datagram in datagrams:
             time.follow(time.mono + TICK_NS)
             pipeline.feed(datagram, time.mono)
-            if server.renewing is not None and not server.renewing.done():
-                await server.renewing
 
     return server, said, send, time
 
@@ -86,6 +90,20 @@ def packets(steps, first_id=1000, **fields):
                                       last_lap_raw=-1 if last_lap is None else last_lap,
                                       **{"flags": ON_THE_ROAD, **fields}))
             packet_id += 1
+    return out
+
+
+def remade(datagrams, add_to_id=0, **fields):
+    """recorded datagrams with fields of each packet set to something else."""
+    out = []
+    for n, datagram in enumerate(datagrams):
+        plain = bytearray(crypto.decrypt(datagram)[1])
+        for name, value in fields.items():
+            struct.pack_into("<" + OFFSETS[name][1], plain, OFFSETS[name][0], value)
+        offset, fmt = OFFSETS["packet_id"]
+        packet_id = struct.unpack_from("<" + fmt, plain, offset)[0] + add_to_id
+        struct.pack_into("<" + fmt, plain, offset, packet_id)
+        out.append(crypto.encrypt(bytes(plain), 0x2000 + n))
     return out
 
 
@@ -104,8 +122,9 @@ def test_the_car_driving_itself_behind_the_menu_starts_nothing(tmp_path):
     send(packed.datagrams(BEFORE_THE_START))
     # one start, on the packet where the lap counter went 0 to 1 with the car on the road
     (started,) = events(store, session.session_id, "session_started")
+    # from a standstill on the grid: the car had stood there for ten seconds
     assert started == {"trigger": "lap_counter_0_to_1", "packet_id": 154934,
-                       "transition_observed": True}
+                       "transition_observed": True, "start": "standing"}
     # nine seconds of lap 1 follow it in the recording
     assert session.clock.elapsed_ms() == pytest.approx(9_000, abs=20)
     assert store.laps(session.session_id) == [] and session.joined_on_lap is None
@@ -245,6 +264,9 @@ def test_a_race_restarted_after_laps_is_ended_and_another_waits_in_its_place(tmp
     assert [(l.lap_number, l.duration_ms) for l in store.laps(2)] == [(1, 80_500)]
 
 
+MOVING = {"speed_mps": 40.0}
+
+
 def test_a_night_of_races_is_followed_with_the_tracker_started_once(tmp_path):
     async def scenario():
         server, said, send, time = rig(tmp_path)
@@ -252,39 +274,233 @@ def test_a_night_of_races_is_followed_with_the_tracker_started_once(tmp_path):
                               "settings": {"refuel_lps": 3.0}})
         # a two-lap race in one car, run to the flag, with the place in it changing
         await send(packets([(0, None, 5), (1, None, 600)], total_laps=2, car_code=3221,
-                           pre_race_position=6, pre_race_car_count=12))
+                           pre_race_position=6, pre_race_car_count=12, **MOVING))
         await send(packets([(2, 80_000, 600), (3, 79_000, 60)], first_id=3000, total_laps=2,
-                           car_code=3221, pre_race_position=4, pre_race_car_count=12))
+                           car_code=3221, pre_race_position=4, pre_race_car_count=12, **MOVING))
         first = server.state()
-        # the room between races: the game shows something else, then a lap round the track
+        # the room between races: the game shows something else, then laps round the track
+        # with no race on
         await send(packets([(3, 79_000, 60)], first_id=5000, flags=IN_A_MENU))
-        await send(packets([(0, None, 30), (1, None, 300), (2, 95_000, 60)], first_id=6000,
-                           car_code=954))
+        await send(packets([(0, None, 30), (1, None, 300), (2, 95_000, 300), (3, 90_000, 60)],
+                           first_id=6000, car_code=954, **MOVING))
         warming_up = server.state()
-        # the next race: three laps, another car
-        await send(packets([(0, None, 30), (1, None, 600), (2, 70_000, 30)], first_id=9000,
-                           total_laps=3, car_code=954, pre_race_position=2,
-                           pre_race_car_count=12))
-        return server, said, first, warming_up, server.state()
+        # the next race forms: three laps, as the game says from the grid
+        await send(packets([(0, None, 30)], first_id=9000, total_laps=3, car_code=954))
+        on_the_grid = server.state()
+        await send(packets([(1, None, 600), (2, 70_000, 30)], first_id=9030, total_laps=3,
+                           car_code=954, pre_race_position=2, pre_race_car_count=12, **MOVING))
+        return server, said, first, warming_up, on_the_grid, server.state()
 
-    server, said, first, warming_up, second = asyncio.run(scenario())
+    server, said, first, warming_up, on_the_grid, second = asyncio.run(scenario())
     store = server.store
     assert first["session"]["finished"] and first["session"]["race_laps"] == 2
+    assert not first["session"]["warm_up"]
     # each lap has the place the car was in as it ended
     assert [(l["number"], l["position"], l["cars"]) for l in first["laps"]] == [
         (1, 4, 12), (2, 4, 12)]
-    # three sessions: the race, the lap round between races, the next race
+    # three sessions: the race, the laps in the room between races, the next race
     assert [s.id for s in store.sessions()] == [3, 2, 1]
     assert [e["why"] for n in (2, 3) for e in events(store, n, "follows")] == [
-        "race over", "race restarted"]
-    assert warming_up["session"]["id"] == 2 and warming_up["session"]["race_laps"] is None
-    # the next race has its own distance from the game, its own car, and nothing carried
-    # over about tyres or the track
+        "race over", "race after a warm-up"]
+    # the laps between races are a warm-up: recorded, with nothing counted down
+    assert (warming_up["session"]["id"], warming_up["session"]["warm_up"]) == (2, True)
+    assert warming_up["session"]["race_laps"] is None and len(warming_up["laps"]) == 2
+    assert warming_up["projection"]["at_pace"] is None
+    assert not warming_up["session"]["finished"]
+    # the grid of the next race ends it, before a lap of that race is driven
+    assert (on_the_grid["session"]["id"], on_the_grid["session"]["status"]) == (3, "not_started")
+    assert on_the_grid["session"]["race_laps"] == 3
+    assert store.session(2).clock.ended_elapsed_ms is not None and len(store.laps(2)) == 2
+    # the race has its own distance from the game, its own car, and nothing carried over
+    # about tyres or the track
     assert (second["session"]["id"], second["session"]["race_laps"]) == (3, 3)
     assert second["session"]["car_code"] == 954 and second["session"]["status"] == "running"
-    assert store.tyre_sets(2) == [] and store.session(2).race_settings["refuel_lps"] == 3.0
+    assert not second["session"]["warm_up"]
+    assert store.tyre_sets(3) == [] and store.session(3).race_settings["refuel_lps"] == 3.0
     assert [(l["number"], l["position"]) for l in second["laps"]] == [(1, 2)]
-    assert any("race over: session 1 ended with 2 laps" in n for n in notices(said))
+    texts = notices(said)
+    assert any("race over: session 1 ended with 2 laps" in n for n in texts)
+    assert any("laps with no race on: recorded as a warm-up" in n for n in texts)
+    assert any("a race is forming: the warm-up, session 2, ended with 2 laps" in n for n in texts)
+
+
+def test_a_timed_race_from_the_grid_is_picked_out_of_a_warm_up(tmp_path):
+    """no distance from the game and none typed: what marks the race is the start itself."""
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1"})
+        await send(packets([(0, None, 30), (1, None, 300), (2, 95_000, 60)], **MOVING))
+        warm_up = server.state()["session"]
+        # back to the pits, out again: another run of the warm-up, not a race
+        await send(packets([(0, None, 30), (1, None, 300), (2, 96_000, 60)], first_id=3000,
+                           **MOVING))
+        still = server.state()["session"]
+        # then the grid: two seconds at a standstill, away, and lap 1 begins a few metres on
+        await send(packets([(0, None, 120)], first_id=6000, speed_mps=0.0))
+        await send(packets([(0, None, 20), (1, None, 600), (2, 88_000, 30)], first_id=6120,
+                           speed_mps=8.0))
+        return server, said, warm_up, still, server.state()
+
+    server, said, warm_up, still, race = asyncio.run(scenario())
+    store = server.store
+    assert (warm_up["id"], warm_up["warm_up"], warm_up["start"]) == (1, True, "rolling")
+    assert (still["id"], still["warm_up"]) == (1, True)
+    assert [(l.run, l.lap_number) for l in store.laps(1)] == [(1, 1), (2, 1)]
+    # the race is a session of its own, started on the packet lap 1 began on
+    assert (race["session"]["id"], race["session"]["warm_up"], race["session"]["start"]) == (
+        2, False, "standing")
+    (started,) = events(store, 2, "session_started")
+    assert (started["packet_id"], started["start"]) == (6140, "standing")
+    assert [(l.lap_number, l.duration_ms, l.ticks) for l in store.laps(2)] == [(1, 88_000, 600)]
+    assert store.session(1).clock.ended_elapsed_ms is not None
+    assert any("a race has started from the grid" in n for n in notices(said))
+
+
+def test_laps_taken_for_a_warm_up_can_be_said_to_be_the_race(tmp_path):
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1"})
+        await send(packets([(0, None, 30), (1, None, 300), (2, 95_000, 60)], **MOVING))
+        before = server.state()["session"]["warm_up"]
+        await server.cmd_take_as_race({"cmd": "take_as_race"})
+        again = server.resumed(1)
+        return before, server.state()["session"]["warm_up"], again.warm_up
+
+    assert asyncio.run(scenario()) == (True, False, False)
+
+
+def test_a_race_given_a_length_is_a_race_however_it_starts(tmp_path):
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1", "minutes": 20})
+        await send(packets([(0, None, 30), (1, None, 300), (2, 95_000, 60)], **MOVING))
+        return server.state()["session"]
+
+    session = asyncio.run(scenario())
+    assert (session["warm_up"], session["start"], session["duration_ms"]) == (
+        False, "rolling", 1_200_000)
+
+
+def test_a_warm_up_with_no_lap_done_is_the_session_its_race_is_followed_in(tmp_path):
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1"})
+        # out of the pits and over the line, and the race forms before the lap is round
+        await send(packets([(0, None, 30), (1, None, 300)], **MOVING))
+        warm_up = server.state()["session"]
+        await send(packets([(0, None, 30)], first_id=3000, total_laps=3))
+        waiting = server.state()["session"]
+        await send(packets([(1, None, 600), (2, 70_000, 30)], first_id=3030, total_laps=3,
+                           **MOVING))
+        return server, warm_up, waiting, server.state()
+
+    server, warm_up, waiting, race = asyncio.run(scenario())
+    assert (warm_up["id"], warm_up["warm_up"], warm_up["status"]) == (1, True, "running")
+    assert (waiting["id"], waiting["warm_up"], waiting["status"]) == (1, False, "not_started")
+    assert [s.id for s in server.store.sessions()] == [1]
+    assert (race["session"]["warm_up"], race["session"]["race_laps"]) == (False, 3)
+    assert [e["what"] for e in events(server.store, 1, "taken_as")] == ["warm_up", "race"]
+    assert [(l["number"], l["duration_ms"]) for l in race["laps"]] == [(1, 70_000)]
+    # and it is still a race after the app is started again
+    assert not server.resumed(1).warm_up
+
+
+def test_a_warm_up_in_another_car_is_a_warm_up_of_its_own(tmp_path):
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1"})
+        await send(packets([(0, None, 30), (1, None, 300), (2, 95_000, 60)], car_code=3221,
+                           **MOVING))
+        # the same car out again is another run of the same warm-up
+        await send(packets([(0, None, 30), (1, None, 300), (2, 94_000, 60)], first_id=3000,
+                           car_code=3221, **MOVING))
+        same = server.state()["session"]["id"]
+        # another car is not
+        await send(packets([(0, None, 30), (1, None, 300), (2, 99_000, 60)], first_id=6000,
+                           car_code=954, **MOVING))
+        return server, said, same, server.state()
+
+    server, said, same, state = asyncio.run(scenario())
+    store = server.store
+    assert same == 1 and [(l.run, l.duration_ms) for l in store.laps(1)] == [
+        (1, 95_000), (2, 94_000)]
+    assert (state["session"]["id"], state["session"]["warm_up"]) == (2, True)
+    assert state["session"]["car_code"] == 954 and store.session(1).car_code == 3221
+    assert [l.duration_ms for l in store.laps(2)] == [99_000]
+    assert events(store, 2, "follows") == [{"session": 1, "why": "warm-up in another car"}]
+    assert store.session(1).clock.ended_elapsed_ms is not None
+    assert any("out in another car" in n for n in notices(said))
+
+
+def test_a_race_in_the_room_its_warm_up_was_in_has_the_track_and_a_lap_to_beat_from_lap_1(
+        tmp_path):
+    """the laps of a real lobby, then the same laps again as a three-lap race."""
+    room = [datagram for _, datagram in CaptureReader(IN_THE_ROOM)]
+    race = remade(room, add_to_id=100_000, total_laps=3)
+    lap_1, lap_2 = (next(n for n, d in enumerate(race)
+                         if crypto.decrypt(d)[1][OFFSETS["lap_count"][0]] == lap) for lap in (1, 2))
+
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1"})
+        await send(room)
+        warm_up = server.state()
+        # the grid, and forty seconds of lap 1
+        await send(race[:lap_1 + 2400])
+        on_lap_1 = {**server.state(), "track_id": server.session.track_id}
+        # forty seconds of lap 2
+        await send(race[lap_1 + 2400:lap_2 + 2400])
+        on_lap_2 = server.state()
+        await send(race[lap_2 + 2400:])
+        return server, warm_up, on_lap_1, on_lap_2, server.state()
+
+    server, warm_up, on_lap_1, on_lap_2, after = asyncio.run(scenario())
+    store = server.store
+    ring = store.session(1).track_id
+    assert warm_up["session"]["warm_up"] and warm_up["session"]["track"] == "Red Bull Ring"
+    # the lap out of the pits began short of the line: the lap after it is the one whole lap
+    out, whole = (l["duration_ms"] for l in warm_up["laps"])
+    # the race is told where it is by the warm-up, and has the warm-up's whole lap to beat
+    # from the moment lap 1 begins
+    assert (on_lap_1["session"]["id"], on_lap_1["session"]["warm_up"]) == (2, False)
+    assert on_lap_1["track_id"] == ring and on_lap_1["laps"] == []
+    assert on_lap_1["delta"]["reference"]["session"] == 1
+    assert on_lap_1["delta"]["reference"]["ms"] == whole
+    # these laps being the room's, lap 1 began out of the pits: nothing is read off a lap
+    # that began seven seconds round. a race's lap 1 begins on its grid, as in the test of
+    # the lap to beat below
+    assert on_lap_1["delta"]["behind_ms"] is None
+    # lap 2 of the race is that same lap again, packet for packet: level with it
+    assert on_lap_2["delta"]["reference"]["session"] == 1
+    assert on_lap_2["delta"]["behind_ms"] == pytest.approx(0, abs=20)
+    # the first lap of the race bears the track out
+    assert [e["by"] for e in events(store, 2, "track_identified")] == ["carried"]
+    assert [e["track_id"] for e in events(store, 2, "track_confirmed")] == [ring]
+    assert events(store, 2, "track_dropped") == []
+    assert store.session(2).track_id == ring and after["session"]["race_laps"] == 3
+
+
+def test_a_track_carried_from_the_warm_up_is_dropped_when_the_first_lap_is_not_of_it(tmp_path):
+    track = next(iter(catalog.tracks()))
+
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1"})
+        await send(packets([(0, None, 30), (1, None, 300), (2, 95_000, 60)], **MOVING))
+        await server.cmd_track({"cmd": "track", "track_id": track})
+        # the room moves somewhere this app has no map of, and the race is there
+        await send(packets([(0, None, 30), (1, None, 300)], first_id=3000, total_laps=3,
+                           **MOVING))
+        carried = server.session.track_id
+        await send(packets([(2, 70_000, 30)], first_id=3330, total_laps=3, **MOVING))
+        return server, said, carried, server.state()["session"]
+
+    server, said, carried, session = asyncio.run(scenario())
+    assert carried == track and session["id"] == 2 and session["track"] is None
+    assert server.store.session(2).track_id is None
+    (dropped,) = events(server.store, 2, "track_dropped")
+    assert (dropped["was"], dropped["carried_from"]) == (track, 1)
+    assert any("not the one the laps before were on" in n for n in notices(said))
 
 
 def test_a_restart_that_cannot_be_followed_leaves_the_session_tracking(tmp_path):
@@ -313,6 +529,91 @@ def test_without_anyone_to_decide_a_new_grid_is_a_new_run_as_before(tmp_path):
                   (0, None, 30), (1, None, 600), (2, 82_000, 5)]))
     assert [(l.run, l.lap_number) for l in store.laps(session.session_id)] == [
         (1, 1), (1, 2), (2, 1)]
+
+
+# the lap to beat, from before this session
+
+def circuit(lap_count, last_lap, packets_a_lap, first_id, laps=1, part=1.0, begin=0.0,
+            radius=300, **fields):
+    """datagrams for laps round a circle, a lap taking this many packets. begin and part
+    are shares of a lap: where the first datagram is, and how much is driven."""
+    out = []
+    first = round(packets_a_lap * begin)
+    for n in range(first, first + round(packets_a_lap * laps * part)):
+        angle = 2 * math.pi * (n % packets_a_lap) / packets_a_lap
+        done = n // packets_a_lap
+        out.append(build_datagram(
+            packet_id=first_id + n - first, lap_count=lap_count + done,
+            last_lap_raw=-1 if last_lap is None and not done else
+            (last_lap if not done else round(packets_a_lap * 1001 / 60)),
+            flags=ON_THE_ROAD, speed_mps=50.0, car_code=3221,
+            position=(radius * math.cos(angle), 0.0, radius * math.sin(angle)), **fields))
+    return out
+
+
+def test_the_delta_is_against_the_best_lap_from_earlier_in_this_car_at_this_track(tmp_path):
+    track = next(iter(catalog.tracks()))
+
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+        # an earlier session: three laps of 600 packets, ten seconds each
+        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1", "minutes": 10})
+        await send(packets([(0, None, 5)], car_code=3221))
+        await send(circuit(1, None, 600, 2000, laps=3, part=1.01))
+        await server.cmd_track({"cmd": "track", "track_id": track})
+        earlier = server.state()["delta"]
+        await server.cmd_end({"cmd": "end"})
+
+        # tonight: the same car and track, and a slower first lap
+        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1", "minutes": 10})
+        await send(packets([(0, None, 5)], first_id=9000, car_code=3221))
+        await server.cmd_track({"cmd": "track", "track_id": track})
+        await send(circuit(1, None, 660, 10_000, part=0.5))
+        server.state()
+        await send(circuit(1, None, 660, 10_330, part=0.25, begin=0.5))
+        first_lap = server.state()["delta"]
+        await send(circuit(1, None, 660, 10_495, part=0.25, begin=0.75))
+        # then a lap quicker than anything before
+        await send(circuit(2, 11_011, 540, 10_660, part=1.02))
+        quicker = server.state()["delta"]
+        return server, earlier, first_lap, quicker
+
+    server, earlier, first_lap, quicker = asyncio.run(scenario())
+    best_before = min(l.duration_ms for l in server.store.laps(1) if l.kind == "normal")
+    assert earlier["reference"]["session"] is None and earlier["reference"]["ms"] == best_before
+    # on lap 1 of the new session, with no lap of its own yet: the best from before, and
+    # the car is behind it, being ten percent slower over three quarters of a lap
+    assert first_lap["reference"] == {**earlier["reference"], "session": 1}
+    assert first_lap["behind_ms"] == pytest.approx(0.75 * 1_001, abs=60)
+    # a quicker lap here takes over as the lap to beat
+    assert quicker["reference"]["session"] is None
+    assert quicker["reference"]["ms"] == round(540 * 1001 / 60) < best_before
+
+
+def test_a_lap_from_before_that_went_another_way_is_not_the_lap_to_beat(tmp_path):
+    """two sessions filed under one track that were not on the same road."""
+    track = next(iter(catalog.tracks()))
+
+    async def session(server, send, first_id, radius, per_lap):
+        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1", "minutes": 10})
+        await send(packets([(0, None, 5)], first_id=first_id, car_code=3221))
+        await server.cmd_track({"cmd": "track", "track_id": track})
+        await send(circuit(1, None, per_lap, first_id + 1000, laps=2, part=1.01, radius=radius))
+
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+        await session(server, send, 1000, 300, 600)
+        await server.cmd_end({"cmd": "end"})
+        # slower laps, so the lap from before would stay the one to beat: but on a road
+        # twice the size
+        await session(server, send, 9000, 600, 660)
+        return server, server.state()["delta"]
+
+    server, delta = asyncio.run(scenario())
+    assert delta["reference"]["session"] is None
+    assert delta["reference"]["ms"] == min(l.duration_ms for l in server.store.laps(2))
+    (dropped,) = events(server.store, 2, "reference_dropped")
+    assert dropped["session"] == 1
 
 
 # where the car is in the race

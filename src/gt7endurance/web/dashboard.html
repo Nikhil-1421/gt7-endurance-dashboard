@@ -1119,7 +1119,11 @@ function renderLiveDelta(delta) {
     return;
   }
   showBehind(delta.behind_ms);
-  $("ld-ref").textContent = `against lap ${delta.reference.lap}, ${lap(delta.reference.ms)}`;
+  // before this session has a lap of its own, and for as long as it stays the faster, the lap
+  // to beat is the best one from earlier sessions in this car at this track
+  $("ld-ref").textContent = delta.reference.session != null
+    ? `against your best in this car here, ${lap(delta.reference.ms)}, from an earlier session`
+    : `against lap ${delta.reference.lap}, ${lap(delta.reference.ms)}`;
   $("ld-now").replaceChildren(...(delta.sectors.length ? sectorChips("this lap", delta.sectors) : []));
   const last = delta.last;
   if (!last) {
@@ -1129,7 +1133,7 @@ function renderLiveDelta(delta) {
   } else {
     $("ld-last").replaceChildren(...sectorChips(`lap ${last.lap} ${signed(last.ms)}`, last.sectors));
   }
-  $("ld-note").textContent = delta.behind_ms == null ? "Not on the reference lap's path, or this lap was not seen from its start." : "Time against the reference lap at this point of the track. The bar is two seconds either side.";
+  $("ld-note").textContent = delta.behind_ms == null ? "Nothing to show on this lap: it began out of the pits and not at the line, or it was not seen from its start, or the car is off the reference lap's path." : "Time against the reference lap at this point of the track. The bar is two seconds either side.";
 }
 
 function renderDelta(state) {
@@ -1791,6 +1795,12 @@ function render() {
         : session.armed_lap_count >= 1
           ? `The game is already on lap ${session.armed_lap_count}. The session joins the race when the next lap begins, and keeps this lap's time.`
           : "The clock starts when the lap counter goes from 0 to 1.";
+  } else if (session.warm_up && session.status === "running") {
+    // laps with no race on, in a session set up for races
+    label.textContent = "Warm-up";
+    big.textContent = String(laps.length);
+    big.style.color = "var(--ink)";
+    sub.textContent = `${plural(laps.length, "lap")} with no race on. The race is followed by itself when its grid forms.`;
   } else if (session.finished || session.status === "ended") {
     label.textContent = !session.finished ? "Session ended" : mode === "qualifying" ? "Qualifying over" : "Race complete";
     big.textContent = String(laps.length);
@@ -1829,6 +1839,12 @@ function render() {
         : "No projection until one full lap has been timed.";
   }
   $("headline-chips").replaceChildren(...chips.map(([text, amber]) => el("span", amber ? "chip amber" : "chip", text)));
+  if (session.warm_up && session.status === "running" && !app.sample) {
+    // the one case the tracker cannot tell: a timed race from a rolling start, with no length given
+    const race = actionButton("These laps are the race", () => send({ cmd: "take_as_race" }), "small");
+    race.title = "A timed race that starts with the cars already moving looks like a car leaving the pits. Say so here, or give the race's length on the start screen next time.";
+    $("headline-chips").append(race);
+  }
 
   // time
   const timeLabel = $("time-left").closest(".widget").querySelector(".eyebrow");
@@ -1842,6 +1858,12 @@ function render() {
     $("time-sub").textContent = session.elapsed_ms == null
       ? `${session.race_laps} lap race`
       : `${clock(session.elapsed_ms)} elapsed, ${done} of ${plural(session.race_laps, "lap")} done`;
+  } else if (session.warm_up) {
+    timeLabel.textContent = "Warm-up time";
+    $("time-left").textContent = clock(session.elapsed_ms);
+    $("time-left").classList.remove("projection-text");
+    $("progress").style.width = "0%";
+    $("time-sub").textContent = "nothing to count down until a race starts";
   } else {
     timeLabel.textContent = mode === "qualifying" ? "Qualifying time left" : "Time remaining";
     $("time-left").textContent = clock(session.remaining_ms);

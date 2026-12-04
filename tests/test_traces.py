@@ -1,6 +1,7 @@
 """lap traces and the live delta against a reference lap."""
 
 import asyncio
+import dataclasses
 import math
 import sqlite3
 
@@ -9,7 +10,7 @@ import pytest
 from builders import FakeTime, build_plain
 from gt7endurance.storage.store import Store
 from gt7endurance.telemetry.packet import decode
-from gt7endurance.tracking.delta import LOST_M, LiveDelta, ReferenceLap
+from gt7endurance.tracking.delta import LOST_M, LiveDelta, ReferenceLap, begins_like, same_road
 from gt7endurance.tracking.session import SessionTracker
 from gt7endurance.tracking.trace import LapTrace, TraceRecorder
 from test_game_sectors import datagram, flying_lap, recording, send, tracker
@@ -111,6 +112,32 @@ def test_ahead_and_behind_are_read_at_the_place_the_car_is():
     wide = circle_trace(radius=405.0)
     live.lap_started()
     assert all(abs(live.update(t, x, z)) < 0.5 for t, x, z in zip(wide.ticks, wide.x, wide.z))
+
+
+def test_only_a_lap_from_the_line_or_a_grid_is_set_against_the_reference():
+    reference = ReferenceLap.of(circle_trace(), 3000)
+
+    def began(share, radius=400.0):
+        angle = 2 * math.pi * share
+        return begins_like(reference, radius * math.cos(angle), radius * math.sin(angle))
+
+    # at the line, and on a grid a few seconds of flying lap short of it
+    assert began(0.0) and began(0.002) and began(0.97) and began(0.92)
+    # out of the pits, seven seconds round: the lap would be ahead by road it never drove
+    assert not began(0.08) and not began(0.02) and not began(0.5)
+    # and from somewhere that is not this road at all
+    assert not began(0.0, radius=600.0)
+
+
+def test_two_laps_are_of_one_road_by_where_they_went():
+    reference = ReferenceLap.of(circle_trace(), 3000)
+    # a slower lap on another line round the same track
+    assert same_road(ReferenceLap.of(circle_trace(packets=3300, radius=405.0), 3300), reference)
+    # a road of another size, and one of the same size somewhere else
+    assert not same_road(ReferenceLap.of(circle_trace(radius=500.0), 3000), reference)
+    elsewhere = circle_trace()
+    moved = dataclasses.replace(elsewhere, x=tuple(x + 300 for x in elsewhere.x))
+    assert not same_road(ReferenceLap.of(moved, 3000), reference)
 
 
 def test_off_the_reference_laps_path_there_is_no_delta_until_the_car_is_back():

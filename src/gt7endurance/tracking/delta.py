@@ -56,8 +56,48 @@ class ReferenceLap:
                 best = (off, index, along)
         return best
 
+    @property
+    def length(self) -> float:
+        """metres along the path."""
+        return sum(math.hypot(self.x[i + 1] - self.x[i], self.z[i + 1] - self.z[i])
+                   for i in range(len(self.x) - 1))
+
     def ticks_at(self, index: int, along: float) -> float:
         return self.ticks[index] + along * (self.ticks[index + 1] - self.ticks[index])
+
+
+# two laps are of the same road when they are this close in length and this share of one
+# lies on the path of the other
+SAME_LENGTH = 0.03
+SAME_SHARE = 0.9
+SAME_POINTS = 40
+
+
+def same_road(lap: ReferenceLap, other: ReferenceLap) -> bool:
+    """whether two laps were driven round the same layout, by where they went."""
+    if abs(lap.length - other.length) > SAME_LENGTH * max(lap.length, other.length):
+        return False
+    step = max(1, len(lap.ticks) // SAME_POINTS)
+    places = range(0, len(lap.ticks), step)
+    on = sum(1 for i in places
+             if other.nearest(lap.x[i], lap.z[i], 0, len(other.ticks))[0] <= LOST_M)
+    return on >= SAME_SHARE * len(places)
+
+
+# a lap is timed from where it began. one that began at the line, or on a grid short of it,
+# can be set against a lap timed from the line; one that began further round, out of the
+# pits, cannot: it would be ahead by the road it never drove. as shares of the reference lap
+AT_THE_LINE = 0.005
+GRID_BEFORE_THE_LINE = 0.10
+
+
+def begins_like(reference: ReferenceLap, x: float, z: float) -> bool:
+    """whether a lap that began here can be set against the reference lap."""
+    off, index, along = reference.nearest(x, z, 0, len(reference.ticks))
+    if off > LOST_M:
+        return False
+    share = reference.ticks_at(index, along) / reference.lap_ticks
+    return share <= AT_THE_LINE or share >= 1 - GRID_BEFORE_THE_LINE
 
 
 class LiveDelta:

@@ -433,6 +433,11 @@ function render(state) {
     $("headline-label").textContent = mode === "race" ? "Waiting for the race to start" : "Waiting for the car to be on track";
     big.textContent = "–";
     sub.textContent = mode === "race" ? "The clock starts when the lap counter goes from 0 to 1." : "Recording starts when the car leaves the pits.";
+  } else if (session.warm_up && session.status === "running") {
+    $("headline-label").textContent = "Warm-up";
+    big.textContent = String(laps.length);
+    big.style.color = "var(--ink)";
+    sub.textContent = "Laps with no race on. The race is followed by itself when its grid forms.";
   } else if (mode === "practice" && session.status === "running") {
     big.textContent = stintNow ? String(stintNow.laps) : "–";
     big.style.color = "var(--ink)";

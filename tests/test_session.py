@@ -117,7 +117,11 @@ def test_armed_session_starts_itself_names_car_and_track_and_records_laps(tmp_pa
     assert events[-1].payload == {
         "mode": "real", "run": 1, "lap_number": 2, "duration_ms": 91_000, "ticks": 5455}
     assert events[2].payload == {
-        "trigger": "lap_counter_0_to_1", "packet_id": 801_806, "transition_observed": True}
+        "trigger": "lap_counter_0_to_1", "packet_id": 801_806, "transition_observed": True,
+        # out of the pits and over the line at speed
+        "start": "rolling"}
+    # the session was given a length, so these laps are its race and not a warm-up
+    assert not session.warm_up
     assert events[3].payload["name"] == "Red Bull Ring"
     assert events[3].elapsed_ms == elapsed_between(capture, START, LAP_1_DONE)
 

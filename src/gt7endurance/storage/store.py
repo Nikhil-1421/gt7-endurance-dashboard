@@ -442,6 +442,13 @@ class Store:
             self._event(session_id, elapsed_ms, "track_identified",
                         {"track_id": track_id, "name": name, **payload})
 
+    def drop_track(self, session_id: int, payload: dict, elapsed_ms=None) -> None:
+        """the track this session was taken to be at turned out not to be it."""
+        with self._db:
+            self._db.execute("update sessions set track_id = null, track = '' where id = ?",
+                             (session_id,))
+            self._event(session_id, elapsed_ms, "track_dropped", payload)
+
     def set_race_laps(self, session_id: int, laps: int, payload: dict, elapsed_ms=None) -> None:
         """the race is this many laps long: read from the game, or entered."""
         if not 0 < laps <= MAX_RACE_LAPS:
@@ -619,26 +626,47 @@ class Store:
             " where l.session_id = ?", (session_id,)).fetchall()
         return {r["lap_id"]: (r["samples"], r["missed"]) for r in rows}
 
+    @staticmethod
+    def _lap(r) -> StoredLap:
+        return StoredLap(
+            id=r["id"], run=r["run"], lap_number=r["lap_number"], duration_ms=r["duration_ms"],
+            original_duration_ms=r["original_duration_ms"], source=r["source"], kind=r["kind"],
+            corrected=bool(r["corrected"]), excluded=bool(r["excluded"]),
+            boundary_observed=bool(r["boundary_observed"]),
+            boundary_gap_packets=r["boundary_gap_packets"],
+            completed_elapsed_ms=r["completed_elapsed_ms"],
+            recorded_wall_ms=r["recorded_wall_ms"], packet_id=r["packet_id"],
+            fuel_level=r["fuel_level"], ticks=r["ticks"],
+            tyre_temps=json.loads(r["tyre_temps"]) if r["tyre_temps"] else None,
+            sectors=json.loads(r["sectors"]) if r["sectors"] else None,
+            position=r["position"], cars=r["cars"],
+        )
+
     def laps(self, session_id: int) -> list[StoredLap]:
         rows = self._db.execute(
             "select * from laps where session_id = ? order by run, lap_number", (session_id,)
         ).fetchall()
-        return [
-            StoredLap(
-                id=r["id"], run=r["run"], lap_number=r["lap_number"], duration_ms=r["duration_ms"],
-                original_duration_ms=r["original_duration_ms"], source=r["source"], kind=r["kind"],
-                corrected=bool(r["corrected"]), excluded=bool(r["excluded"]),
-                boundary_observed=bool(r["boundary_observed"]),
-                boundary_gap_packets=r["boundary_gap_packets"],
-                completed_elapsed_ms=r["completed_elapsed_ms"],
-                recorded_wall_ms=r["recorded_wall_ms"], packet_id=r["packet_id"],
-                fuel_level=r["fuel_level"], ticks=r["ticks"],
-                tyre_temps=json.loads(r["tyre_temps"]) if r["tyre_temps"] else None,
-                sectors=json.loads(r["sectors"]) if r["sectors"] else None,
-                position=r["position"], cars=r["cars"],
-            )
-            for r in rows
-        ]
+        return [self._lap(r) for r in rows]
+
+    def best_laps(self, car_code: int, track_id: int, not_session: int,
+                  limit: int = 5) -> list[tuple[StoredLap, int, int]]:
+        """the fastest laps in this car at this track from other sessions, with the session
+        and when it was created. only laps timed whole, counted, and kept packet by packet."""
+        rows = self._db.execute(
+            "select l.*, s.id as of_session, s.created_wall_ms as created from laps l"
+            " join sessions s on s.id = l.session_id join lap_traces t on t.lap_id = l.id"
+            " where s.car_code = ? and s.track_id = ? and s.id != ? and l.kind = 'normal'"
+            " and l.excluded = 0 and l.duration_ms is not null and l.ticks is not null"
+            " order by l.duration_ms, l.id limit ?",
+            (car_code, track_id, not_session, limit * 4)).fetchall()
+        found = []
+        for r in rows:
+            lap = self._lap(r)
+            # a lap through the pits is no measure of a lap
+            if "pit" in sum((lap.sectors or {}).get("flags") or [], []):
+                continue
+            found.append((lap, r["of_session"], r["created"]))
+        return found[:limit]
 
     def correct_lap(self, lap_id: int, duration_ms: int, reason: str) -> None:
         if duration_ms <= 0:

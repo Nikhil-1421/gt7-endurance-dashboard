@@ -37,7 +37,7 @@ from gt7endurance.storage.store import PRACTICE, QUALIFYING, RACE, SessionConfig
 from gt7endurance.telemetry.pipeline import TelemetrySample
 from gt7endurance.tracking import clockrate
 from gt7endurance.tracking import layout as track_layout
-from gt7endurance.tracking.delta import LiveDelta, ReferenceLap
+from gt7endurance.tracking.delta import LiveDelta, ReferenceLap, begins_like, same_road
 from gt7endurance.tracking.clock import ENDED, NOT_STARTED, RUNNING, SessionClock, wall_clock_ms
 from gt7endurance.tracking.laps import KIND_START, LapEvent, LapTracker, TrackerState
 from gt7endurance.calc.stint import StintDelta, StintLap, stint_delta, suggested_life
@@ -70,6 +70,11 @@ TOUCH_INTERVAL_NS = 5_000_000_000
 START_ON_LAP_COUNTER = "lap_counter_0_to_1"
 START_MANUAL = "manual"
 START_UNDER_WAY = "joined_under_way"
+# how lap 1 began: from a standstill on a grid, or with the car already moving. told apart
+# by what the car did with the lap counter at 0: stood this long, then went no further than this
+STANDING, ROLLING = "standing", "rolling"
+GRID_STOOD_PACKETS = 60
+GRID_MOVED_M = 50.0
 # practice and qualifying join a run in progress once the car has been on the road, on the
 # same lap, for this many packets: the game shows it there for a packet or two between menus
 JOIN_STEADY_PACKETS = 60
@@ -182,8 +187,18 @@ class SessionTracker:
         # a race that is running finds the game back on a grid: the race was restarted, or
         # another has begun. whoever drives the tracker decides what follows; until it has,
         # nothing more is taken in. left unset, the laps that follow are a new run as before
-        self.on_new_grid: Callable[["SessionTracker"], None] | None = None
+        self.on_new_grid: Callable[["SessionTracker", TelemetrySample], None] | None = None
+        # laps before a race that turn into the race: lap 1 begins from a grid while the
+        # session is a warm-up. the packet is handed on, since the race starts on it
+        self.on_race_start: Callable[["SessionTracker", TelemetrySample], None] | None = None
         self.superseded = False
+
+        # the fastest lap in this car at this track from an earlier session, to race against
+        # before this session has a lap of its own, and after if it stays the faster
+        self._prior_key = None
+        self._prior = None
+        self._prior_proven = False
+        self.reference_session = None
 
         session = store.session(session_id)
         self.config = session.config
@@ -192,6 +207,8 @@ class SessionTracker:
         self.clock_mode = session.clock_mode
         self.clock.rate = clockrate.rate(session.clock_mode)
         self._track_detector = TrackDetector() if session.track_id is None else None
+        # the session a track was carried from, until a lap driven here has borne it out
+        self._track_carried_from = None
         self._tyres = TyreAccumulator()
         self._progress = LapProgress()
         self._pits = PitDetector()
@@ -212,6 +229,10 @@ class SessionTracker:
         self._reference_lap = None
         self._live: LiveDelta | None = None
         self._behind_ticks: float | None = None
+        # where the lap in progress began, and whether it can be set against the reference
+        self._lap_origin: tuple | None = None
+        self._lap_origin_of: int | None = None
+        self._comparable: tuple | None = None
         if clock.status == RUNNING:
             self._choose_reference()
         # the packets of the lap in progress, kept until there is a racing line
@@ -226,6 +247,17 @@ class SessionTracker:
         # packets in a row with the car on the road and the lap counter unchanged, while armed
         self._armed_steady = 0
         self._on_road = True
+        # laps driven with no race on: in the room between a night's races, or anywhere the
+        # game has said no distance and the driver has given none. recorded like any laps,
+        # with nothing counted down, and left behind when a race begins
+        taken = store.last_event(session_id, "taken_as")
+        self.warm_up = taken is not None and taken.payload.get("what") == "warm_up" \
+            and clock.status != NOT_STARTED
+        # how lap 1 began, standing or rolling; None when it was not seen
+        self.start_kind = None
+        # what the car has done with the lap counter at 0: for telling a grid from a pit exit
+        self._stood = self._last_stood = 0
+        self._moved_m = 0.0
         # a race that takes over from practice or qualifying on the same console waits for
         # its own start: the car may still be out on the session before
         follows = store.last_event(session_id, "follows")
@@ -234,9 +266,10 @@ class SessionTracker:
         started = store.last_event(session_id, "session_started")
         # the lap the session joined on, when it did not see the start; else None
         self.joined_on_lap = None
-        if started is not None and clock.status != NOT_STARTED \
-                and started.payload.get("trigger") == START_UNDER_WAY:
-            self.joined_on_lap = started.payload.get("lap_count")
+        if started is not None and clock.status != NOT_STARTED:
+            self.start_kind = started.payload.get("start")
+            if started.payload.get("trigger") == START_UNDER_WAY:
+                self.joined_on_lap = started.payload.get("lap_count")
         self._last_received_ns: int | None = None
         self._last_touch_ns: int | None = None
 
@@ -397,14 +430,34 @@ class SessionTracker:
             self._off_the_road()
             return
         self._on_road = True
-        if self.clock.status == RUNNING and self.config.mode == RACE \
-                and self.on_new_grid is not None and sample.packet.lap_count == 0 \
-                and (self.laps.lap_count or 0) >= 1:
-            # before anything is read from the packet: it belongs to whatever comes next
-            self.superseded = True
-            self.on_new_grid(self)
-            return
-        if self.config.mode == RACE:
+        self._note_motion(sample)
+        packet = sample.packet
+        if self.clock.status == RUNNING and self.config.mode == RACE:
+            was = self.laps.lap_count or 0
+            # a race finds itself back on a grid; a warm-up finds a grid the game has
+            # given a distance to. either way what follows is not this session's
+            if self.on_new_grid is not None and packet.lap_count == 0 \
+                    and ((was >= 1 and not self.warm_up)
+                         or (self.warm_up and packet.total_laps > 0)):
+                # before anything is read from the packet: it belongs to whatever comes next
+                self.superseded = True
+                self.on_new_grid(self, sample)
+                return
+            # a warm-up back in the pits and out in another car: its laps are not for
+            # setting beside the ones already here
+            if self.warm_up and self.on_new_grid is not None and packet.lap_count == 0 \
+                    and self.car_code is not None and 0 < packet.car_code != self.car_code:
+                self.superseded = True
+                self.on_new_grid(self, sample)
+                return
+            # a warm-up whose next lap 1 begins from a standstill on a grid: a race with no
+            # distance given, starting on this packet
+            if self.warm_up and self.on_race_start is not None and was == 0 \
+                    and packet.lap_count == 1 and self._start_kind() == STANDING:
+                self.superseded = True
+                self.on_race_start(self, sample)
+                return
+        if self.config.mode == RACE and not self.warm_up:
             self._read_race_length(sample.packet)
         if self.clock.status == NOT_STARTED:
             self._identify(sample, None)
@@ -690,11 +743,63 @@ class SessionTracker:
     def armed_lap_count(self) -> int | None:
         return self._armed_lap_count
 
+    def _note_motion(self, sample: TelemetrySample) -> None:
+        """how long the car last stood still, and how far it has gone since."""
+        if sample.packet.speed_mps < 0.5:
+            self._stood += 1 + sample.missed_before
+            self._moved_m = 0.0
+            return
+        if self._stood:
+            self._last_stood, self._stood = self._stood, 0
+        self._moved_m += sample.packet.speed_mps * TICK_S * (1 + sample.missed_before)
+
+    def _start_kind(self) -> str:
+        """how the lap that begins now began: from a grid, or already moving."""
+        stood = self._last_stood >= GRID_STOOD_PACKETS and self._moved_m <= GRID_MOVED_M
+        return STANDING if stood else ROLLING
+
+    def _is_race(self, packet, kind: str | None) -> bool:
+        """whether laps that begin now are a race, in a session set up for one.
+
+        a race of a set number of laps says so itself. a timed one cannot be
+        followed without its length, so a length given by the driver means a
+        race too, and so does a start from a grid. laps that begin with the car
+        already moving, no distance from the game and none from the driver, are
+        laps before a race: nothing in the telemetry tells a rolling start of a
+        timed race from a car leaving the pits.
+        """
+        return packet.total_laps > 0 or self.config.duration_ms is not None \
+            or self.config.race_laps is not None or kind == STANDING
+
+    def _take_as(self, what: str, why: str) -> None:
+        self.warm_up = what == "warm_up"
+        self.store.log_event(self.session_id, "taken_as", {"what": what, "why": why},
+                             self.clock.real_elapsed_ms())
+
+    def _race_after_all(self) -> None:
+        """a start that was withdrawn had been a warm-up's: the one that counts is a race's."""
+        taken = self.store.last_event(self.session_id, "taken_as")
+        if taken is not None and taken.payload.get("what") == "warm_up":
+            self._take_as("race", "started again, as a race")
+
+    def take_as_race(self) -> None:
+        """the driver says these laps are the race after all."""
+        if self.warm_up:
+            self._take_as("race", "said by the driver")
+
+    def expect_start(self, kind: str) -> None:
+        """the next packet is lap 1 beginning, seen by the session this one takes over from."""
+        self._armed_lap_count, self._armed_watching = 0, True
+        if kind == STANDING:
+            self._last_stood, self._moved_m = GRID_STOOD_PACKETS, 0.0
+
     def _off_the_road(self) -> None:
         """the packets have stopped being about the driver's car on the road."""
         if not self._on_road:
             return
         self._on_road = False
+        self._stood = self._last_stood = 0
+        self._moved_m = 0.0
         self._armed_watching = False
         self._armed_steady = 0
         if self.clock.status != RUNNING:
@@ -724,6 +829,14 @@ class SessionTracker:
         observed, self._armed_watching = self._armed_watching, True
         self._armed_steady = self._armed_steady + 1 if observed and lap_count == previous else 0
         if previous == 0 and lap_count == 1:
+            self.start_kind = self._start_kind() if observed else None
+            if self.config.mode == RACE and not self._is_race(packet, self.start_kind):
+                self._take_as("warm_up", "lap 1 began with the car moving, and no race "
+                                         "distance from the game or the driver")
+                self._notify("laps with no race on: recorded as a warm-up. the race is "
+                             "followed by itself when its grid forms")
+            else:
+                self._race_after_all()
             self.clock.start(at_ns=sample.received_ns)
             self.laps = LapTracker.started_at(sample)
             self._tyres.reset()
@@ -733,7 +846,9 @@ class SessionTracker:
             self._recorder.add(sample.packet)
             self._trace, self._trace_start = [], sample.packet.packet_id
             self._last_received_ns = sample.received_ns
-            self._started(START_ON_LAP_COUNTER, sample.packet.packet_id, observed)
+            self._started(START_ON_LAP_COUNTER, sample.packet.packet_id, observed,
+                          {"start": self.start_kind} if self.start_kind else None)
+            self._choose_reference()
             return False
         if lap_count >= 1 and not packet.loading and self.joins_under_way:
             # past the start already. a lap seen to begin is where any session joins: the lap
@@ -762,7 +877,12 @@ class SessionTracker:
         self._last_received_ns = sample.received_ns
         self.joined_on_lap = on_lap
         self._started(START_UNDER_WAY, packet.packet_id, True, {"lap_count": on_lap})
-        if self.config.mode != RACE:
+        if self.config.mode == RACE and not self._is_race(packet, None):
+            self._take_as("warm_up", "joined laps with no race distance from the game or "
+                                     "the driver")
+        else:
+            self._race_after_all()
+        if self.config.mode != RACE or self.warm_up:
             self._notify(f"joined on lap {on_lap}: recording from here")
             return
         # a race has been running for as long as the laps before this one took. only the
@@ -806,23 +926,46 @@ class SessionTracker:
 
         if self._track_detector is None:
             return
-        match = self._track_detector.process(sample)
+        detector = self._track_detector
+        checks = detector.checks
+        match = detector.process(sample)
         if match is None:
+            if self._track_carried_from is not None and detector.checks > checks \
+                    and self.track_id not in detector.plausible:
+                # a lap has been driven and it is not a lap of the track carried here
+                self._drop_track({"was": self.track_id, "why": "the first lap does not fit it",
+                                  "carried_from": self._track_carried_from}, elapsed_ms)
             return
-        self._set_track(match.track_id, {
-            "overlap": round(match.overlap, 4),
-            "runner_up_overlap": None if match.runner_up_overlap is None
-            else round(match.runner_up_overlap, 4),
-        }, elapsed_ms)
+        evidence = {"overlap": round(match.overlap, 4),
+                    "runner_up_overlap": None if match.runner_up_overlap is None
+                    else round(match.runner_up_overlap, 4)}
+        if match.track_id == self.track_id:
+            self.store.log_event(self.session_id, "track_confirmed", {
+                "track_id": match.track_id, **evidence}, elapsed_ms)
+            self._track_detector = self._track_carried_from = None
+            return
+        if self.track_id is not None:
+            evidence["was"] = self.track_id
+        self._set_track(match.track_id, evidence, elapsed_ms)
 
     def _set_track(self, track_id: int, evidence: dict, elapsed_ms: int | None) -> None:
         track = catalog.tracks().get(track_id)
         self.track_id = track_id
-        self._track_detector = None
+        self._track_detector = self._track_carried_from = None
         self.store.set_track(self.session_id, track_id, track.name if track else None, evidence,
                              elapsed_ms)
         self.config = self.store.session(self.session_id).config
+        if self.clock.status == RUNNING:
+            self._choose_reference()
         self._notify(f"track: {track.name if track else f'unknown (id {track_id})'}")
+
+    def _drop_track(self, payload: dict, elapsed_ms: int | None) -> None:
+        self.track_id = self._track_carried_from = None
+        self.store.drop_track(self.session_id, payload, elapsed_ms)
+        self.config = self.store.session(self.session_id).config
+        self._choose_reference()
+        self._notify("track: not the one the laps before were on. it will be named from the "
+                     "laps driven here")
 
     @property
     def track_candidates(self) -> tuple[int, ...]:
@@ -830,9 +973,11 @@ class SessionTracker:
         return () if self._track_detector is None else self._track_detector.candidates
 
     def carry_track(self, track_id: int, from_session: int) -> None:
-        """the track of the session this one follows on the same console. a lap still checks it."""
+        """the track of the session this one follows on the same console, to go by until
+        the first lap here has been driven: that lap confirms it, names another, or drops it."""
         if track_id in catalog.tracks():
             self._set_track(track_id, {"by": "carried", "from_session": from_session}, None)
+            self._track_detector, self._track_carried_from = TrackDetector(), from_session
 
     def set_expected(self, lap_ms: int | None, fuel_per_lap: float | None, payload: dict) -> None:
         """the lap time and fuel a lap to go by until this session has measured its own."""
@@ -942,7 +1087,8 @@ class SessionTracker:
             if on_tyres.eligible_laps:
                 chosen_from, on_compound = on_tyres, True
         choice = pace_calc.choose(chosen_from, mode, self.config.expected_lap_ms, manual_pace_ms)
-        remaining = self.clock.remaining_ms()
+        # a warm-up counts nothing down, whatever length the race it precedes was given
+        remaining = None if self.warm_up else self.clock.remaining_ms()
         current = None
         if packet_id is not None and self.clock.status == RUNNING:
             ticks = self.laps.current_lap_ticks(packet_id)
@@ -956,8 +1102,8 @@ class SessionTracker:
 
         # a race of a set number of laps is over when that many are done; a timed race once a
         # lap has been completed after the time ran out
-        race_laps = self.config.race_laps
-        duration = self.config.duration_ms
+        race_laps = None if self.warm_up else self.config.race_laps
+        duration = None if self.warm_up else self.config.duration_ms
         # the lap counter is not known until a packet has come
         laps_done = max((self.laps.lap_count or 1) - 1, 0)
         if race_laps is not None:
@@ -1216,7 +1362,15 @@ class SessionTracker:
                     if seen.kind == pace_calc.NORMAL and not lap.excluded and lap.ticks
                     and lap.duration_ms is not None and lap.id in traced
                     and "pit" not in sum((lap.sectors or {}).get("flags") or [], [])]
-        for best in sorted(eligible, key=lambda lap: (lap.duration_ms, lap.id)):
+        eligible.sort(key=lambda lap: (lap.duration_ms, lap.id))
+        prior = self._prior_best()
+        if prior is not None and eligible and not self._prior_proven:
+            prior = self._prove_prior(eligible)
+        for best in eligible:
+            if prior is not None and prior[0].duration_ms <= best.duration_ms:
+                # the lap to beat is still the one from before
+                break
+            self.reference_session = None
             if self._reference_lap is not None and best.id == self._reference_lap.id:
                 self._reference_lap = best
                 return
@@ -1229,16 +1383,78 @@ class SessionTracker:
             self._reference_lap, self._live = best, LiveDelta(reference)
             self._behind_ticks = None
             return
+        if prior is not None:
+            if self._reference_lap is None or self._reference_lap.id != prior[0].id:
+                self._reference_lap, self._live = prior[0], LiveDelta(prior[1])
+                self._behind_ticks = None
+            self.reference_session = prior[2]
+            return
         self._reference_lap = self._live = self._behind_ticks = None
+        self.reference_session = None
+
+    def _prior_best(self) -> tuple | None:
+        """the fastest lap in this car at this track from an earlier session: the lap, its
+        path to follow, and the session it is from. looked for once the car and the track
+        are both known, and again if either changes."""
+        key = (self.car_code, self.track_id)
+        if None in key:
+            return None
+        if key != self._prior_key:
+            self._prior_key, self._prior, self._prior_proven = key, None, False
+            for lap, session_id, _ in self.store.best_laps(*key, self.session_id):
+                try:
+                    self._prior = (lap, ReferenceLap.of(self.store.lap_trace(lap.id), lap.ticks),
+                                   session_id)
+                    break
+                except ValueError:
+                    continue
+        return self._prior
+
+    def _prove_prior(self, laps: list) -> tuple | None:
+        """the lap from before is the lap to beat only if it went where the laps here go:
+        a session can be filed under a track it was not at. checked against the first lap
+        here that can be, and not again."""
+        for lap in laps:
+            try:
+                own = ReferenceLap.of(self.store.lap_trace(lap.id), lap.ticks)
+            except ValueError:
+                continue
+            self._prior_proven = True
+            if not same_road(own, self._prior[1]):
+                self.store.log_event(self.session_id, "reference_dropped", {
+                    "lap_id": self._prior[0].id, "session": self._prior[2],
+                    "why": "not the road the laps here are driven on"},
+                    self.clock.real_elapsed_ms())
+                self._prior = None
+            break
+        return self._prior
 
     def _follow_reference(self, sample: TelemetrySample) -> None:
-        if self._live is None:
-            return
         ticks = self.laps.current_lap_ticks(sample.packet.packet_id)
         x, _, z = sample.packet.position
+        began = self.laps.lap_started_packet_id
+        if began != self._lap_origin_of:
+            # only a lap caught as it begins has a known beginning
+            self._lap_origin_of = began
+            self._lap_origin = (x, z) if ticks is not None and ticks <= 1 + sample.missed_before \
+                else None
+        if self._live is None:
+            return
         behind = None if ticks is None else self._live.update(ticks, x, z)
+        if behind is not None and not self._begins_like_the_reference():
+            behind = None
         # the pit lane runs beside the track, close enough to be taken for it
         self._behind_ticks = None if self._lane.in_pit else behind
+
+    def _begins_like_the_reference(self) -> bool:
+        """a lap out of the pits is not set against a lap from the line. worked out once
+        for each lap and reference."""
+        if self._lap_origin is None:
+            return True
+        key = (self._lap_origin_of, id(self._live))
+        if self._comparable is None or self._comparable[0] != key:
+            self._comparable = (key, begins_like(self._live.reference, *self._lap_origin))
+        return self._comparable[1]
 
     def behind_ms(self) -> int | None:
         """behind the reference lap at this place, on the session's clock; negative when ahead."""
@@ -1257,7 +1473,9 @@ class SessionTracker:
         if reference is None:
             return None
         out = {"reference": {"lap_id": reference.id, "run": reference.run,
-                             "lap": reference.lap_number, "ms": reference.duration_ms},
+                             "lap": reference.lap_number, "ms": reference.duration_ms,
+                             # the session it is from when that is an earlier one
+                             "session": self.reference_session},
                "behind_ms": self.behind_ms(), "sectors": [], "last": None}
         line, timer = self._line, self._sectors
         mine = (reference.sectors or {}).get("ms")
