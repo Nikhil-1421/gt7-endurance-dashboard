@@ -27,7 +27,10 @@
   --body: "Saira", "Helvetica Neue", Arial, sans-serif;
 }
 * { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; }
+/* the page itself scrolls, under a header that stays put. a scrolling box inside the page
+   lost its place in safari every time the figures were redrawn */
+html { height: 100%; }
+body { min-height: 100%; margin: 0; }
 body {
   background: var(--ground); color: var(--ink); font-family: var(--body); font-size: 14px;
   line-height: 1.4; font-variant-numeric: tabular-nums; display: flex; flex-direction: column;
@@ -52,6 +55,7 @@ label { display: flex; flex-direction: column; gap: 4px; color: var(--dim); font
 header {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 10px 18px;
   border-bottom: 1px solid var(--line); app-region: drag;
+  position: sticky; top: 0; z-index: 30; background: var(--ground);
 }
 header button, header .pill { app-region: no-drag; }
 .subject { font-family: var(--display); font-size: 20px; font-weight: 600; letter-spacing: 0.02em; }
@@ -81,7 +85,7 @@ header button, header .pill { app-region: no-drag; }
 }
 #banner.problem { background: #2c1716; border-color: #5a2522; color: #ffb3ad; }
 
-main { flex: 1; min-height: 0; overflow: auto; padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 14px; }
+main { flex: 1 0 auto; padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 14px; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
 .eyebrow { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); }
 
