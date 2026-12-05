@@ -318,6 +318,11 @@ dialog.review[open] { display: flex; flex-direction: column; }
 .rv-show button { border: 1px solid var(--line); background: none; border-radius: 999px; padding: 2px 11px; font-size: 12px; color: var(--dim); }
 .rv-show button.on { color: var(--ink); border-color: var(--dim); background: var(--ground); }
 .rv-show button:disabled { opacity: 0.45; cursor: default; }
+.rv-show button b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.rv-show button em { font-style: normal; font-size: 10px; margin-left: 6px; color: var(--ink); border: 1px solid var(--dim); border-radius: 3px; padding: 0 3px; }
+.rv-show > .hint { flex-basis: 100%; }
+.rv-show > .hint:first-child { flex-basis: auto; }
+.rv-map text { fill: var(--ink); font-size: 10px; font-weight: 600; paint-order: stroke; stroke: var(--panel); stroke-width: 3px; }
 .rv-plot tspan.a { fill: #338ced; } .rv-plot tspan.b { fill: #e76624; }
 .rv-plot tspan { font-weight: 600; }
 .rv-charts { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; align-items: start; }
@@ -409,6 +414,7 @@ dialog.review[open] { display: flex; flex-direction: column; }
       <div class="hint" id="rv-sectors-note" style="margin-top: 8px;"></div>
       <div class="rv-compare hidden" id="rv-compare">
         <div class="rv-legend" id="rv-legend"></div>
+        <div class="rv-show" id="rv-corners"></div>
         <div class="rv-show" id="rv-show"></div>
         <div class="rv-readout" id="rv-readout"></div>
         <div class="rv-charts">
@@ -2256,6 +2262,8 @@ function onMessage(message) {
     onReview(message);
   } else if (message.type === "trace") {
     onTrace(message);
+  } else if (message.type === "corners") {
+    onCorners(message);
   } else if (message.type === "reply") {
     showAnswer(message);
   } else if (message.type === "notice") {
@@ -2674,7 +2682,9 @@ function sendAlways(command) {
 // looking back: the sessions recorded, one session's laps and sectors, and two laps laid
 // over each other. the two series colours were checked against the panel for contrast and
 // for staying apart under colour blindness; text stays in the page's own inks
-const review = { open: null, a: null, b: null, traces: new Map(), wanted: new Set(), shown: null };
+const review = { open: null, a: null, b: null, traces: new Map(), wanted: new Set(), shown: null,
+  // each lap's corners as the tracker cuts them, and the corner being looked at
+  corners: new Map(), cornersWanted: new Set(), zoom: null };
 const SERIES = { a: "#338ced", b: "#e76624" };
 const GRID_POINTS = 800;
 // what can be drawn of a lap under the time between the two. a lap has gear and engine
@@ -2701,7 +2711,7 @@ function channelsShown() {
 const svgEl = (tag, attrs = {}) => { const node = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value); return node; };
 // with no session being followed the page is not listening to the tracker, and the answers
 // would go unheard: it listens for these alone, for as long as the sessions are open
-const REVIEW_ANSWERS = ["history", "review", "trace"];
+const REVIEW_ANSWERS = ["history", "review", "trace", "corners"];
 function listenForReview() {
   if (app.child || !app.desktop?.local) { stopListeningForReview(); return Promise.resolve(); }
   if (review.events) return review.listening;
@@ -2753,6 +2763,7 @@ function onReview(message) {
   const quick = laps.filter((row) => row.counts && row.traced).sort((one, two) => one.duration_ms - two.duration_ms);
   review.a = quick[0]?.id ?? null;
   review.b = message.others[0]?.id ?? quick[1]?.id ?? null;
+  review.zoom = null;
   markSession();
   $("rv-title").textContent = `${session.car || "Car not known"} at ${session.track || "a track not known"}`;
   $("rv-sub").textContent = [kindOf(session), when(session.created_wall_ms), plural(session.laps, "lap"),
@@ -2819,6 +2830,16 @@ function wantTraces() {
     review.wanted.add(id);
     ask({ cmd: "trace", lap_id: id, columns: ["ticks", "x", "z", "speed", "throttle", "brake", "gear", "rpm", "steering", "fuel", "tyre_fl", "tyre_fr", "tyre_rl", "tyre_rr"] });
   }
+  // the lap is cut into corners by lap a, the one the other is set against
+  if (review.a != null && !review.corners.has(review.a) && !review.cornersWanted.has(review.a)) {
+    review.cornersWanted.add(review.a);
+    ask({ cmd: "corners", lap_id: review.a });
+  }
+  drawCompare();
+}
+function onCorners(message) {
+  review.cornersWanted.delete(message.lap_id);
+  review.corners.set(message.lap_id, message.corners);
   drawCompare();
 }
 function onTrace(message) {
@@ -2865,10 +2886,15 @@ function placedOn(a, other) {
     out[i] = a.d[j] + part * (a.d[k] - a.d[j]);
   }
   // a lap begun short of the line is on the end of lap a's road before it is on the start
+  // and a lap that runs a packet past where lap a ended is, there, back on the start of
+  // lap a's road: that is off the end of it, and not placed
   let before = NaN;
   for (let i = 0; i < out.length; i++) {
     if (Number.isNaN(out[i])) continue;
-    if (before - out[i] > a.total / 2) { out.fill(NaN, 0, i); break; }
+    if (before - out[i] > a.total / 2) {
+      if (i >= out.length / 2) { out.fill(NaN, i); break; }
+      out.fill(NaN, 0, i);
+    }
     before = out[i];
   }
   return out;
@@ -2899,16 +2925,24 @@ function drawCompare() {
   $("rv-compare").classList.toggle("hidden", !ready);
   if (!ready) { review.shown = null; return; }
   const named = (id) => [...review.open.laps, ...review.open.others].find((row) => row.id === id);
-  const grid = Array.from({ length: GRID_POINTS + 1 }, (_, k) => a.total * k / GRID_POINTS);
-  const one = readAlong(a, a.d, grid), two = readAlong(b, placedOn(a, b), grid);
+  const placed = placedOn(a, b);
+  const whole = Array.from({ length: GRID_POINTS + 1 }, (_, k) => a.total * k / GRID_POINTS);
+  const wholeOne = readAlong(a, a.d, whole), wholeTwo = readAlong(b, placed, whole);
   // the time between them over the road both drove: nought where that road begins
-  const begins = one.t.findIndex((t, k) => t != null && two.t[k] != null);
-  const base = begins < 0 ? 0 : two.t[begins] - one.t[begins];
+  const begins = wholeOne.t.findIndex((t, k) => t != null && wholeTwo.t[k] != null);
+  const base = begins < 0 ? 0 : wholeTwo.t[begins] - wholeOne.t[begins];
+  // one corner looked at closely is the same charts over that stretch of road, the time
+  // between the laps still counted from the start of the lap
+  const cut = review.corners.get(review.a);
+  const zoom = review.zoom && review.zoom.lap === review.a ? review.zoom : null;
+  const grid = zoom ? whole.map((_, k) => zoom.from + (zoom.to - zoom.from) * k / GRID_POINTS) : whole;
+  const one = zoom ? readAlong(a, a.d, grid) : wholeOne, two = zoom ? readAlong(b, placed, grid) : wholeTwo;
   const delta = one.t.map((t, k) => t == null || two.t[k] == null ? null : two.t[k] - t - base);
-  review.shown = { a, grid, one, two, delta, crosshairs: [], dot: null, plots: [] };
+  review.shown = { a, grid, one, two, delta, crosshairs: [], dot: null, plots: [], marks: (cut || []).map((corner) => ({ metre: corner.begins_m, text: String(corner.number) })) };
+  drawCorners(cut ? cornerPieces(a, b, placed, base, cut) : null, zoom);
   const key = (which, row) => { const item = el("span", "rv-key"); const mark = el("i"); mark.style.borderColor = SERIES[which]; item.append(mark, el("b", "", which.toUpperCase()), document.createTextNode(`${row ? row.label : "lap"}, ${row ? lap(row.duration_ms) : ""}`)); return item; };
   $("rv-legend").replaceChildren(key("a", named(review.a)), key("b", named(review.b)),
-    el("span", "hint", begins >= 0 && grid[begins] > 30 ? "B is set against A by where the car was. One of the two began part-way round, so the time between them is over the road both drove." : "B is set against A by where the car was on the track, not by distance driven."));
+    el("span", "hint", begins >= 0 && whole[begins] > 30 ? "B is set against A by where the car was. One of the two began part-way round, so the time between them is over the road both drove." : "B is set against A by where the car was on the track, not by distance driven."));
   const plots = $("rv-plots");
   plots.replaceChildren();
   const width = Math.max(320, plots.clientWidth || 800);
@@ -2932,15 +2966,67 @@ function drawCompare() {
     if (chip.className === "on") drawn.push(...channel.plots.filter((item) => one[item.name] || two[item.name]));
   }
   review.shown.plots = drawn;
-  plot(plots, width, 110, "Time lost by B to A, seconds (below the line: gained)", [{ values: delta, color: "var(--ink)" }], { zero: true, digits: 2, axis: !drawn.length });
+  plot(plots, width, 110, "Time lost by B to A, seconds (below the line: gained)", [{ values: delta, color: "var(--ink)" }], { zero: true, digits: 2, axis: !drawn.length, numbers: true });
   drawn.forEach((item, index) => {
     const series = [["a", one], ["b", two]].filter(([, lap]) => lap[item.name]).map(([which, lap]) => ({ values: lap[item.name], color: SERIES[which], which }));
     const only = series.length === 1 ? ` (lap ${series[0].which.toUpperCase()} only)` : "";
     plot(plots, width, item.height, item.title + only, series, { ...item, axis: index === drawn.length - 1,
-      labels: item.peaks && series.length === 2 ? turningPoints(one[item.name], two[item.name], item.peaks, 150 * GRID_POINTS / a.total) : null });
+      labels: item.peaks && series.length === 2 ? turningPoints(one[item.name], two[item.name], item.peaks, 150 * GRID_POINTS / (grid[GRID_POINTS] - grid[0])) : null });
   });
-  drawMap(a);
+  drawMap(a, cut || [], zoom);
   readOut(null);
+}
+
+// the lap as lap a's corners cut it: the run to the first corner, then each corner with the
+// straight after it, and the seconds lap b lost to lap a in each
+function cornerPieces(a, b, placed, base, cut) {
+  if (!cut.length) return [];
+  // the road both laps drove: lap b is a metre or two short of each end of lap a's
+  let lo = 0, hi = placed.length - 1;
+  while (lo < placed.length && Number.isNaN(placed[lo])) lo++;
+  while (hi >= 0 && Number.isNaN(placed[hi])) hi--;
+  const from = lo < placed.length && placed[lo] < 30 ? Math.max(0, placed[lo]) : 0;
+  const to = hi >= 0 && a.total - placed[hi] < 30 ? Math.min(a.total, placed[hi]) : a.total;
+  const pieces = [];
+  if (cut[0].begins_m - from > 30) pieces.push({ number: 0, from, to: cut[0].begins_m });
+  cut.forEach((corner, index) => pieces.push({ ...corner, from: Math.max(from, corner.begins_m), to: index === cut.length - 1 ? to : corner.ends_m }));
+  const bounds = [...pieces.map((piece) => piece.from), to];
+  const ta = readAlong(a, a.d, bounds).t, tb = readAlong(b, placed, bounds).t;
+  const gap = bounds.map((_, k) => ta[k] == null || tb[k] == null ? null : tb[k] - ta[k] - base);
+  pieces.forEach((piece, k) => { piece.lost = gap[k] == null || gap[k + 1] == null ? null : gap[k + 1] - gap[k]; });
+  // the three in which lap b lost most, where it lost anything to speak of
+  pieces.filter((piece) => piece.lost > 0.02).sort((x, y) => y.lost - x.lost).slice(0, 3).forEach((piece, rank) => { piece.rank = rank + 1; });
+  return pieces;
+}
+function drawCorners(pieces, zoom) {
+  const host = $("rv-corners"), metres = (m) => `${Math.round(m).toLocaleString()} m`;
+  if (!pieces) { host.replaceChildren(); return; }
+  if (!pieces.length) { host.replaceChildren(el("span", "hint", "Lap A never slows by 10 km/h, so there are no corners to cut it by.")); return; }
+  const whole = el("button", zoom ? "" : "on", "Whole lap");
+  whole.type = "button";
+  whole.onclick = () => { review.zoom = null; drawCompare(); };
+  host.replaceChildren(el("span", "hint", "Lap A's corners"), whole);
+  for (const piece of pieces) {
+    const looked = zoom && zoom.number === piece.number;
+    const chip = el("button", looked ? "on" : "");
+    chip.type = "button";
+    chip.dataset.corner = piece.number;
+    chip.setAttribute("aria-pressed", String(Boolean(looked)));
+    const figure = piece.lost == null ? "–" : `${piece.lost > 0 ? "+" : piece.lost < 0 ? "−" : ""}${Math.abs(piece.lost).toFixed(3)}`;
+    chip.append(document.createTextNode(piece.number ? `${piece.number} ` : "to 1 "), el("b", piece.lost == null || Math.abs(piece.lost) < 0.02 ? "" : piece.lost > 0 ? "bad-text" : "good-text", figure));
+    if (piece.rank) chip.append(el("em", "", `#${piece.rank}`));
+    chip.title = piece.number
+      ? `Corner ${piece.number}. Lap A begins to slow at ${metres(piece.begins_m)} from ${Math.round(piece.begins_kmh)} km/h, is slowest at ${metres(piece.slowest_m)} at ${Math.round(piece.slowest_kmh)} km/h, and is back on full throttle at ${metres(piece.exit_m)}. The time is counted to ${metres(piece.to)}, where it slows for the next.`
+      : `From the start of the lap to ${metres(piece.to)}, where lap A begins to slow for corner 1.`;
+    chip.onclick = () => {
+      // the corner itself and the run out of it, not the whole of a long straight after
+      const to = piece.number ? Math.min(piece.to, piece.exit_m + 0.5 * (piece.exit_m - piece.begins_m) + 100) : piece.to;
+      review.zoom = looked ? null : { lap: review.a, number: piece.number, from: Math.max(0, piece.from - (piece.number ? 50 : 0)), to };
+      drawCompare();
+    };
+    host.append(chip);
+  }
+  host.append(el("span", "hint", "Seconds B lost (+) or gained (−) to A in each: counted from where lap A begins to slow for a corner to where it slows for the next, so the straight after a corner is counted with it. #1 to #3 are where B lost most. Click one to look at it."));
 }
 
 // the highs and lows of a line: each is at least `swing` away from the turn before it
@@ -2973,7 +3059,7 @@ function niceStep(span, about) {
   return (lead < 1.5 ? 1 : lead < 3.5 ? 2 : lead < 7.5 ? 5 : 10) * power;
 }
 function plot(host, width, height, title, series, options = {}) {
-  const { grid } = review.shown, total = grid[grid.length - 1];
+  const { grid } = review.shown, from = grid[0], total = grid[grid.length - 1];
   const left = 40, right = 10, top = options.labels ? 18 : 6, bottom = options.axis ? 18 : 6;
   const inner = { w: width - left - right, h: height - top - bottom };
   const all = series.flatMap((one) => one.values).filter((v) => v != null);
@@ -2996,12 +3082,20 @@ function plot(host, width, height, title, series, options = {}) {
     svg.append(label);
   }
   if (options.axis) {
-    const every = niceStep(total, 6);
-    for (let metre = 0; metre <= total; metre += every) {
-      const label = svgEl("text", { x: left + inner.w * metre / total, y: height - 4, "text-anchor": metre ? "middle" : "start" });
+    const every = niceStep(total - from, 6);
+    for (let metre = Math.ceil(from / every) * every; metre <= total; metre += every) {
+      const x = left + inner.w * (metre - from) / (total - from);
+      const label = svgEl("text", { x, y: height - 4, "text-anchor": x - left < 20 ? "start" : "middle" });
       label.textContent = `${metre.toLocaleString()} m`;
       svg.append(label);
     }
+  }
+  // where lap a begins to slow for each corner
+  for (const mark of review.shown.marks) {
+    if (mark.metre < from || mark.metre > total) continue;
+    const x = left + inner.w * (mark.metre - from) / (total - from);
+    svg.append(svgEl("line", { x1: x, x2: x, y1: top, y2: top + inner.h, stroke: "var(--line)", "stroke-width": 1, "stroke-dasharray": "2 3" }));
+    if (options.numbers) { const label = svgEl("text", { x: x + 3, y: top + 8 }); label.textContent = mark.text; svg.append(label); }
   }
   for (const one of series) {
     let path = "", pen = false;
@@ -3033,7 +3127,7 @@ function plot(host, width, height, title, series, options = {}) {
   host.append(box);
 }
 // where lap a went, and where on it the crosshair is
-function drawMap(a) {
+function drawMap(a, cut, zoom) {
   const size = 220, pad = 12, xs = a.x, zs = a.z;
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (let i = 0; i < xs.length; i++) { minX = Math.min(minX, xs[i]); maxX = Math.max(maxX, xs[i]); minZ = Math.min(minZ, zs[i]); maxZ = Math.max(maxZ, zs[i]); }
@@ -3043,11 +3137,23 @@ function drawMap(a) {
   let path = "";
   for (let i = 0; i < xs.length; i += 4) path += `${i ? "L" : "M"}${px(xs[i]).toFixed(1)} ${pz(zs[i]).toFixed(1)}`;
   svg.append(svgEl("path", { d: path, fill: "none", stroke: "var(--dim)", "stroke-width": 2, "stroke-linejoin": "round" }));
+  // the packet of lap a at so many metres
+  const at = (metre) => { let i = 0; while (i < a.d.length - 1 && a.d[i] < metre) i++; return i; };
+  if (zoom) {
+    let stretch = "";
+    for (let i = at(zoom.from), last = at(zoom.to); i <= last; i++) stretch += `${stretch ? "L" : "M"}${px(xs[i]).toFixed(1)} ${pz(zs[i]).toFixed(1)}`;
+    svg.append(svgEl("path", { d: stretch, fill: "none", stroke: "var(--ink)", "stroke-width": 3.5, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+  }
+  for (const corner of cut) {
+    const i = at(corner.slowest_m), label = svgEl("text", { x: px(xs[i]) + 5, y: pz(zs[i]) - 4 });
+    label.textContent = String(corner.number);
+    svg.append(label);
+  }
   svg.append(svgEl("circle", { cx: px(xs[0]), cy: pz(zs[0]), r: 3, fill: "var(--ink)" }));
   const dot = svgEl("circle", { r: 5, fill: "var(--ink)", stroke: "var(--panel)", "stroke-width": 2, visibility: "hidden" });
   svg.append(dot);
   review.shown.dot = { dot, px, pz };
-  $("rv-map").replaceChildren(el("div", "eyebrow", "Where on the lap"), svg, el("div", "hint", "The small dot is where lap A began. The charts count metres from there, along the road lap A drove."));
+  $("rv-map").replaceChildren(el("div", "eyebrow", "Where on the lap"), svg, el("div", "hint", `The small dot is where lap A began. The charts count metres from there, along the road lap A drove.${cut.length ? " The numbers are lap A's corners, each at its slowest point." : ""}${zoom ? " The heavy line is the stretch the charts show." : ""}`));
 }
 // every figure at one place on the lap, and that place on the map
 function readOut(k) {

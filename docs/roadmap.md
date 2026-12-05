@@ -590,7 +590,15 @@ the first league night, and are taken ahead of the rest (see "Next steps").
      A's road, which is about half the time for two laps that both begin at the line.
   2. The lap cut into corners, found from the reference lap itself (each braking zone,
      the slowest point after it, the exit), with the time lost in each, the worst
-     ranked, and a click to look at one.
+     ranked, and a click to look at one. **Built on 2026-12-05** (`tracking/corners.py`):
+     a corner is where the lap slows by 10 km/h or more, from the last packet at full
+     speed to where it slows for the next. Laguna Seca comes out as nine (its first
+     turn is taken flat), an oval lapped flat as none. On Nikhil's copy of 2026-12-04
+     all eighteen sessions with two laps to compare are cut and timed, and the pieces
+     add up to the difference in lap times within 0.02 s. Found on the way and fixed:
+     lap B was wiped from the comparison when its last packet lay past the end of lap
+     A's road. The setting of one lap against another is done in the page and has no
+     test of its own; item 3 moves it into the tracker, where it can have one.
   3. Findings in words, for each corner and for the lap: where the brakes go on and
      come off, speed at the slowest point and on the way out, the gear, where the car
      is turned in, how far apart the two lines are, time spent on neither pedal.

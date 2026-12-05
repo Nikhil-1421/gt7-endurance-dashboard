@@ -39,6 +39,7 @@ commands (fields in brackets are optional):
     {"cmd": "track", "track_id": ...}
     {"cmd": "catalog"}
     {"cmd": "trace", "lap_id": ..., ["id"]}
+    {"cmd": "corners", "lap_id": ..., ["id"]}
     {"cmd": "discover"}
     {"cmd": "console", "ip": ...}
 
@@ -49,7 +50,9 @@ trace answers with a "trace" message: every packet of that lap, as columns of
 packets since the lap began, position, speed in m/s, engine speed, throttle and
 brake (0 to 255) and gear; and, for a lap that has them, fuel, the four tyre
 temperatures (tyre_fl, tyre_fr, tyre_rl, tyre_rr) and steering in radians at the
-wheel. between states a "live" message carries the delta to
+wheel. corners answers with a "corners" message: that lap cut into corners, each
+with where it begins, its slowest point, its exit and its end in metres driven
+from the lap's first packet, and the speed at the first two. between states a "live" message carries the delta to
 the reference lap whenever it has moved.
 
 discover looks for consoles on the network (telemetry/discover.py) and answers
@@ -126,7 +129,7 @@ from gt7endurance.telemetry.capture import CaptureWriter
 from gt7endurance.tracking.clock import RUNNING, wall_clock_ms
 from gt7endurance.tracking.trace import FIRST as TRACE_FIRST
 from gt7endurance import catalog
-from gt7endurance.tracking import practice, refill, review
+from gt7endurance.tracking import corners, practice, refill, review
 from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.session import (
     ANOTHER_CAR, ANOTHER_TRACK, CAR_CHANGED, RACE_OVER, STANDING, SessionTracker,
@@ -830,6 +833,22 @@ class Server:
                    "run": lap.run, "lap": lap.lap_number, "duration_ms": lap.duration_ms,
                    "ticks": lap.ticks, "missed": trace.missed,
                    "columns": {name: list(every[name]) for name in wanted if every[name] is not None}})
+
+    async def cmd_corners(self, c: dict) -> None:
+        """one lap cut into corners (tracking/corners.py), each place in metres driven from
+        the lap's first packet: the same count the page makes along a trace."""
+        lap_id = int(c["lap_id"])
+        trace = self.store.lap_trace(lap_id) if self.store.lap(lap_id) is not None else None
+        if trace is None:
+            raise ValueError(f"there is no lap {lap_id} with a trace to cut into corners")
+        metres = corners.distances(trace)
+        self.emit({"type": "corners", "id": c.get("id"), "lap_id": lap_id, "length_m": metres[-1],
+                   "corners": [{"number": one.number, "begins_m": metres[one.begins],
+                                "slowest_m": metres[one.slowest], "exit_m": metres[one.exit],
+                                "ends_m": metres[one.ends],
+                                "begins_kmh": trace.speed[one.begins] * 3.6,
+                                "slowest_kmh": trace.speed[one.slowest] * 3.6}
+                               for one in corners.corners(trace)]})
 
     async def cmd_history(self, c: dict) -> None:
         """the sessions there are to look back at, the newest first."""

@@ -410,6 +410,17 @@ car was on the track, not by distance driven, so two laps on different lines, or
 that began part-way round, line up where they really were. Only laps seen from their
 start can be laid over.
 
+Above the charts lap A is cut into its **corners**, each a button with the seconds B
+lost or gained to A in it, and the three where B lost most numbered. A corner is where
+lap A slows by 10 km/h or more; it runs from the last moment at full speed to where the
+car slows for the next one, so the straight after a corner is counted with it, and a
+poor exit shows up where it costs. No map of the track is used: a bend taken without
+slowing is not a corner, and a chicane is usually one. Clicking a corner shows every
+chart over that stretch alone, with the stretch drawn heavy on the map; the time
+between the laps is still counted from the start of the lap. The figures are counted
+over the road both laps' packets cover, so they can add up to a packet or two (about
+0.03 s) away from the difference between the two lap times.
+
 Steering is the angle at the wheel as the game sends it, to the left above the line.
 It is in laps recorded with the long packet, which the tracker has asked for since
 4 December 2026; a lap without it has that choice greyed, and says why.
@@ -723,6 +734,7 @@ src/gt7endurance/telemetry/
     discover.py     find the console on the network
     capture.py      record and replay raw datagrams
 src/gt7endurance/tracking/
+    corners.py      a lap cut into corners, from where its own trace slows
     clock.py        session clock, with recovery after a restart
     laps.py         lap detection
     session.py      clock + laps + storage for one session
@@ -772,7 +784,7 @@ src/gt7endurance/web/
     phone.html      the phone page
 calibration/        the 34 laps the sector map was built from
 packaging/          pyinstaller recipe and a check for built apps
-tests/              761 tests and an eight-hour simulated race, fixtures (including a
+tests/              768 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why
