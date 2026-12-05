@@ -5,6 +5,7 @@ did not already hold, and nothing is changed.
 """
 
 from gt7endurance.calc import pace as pace_calc
+import statistics
 from types import SimpleNamespace
 
 from gt7endurance.storage.store import IMPORTED, RACE, Store
@@ -64,6 +65,67 @@ def summary(store: Store, stored) -> dict:
     }
 
 
+def _fuel_used(laps: list) -> dict[int, float]:
+    """the fuel each lap used, by lap id: the level as the lap before it ended less the level
+    as it ended, in the same run. a lap with fuel put in during it, or with no lap before it,
+    has no figure."""
+    used, before = {}, None
+    for lap in laps:
+        if before is not None and before.run == lap.run and before.lap_number == lap.lap_number - 1 \
+                and before.fuel_level is not None and lap.fuel_level is not None \
+                and before.fuel_level > lap.fuel_level:
+            used[lap.id] = before.fuel_level - lap.fuel_level
+        before = lap
+    return used
+
+
+def _mean(values: list) -> float | None:
+    return sum(values) / len(values) if values else None
+
+
+def figures(laps: list, sets: list) -> dict:
+    """a session in figures: over the whole of it, and for each run on one set of tyres.
+
+    laps are (lap, how it counts) pairs in order. the spread is the standard
+    deviation of the laps that count; nothing here is a judgement of them.
+    """
+    used = _fuel_used([lap for lap, _ in laps])
+    counted = [lap for lap, seen in laps if _counts(lap, seen)]
+    times = [lap.duration_ms for lap in counted]
+    best = min(times, default=None)
+    spread = statistics.pstdev(times) if len(times) > 1 else None
+    stints, current = [], None
+    for lap, seen in laps:
+        on = tyre_rules.fitted(sets, lap.run, lap.lap_number)
+        key = (lap.run, None if on is None else on.id)
+        if current is None or current["key"] != key:
+            current = {"key": key, "run": lap.run, "compound": None if on is None else on.compound,
+                       "from_lap": lap.lap_number, "to_lap": lap.lap_number, "laps": []}
+            stints.append(current)
+        current["to_lap"] = lap.lap_number
+        current["laps"].append({"number": lap.lap_number, "ms": lap.duration_ms,
+                                "counts": _counts(lap, seen), "fuel": used.get(lap.id)})
+    for stint in stints:
+        del stint["key"]
+        mine = [one["ms"] for one in stint["laps"] if one["counts"]]
+        fuel = [one["fuel"] for one in stint["laps"] if one["counts"] and one["fuel"] is not None]
+        stint.update(counted=len(mine), best_ms=min(mine, default=None),
+                     average_ms=None if not mine else round(_mean(mine)),
+                     fuel_per_lap=None if not fuel else round(_mean(fuel), 3))
+    fuel = [used[lap.id] for lap in counted if lap.id in used]
+    return {
+        # every lap with a time, the ones that do not count too
+        "drive_ms": sum(lap.duration_ms for lap, _ in laps if lap.duration_ms is not None),
+        "counted": len(times),
+        "average_ms": None if not times else round(_mean(times)),
+        "spread_ms": None if spread is None else round(spread),
+        # how many of the laps that count are within a hundredth of the best of them
+        "within_1pct": sum(1 for ms in times if ms <= best * 1.01) if times else 0,
+        "fuel_per_lap": None if not fuel else round(_mean(fuel), 3),
+        "stints": stints,
+    }
+
+
 def history(store: Store) -> list[dict]:
     """every session with a lap in it, the newest first."""
     found = (summary(store, stored) for stored in store.sessions())
@@ -86,6 +148,7 @@ def session(store: Store, session_id: int) -> dict:
             "id": lap.id, "run": lap.run, "number": lap.lap_number,
             "duration_ms": lap.duration_ms, "kind": seen.kind, "excluded": lap.excluded,
             "counts": _counts(lap, seen), "traced": lap.id in traced,
+            "fuel_level": lap.fuel_level,
             "position": lap.position, "cars": lap.cars,
             "compound": None if on is None else on.compound,
             "sectors_ms": None if timed is None else list(timed["ms"]),
@@ -113,4 +176,5 @@ def session(store: Store, session_id: int) -> dict:
             "theoretical_best_ms": sectors["theoretical_best_ms"]},
         # laps at this track from other sessions, this car's first
         "others": others,
+        "figures": figures(laps, sets),
     }

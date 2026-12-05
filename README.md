@@ -426,6 +426,18 @@ asking every lap there is at that track, in any car, that was timed whole, count
 towards pace and was kept packet by packet. Any of them can be lap A or lap B; a lap
 in another car says so, and the lap's table says "another car".
 
+Above the laps is the session in figures: the time driven (every lap with a time), the
+average of the laps that count towards pace, their spread (the standard deviation),
+how many of them are within 1% of the best, and the fuel a lap. Under it is one row for
+each run on one set of tyres: which laps, the compound, how many count, the best, the
+average, the fuel a lap, and the lap times in order as a small line (quicker is lower;
+laps that do not count are the dim dots off the line). Fuel is measured lap by lap,
+from the level as the lap before ended to the level as this one ended, so a lap with
+fuel put in during it, and the first lap of a run, have no figure and are left out
+of the average. **Save the laps as CSV** writes the lap table as a file a spreadsheet
+opens: run, lap, time, whether it counts, what kind of lap, place, tyres, fuel as it
+ended and each sector.
+
 While a session is being followed, **Make lap A the lap to beat** sets the live delta
 on the dashboard against that lap.
 
@@ -868,7 +880,7 @@ src/gt7endurance/web/
     phone.html      the phone page
 calibration/        the 34 laps the sector map was built from
 packaging/          pyinstaller recipe and a check for built apps
-tests/              807 tests and an eight-hour simulated race, fixtures (including a
+tests/              808 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why

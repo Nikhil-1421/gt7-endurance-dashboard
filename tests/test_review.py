@@ -120,3 +120,39 @@ def test_laps_in_other_cars_at_the_track_are_offered_after_this_cars(tmp_path):
     assert [(o["session"], o["same_car"]) for o in others] == [(2, True)] * 2 + [(1, False)] * 2
     assert others[0]["duration_ms"] > others[2]["duration_ms"]
     assert others[2]["car"] != review["session"]["car"] and others[2]["car"]
+
+
+def test_a_session_is_summed_up_in_figures_overall_and_for_each_run_on_a_set_of_tyres():
+    from types import SimpleNamespace
+    from gt7endurance.calc import pace as pace_calc
+    from gt7endurance.tracking.review import figures
+
+    def lap(lap_id, run, number, ms, fuel, kind=pace_calc.NORMAL, excluded=False):
+        return (SimpleNamespace(id=lap_id, run=run, lap_number=number, duration_ms=ms, fuel_level=fuel,
+                                excluded=excluded), SimpleNamespace(kind=kind))
+
+    sets = [SimpleNamespace(id=1, run=1, from_lap=1, compound="RS"),
+            SimpleNamespace(id=2, run=1, from_lap=4, compound="RH"),
+            SimpleNamespace(id=3, run=2, from_lap=1, compound="RH")]
+    laps = [lap(1, 1, 1, 80_000, 97.0, kind="start"), lap(2, 1, 2, 75_000, 94.6), lap(3, 1, 3, 75_600, 92.2),
+            # a stop: fuel went in, so this lap has no figure for what it used
+            lap(4, 1, 4, 99_000, 99.0, kind="pit"), lap(5, 1, 5, 76_200, 96.5), lap(6, 1, 6, 76_000, 94.1),
+            # another run: its first lap has no lap before it to measure from
+            lap(7, 2, 1, 77_000, 80.0, kind="out"), lap(8, 2, 2, 75_300, 77.5, excluded=True)]
+    found = figures(laps, sets)
+    assert found["drive_ms"] == 634_100 and found["counted"] == 4
+    assert found["average_ms"] == 75_700 and found["spread_ms"] == 458
+    # 75.0, 75.6 and the 75.75 limit: two of the four within a hundredth of the best
+    assert found["within_1pct"] == 2
+    assert found["fuel_per_lap"] == pytest.approx((2.4 + 2.4 + 2.5 + 2.4) / 4, abs=0.001)
+    first, second, third = found["stints"]
+    assert (first["run"], first["compound"], first["from_lap"], first["to_lap"], first["counted"]) == (1, "RS", 1, 3, 2)
+    assert (first["best_ms"], first["average_ms"], first["fuel_per_lap"]) == (75_000, 75_300, 2.4)
+    assert [one["ms"] for one in first["laps"]] == [80_000, 75_000, 75_600]
+    assert [one["counts"] for one in first["laps"]] == [False, True, True]
+    assert (second["compound"], second["from_lap"], second["to_lap"], second["best_ms"]) == ("RH", 4, 6, 76_000)
+    assert second["laps"][0]["fuel"] is None and second["fuel_per_lap"] == pytest.approx(2.45, abs=0.001)
+    # nothing in the second run counts: it is listed, with no best or average made up for it
+    assert (third["run"], third["counted"], third["best_ms"], third["average_ms"], third["fuel_per_lap"]) == (2, 0, None, None, None)
+    # a session with nothing that counts
+    assert figures(laps[:1], sets)["spread_ms"] is None and figures([], [])["stints"] == []

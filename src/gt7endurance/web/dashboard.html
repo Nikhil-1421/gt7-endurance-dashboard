@@ -336,6 +336,12 @@ dialog.review[open] { display: flex; flex-direction: column; }
 .rv-show button em { font-style: normal; font-size: 10px; margin-left: 6px; color: var(--ink); border: 1px solid var(--dim); border-radius: 3px; padding: 0 3px; }
 .rv-show > .hint { flex-basis: 100%; }
 .rv-show > .hint:first-child { flex-basis: auto; }
+.rv-figures { margin: 10px 0 2px; }
+.rv-figures .rv-readout { margin: 0 0 6px; }
+.rv-figures table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.rv-figures th, .rv-figures td { text-align: left; padding: 3px 18px 3px 0; border-bottom: 1px solid var(--line); font-size: 13px; background: none; }
+.rv-figures th { color: var(--dim); font-weight: 500; font-size: 12px; }
+.rv-figures svg { display: block; }
 .rv-facts { margin: 4px 0 6px; max-width: 760px; }
 .rv-facts table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .rv-facts th, .rv-facts td { text-align: left; padding: 3px 14px 3px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
@@ -431,6 +437,7 @@ dialog.review[open] { display: flex; flex-direction: column; }
       <div class="rv-title" id="rv-title"></div>
       <div class="hint" id="rv-sub"></div>
       <div class="hint" id="rv-note"></div>
+      <div class="rv-figures" id="rv-figures"></div>
       <div class="rv-laps"><table><thead id="rv-head"></thead><tbody id="rv-rows"></tbody></table></div>
       <div class="hint" id="rv-sectors-note" style="margin-top: 8px;"></div>
       <div class="rv-compare hidden" id="rv-compare">
@@ -2967,8 +2974,80 @@ function onReview(message) {
   $("rv-sub").textContent = [session.imported ? `Brought in${session.imported.from ? ` from ${session.imported.from}` : ""}${session.imported.file ? `, from the file ${session.imported.file}` : ""}` : kindOf(session), when(session.created_wall_ms), plural(session.laps, "lap"),
     session.race_laps ? `a race of ${plural(session.race_laps, "lap")}` : session.duration_ms ? `a race of ${Math.round(session.duration_ms / 60000)} minutes` : null,
     session.place ? `finished P${session.place} of ${session.cars}, as the game reported it` : null].filter(Boolean).join(" · ");
+  renderFigures();
   renderReviewLaps();
   wantTraces();
+}
+
+// the session in figures: over the whole of it, and for each run on one set of tyres
+function renderFigures() {
+  const { session, figures, laps } = review.open, host = $("rv-figures");
+  if (!figures) { host.replaceChildren(); return; }
+  const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
+  const say = (label, value, title) => { const item = el("span", ""); item.append(document.createTextNode(`${label} `), el("b", "", value)); if (title) item.title = title; return item; };
+  const line = el("div", "rv-readout");
+  line.append(say("Time driven", clock(figures.drive_ms), "Every lap with a time, the ones that do not count towards pace too"));
+  if (figures.average_ms != null) line.append(say(`Average of the ${plural(figures.counted, "lap")} that ${figures.counted === 1 ? "counts" : "count"}`, lap(figures.average_ms)));
+  if (figures.spread_ms != null) line.append(say("Spread", `±${(figures.spread_ms / 1000).toFixed(3)} s`, "The standard deviation of the laps that count"),
+    say("Within 1% of the best", `${figures.within_1pct} of ${figures.counted}`));
+  if (figures.fuel_per_lap != null) line.append(say("Fuel", `${figures.fuel_per_lap.toFixed(2)} l a lap`, "Over the laps that count, each measured from the level as the lap before it ended"));
+  const csv = el("button", "small", "Save the laps as CSV");
+  csv.type = "button";
+  csv.id = "rv-csv";
+  csv.title = "The lap table as a file a spreadsheet opens";
+  csv.onclick = saveLapsAsCsv;
+  line.append(csv);
+  const rows = figures.stints.filter((stint) => stint.laps.length > 1 || figures.stints.length > 1).map((stint) => {
+    const row = el("tr");
+    const span = stint.from_lap === stint.to_lap ? `lap ${stint.from_lap}` : `laps ${stint.from_lap} to ${stint.to_lap}`;
+    row.append(el("td", "", `${figures.stints.some((other) => other.run !== stint.run) ? `Run ${stint.run}, ` : ""}${span}`),
+      el("td", "", stint.compound || "not entered"), el("td", "", `${stint.counted} of ${stint.laps.length}`),
+      el("td", "", stint.best_ms == null ? "–" : lap(stint.best_ms)), el("td", "", stint.average_ms == null ? "–" : lap(stint.average_ms)),
+      el("td", "", stint.fuel_per_lap == null ? "–" : `${stint.fuel_per_lap.toFixed(2)} l`));
+    const drawn = el("td", "");
+    drawn.append(lapTimesDrawn(stint.laps));
+    row.append(drawn);
+    return row;
+  });
+  const parts = [line];
+  if (rows.length) {
+    const table = el("table"), head = el("tr"), top = el("thead"), body = el("tbody");
+    for (const title of ["On one set of tyres", "Tyres", "Laps that count", "Best", "Average", "Fuel a lap", "Lap times in order"]) head.append(el("th", "", title));
+    top.append(head); body.append(...rows); table.append(top, body);
+    parts.push(table);
+  }
+  host.replaceChildren(...parts);
+}
+// a run's lap times as a small line, the laps that count joined up and the others marked dim
+function lapTimesDrawn(laps) {
+  const width = 170, height = 26, pad = 4, timed = laps.filter((one) => one.ms != null), counted = timed.filter((one) => one.counts);
+  const svg = svgEl("svg", { viewBox: `0 0 ${width} ${height}`, width, height, role: "img", "aria-label": "Lap times in order, quicker laps lower" });
+  if (!timed.length) return svg;
+  const scale = counted.length ? counted : timed;
+  const low = Math.min(...scale.map((one) => one.ms)), high = Math.max(...scale.map((one) => one.ms), low + 1);
+  const x = (index) => laps.length > 1 ? pad + (width - 2 * pad) * index / (laps.length - 1) : width / 2;
+  // quicker is lower; a lap outside the range of the laps that count sits at the edge
+  const y = (ms) => pad + (height - 2 * pad) * (1 - Math.min(1, Math.max(0, (ms - low) / (high - low))));
+  let path = "";
+  laps.forEach((one, index) => { if (one.ms != null && one.counts) path += `${path ? "L" : "M"}${x(index).toFixed(1)} ${y(one.ms).toFixed(1)}`; });
+  if (path) svg.append(svgEl("path", { d: path, fill: "none", stroke: "var(--ink)", "stroke-width": 1.5, "stroke-linejoin": "round" }));
+  laps.forEach((one, index) => {
+    if (one.ms == null) return;
+    const dot = svgEl("circle", { cx: x(index), cy: y(one.ms), r: 2.2, fill: one.counts ? "var(--ink)" : "var(--dim)", opacity: one.counts ? 1 : 0.6 });
+    const title = svgEl("title"); title.textContent = `lap ${one.number}: ${lap(one.ms)}${one.counts ? "" : ", does not count"}`;
+    dot.append(title);
+    svg.append(dot);
+  });
+  return svg;
+}
+function saveLapsAsCsv() {
+  const { session, laps, sectors } = review.open, count = sectors ? sectors.count : 0;
+  const cell = (value) => { const text = value == null ? "" : String(value); return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text; };
+  const head = ["run", "lap", "time", "time_ms", "counts", "kind", "excluded", "place", "cars", "tyres", "fuel_at_end_l", ...Array.from({ length: count }, (_, index) => `s${index + 1}_ms`)];
+  const lines = [head, ...laps.map((row) => [row.run, row.number, row.duration_ms == null ? "" : lap(row.duration_ms), row.duration_ms, row.counts ? "yes" : "no", row.kind, row.excluded ? "yes" : "no",
+    row.position, row.cars, row.compound, row.fuel_level == null ? "" : row.fuel_level.toFixed(2), ...Array.from({ length: count }, (_, index) => row.sectors_ms ? row.sectors_ms[index] : "")])];
+  const name = `${[session.track, session.car].filter(Boolean).join("_").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "session"}_session-${session.id}_laps.csv`;
+  onLapFile({ name, text: lines.map((line) => line.map(cell).join(",")).join("\r\n") + "\r\n" });
 }
 
 function renderReviewLaps() {

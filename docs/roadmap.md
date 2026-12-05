@@ -647,8 +647,16 @@ the first league night, and are taken ahead of the rest (see "Next steps").
      in, down to how large its trace may unpack. Tried between two trackers in Chrome.
      Not built: a lap read straight out of a `.gt7cap` recording someone sends; the
      recording has to be played into a tracker first.
-  8. A session summary: the best sectors added up, lap time through each run on a set
-     of tyres, consistency, fuel a lap, and the lap table as CSV.
+  8. A session summary. **Built on 2026-12-05** (`figures` in `tracking/review.py`):
+     above a session's laps in Sessions, the time driven, the average of the laps that
+     count, their spread as a standard deviation, how many are within 1% of the best
+     and the fuel a lap; then a row for each run on one set of tyres with its laps,
+     compound, best, average, fuel a lap and the lap times in order as a small line.
+     **Save the laps as CSV** writes the lap table out. The best sectors added up was
+     already under the lap table. Fuel a lap is measured between the ends of
+     consecutive laps of one run, so a lap with fuel put in and a run's first lap
+     have no figure. Figures only: nothing says whether a spread is good. Tried in
+     Chrome on his sessions.
   9. A fuel estimate before a race from an earlier session at that track.
   10. Figures across sessions, on the home page (below).
   11. Laps from other drivers and rankings: with step 8.
