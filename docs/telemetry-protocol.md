@@ -346,6 +346,20 @@ figures beside them are from that day's other recordings.
 - Not seen that night: a grid start in a lobby, a timed lobby race, qualifying, a
   penalty, a pause.
 
+**Tracks lie over each other in the game's coordinates**
+
+- Positions are in each track's own frame, near its origin, so on the map (x and z)
+  the road of one track runs along another's. The first lap out of the pits at Sardegna
+  Road Track B Reverse stayed within a car's width or two of Laguna Seca's reference
+  line for fourteen seconds, and of Interlagos's for thirteen. Between layouts with a
+  sector map the longest such stretch at different venues is 315 m.
+- Height (y) tells them apart. A car on its own road is within a metre of the mapped
+  height on average (up to 4.5 m on Daytona's banking). In the false matches it was 4.4
+  m out (Interlagos), 6 to 7 m (Northern Isle) and 21 m (Laguna Seca).
+- Layouts of one venue share road at one height for up to 3.6 km (Watkins Glen), 2 km
+  (Daytona, Blue Moon Bay), 1.7 km (Grand Valley). Nothing but driving on tells those
+  apart.
+
 ## Packet kinds
 
 | Kind | Heartbeat | Size | IV mask | Adds | Status |

@@ -64,8 +64,8 @@ Nikhil's notes of that night; it is his to change.
 4. **Traces, taken further** (see step 7), starting with a session at Nikhil's laptop
    to look at Coach Dave Delta and the Traces application side by side with this one.
 5. The two items left in step 5: knowing the track before the first lap is over, and a
-   warm-up split when the room moves to another track. The first is half done: a track
-   is now known from roads driven before, at the end of the first whole lap.
+   warm-up split when the room moves to another track. Both built on 2026-12-05 (see
+   step 5).
 6. Step 6, tyres without typing. Then the rest of step 7, then 8 and 9.
 
 More feedback from the night is still to come from testers, and may change this order.
@@ -461,15 +461,34 @@ For Friday-night sprint races in a lobby (asked for on 2026-12-04, built the sam
 - **A race's length can be given while it runs**, in laps or minutes, where the game
   gives no distance and none was typed. It carries to the races that follow.
 
-Still to do here, and next in line:
+The two things left over here were built on 2026-12-05:
 
-- **Knowing the track before the first lap is over** when nothing carried it: by
-  finding, among the laps kept for this car, the one whose road the car is on. Until
-  then a race with no warm-up before it, at a track driven on an earlier night, gets
-  its lap to beat at the end of lap 1 and not at its start.
-- **A warm-up that moves to another track** without a race in between is one session
-  filed under the first track. The check on the lap to beat keeps wrong numbers off the
-  screen; the session itself should be split, as it is when the car changes.
+- **The track, known during lap 1.** With no track yet, the places the car has been
+  are set beside every road whose shape and height are known: the 34 layouts with a
+  sector map, and roads driven before under a name. When only one has been under the
+  car for twenty seconds, at its own height, that is the track, and a race with no laps
+  before it has its lap to beat from there on. The end of the lap bears the name out or
+  takes it back. On the league night's recording five sessions are named this way, 20
+  to 27 s into lap 1, all rightly.
+  - It was first tried on eight seconds and the map alone, and named Sardegna as
+    Laguna Seca: the start of that lap lay along Laguna Seca's line for fourteen
+    seconds, and along Interlagos's for thirteen. Their heights were 21 m and 4 m out,
+    where a car on its own road is within a metre on average. Hence the height and the
+    twenty seconds.
+  - **A venue with a layout whose road is not known is not named this way**: a stretch
+    of road there could be that layout's. So the Red Bull Ring (its short track is not
+    mapped), the Nürburgring and Sardegna still wait for the end of the lap, until
+    every layout there has been mapped or driven. Twelve venues have every layout
+    mapped today: Interlagos, Blue Moon Bay, Gilles-Villeneuve, Colorado Springs,
+    Daytona, Grand Valley, Northern Isle, Road Atlanta, Trial Mountain, Watkins Glen,
+    Laguna Seca and Willow Springs.
+  - Roads kept before 2026-12-05 have no heights and are not used for this. They still
+    name a track at the end of the lap.
+- **Laps that move to another track** with no race between: when the car has been
+  further than 150 m from the session's racing line for five seconds, out of the pit
+  lane, the session ends with its track and its laps and a new one of the same kind
+  takes what is driven there, told nothing about where it is. In a warm-up and in
+  practice and qualifying; a race is never ended this way.
 
 The screen for looking at a race afterwards and the delta against the best lap from
 earlier sessions, once listed here as still to do, are both built.

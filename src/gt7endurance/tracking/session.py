@@ -18,7 +18,7 @@ worked out from the first clean lap (tracking/clockrate.py).
 """
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import lru_cache
 from typing import Callable
@@ -42,7 +42,8 @@ from gt7endurance.tracking.clock import ENDED, NOT_STARTED, RUNNING, SessionCloc
 from gt7endurance.tracking.laps import KIND_START, LapEvent, LapTracker, TrackerState
 from gt7endurance.calc.stint import StintDelta, StintLap, stint_delta, suggested_life
 from gt7endurance.tracking.line import TICK_S, RacingLine, SectorTimer
-from gt7endurance.tracking.line import STEP, most_of_a_lap_of
+from gt7endurance.tracking.line import LOST_M, STEP, most_of_a_lap_of
+from gt7endurance.tracking.roads import KnownRoad, RoadFinder
 from gt7endurance.tracking.line import same_road as one_road
 from gt7endurance.tracking.pits import PitDetector, PitLane, PitService, PitVisit
 from gt7endurance.tracking.progress import LapProgress
@@ -63,6 +64,31 @@ def calibrated_layouts() -> SectorMap | None:
         return None
 
 
+@lru_cache(maxsize=None)
+def calibrated_roads() -> tuple[KnownRoad, ...]:
+    """the reference line of every layout with a sector map, as a road to be found on."""
+    layouts = calibrated_layouts()
+    if layouts is None:
+        return ()
+    ids = {slugify(track.name): track.id for track in catalog.tracks().values()}
+    return tuple(KnownRoad.of(ids[layout.slug], None, [(x, z) for x, _, z in layout.line],
+                              [y for _, y, _ in layout.line])
+                 for layout in layouts if layout.slug in ids)
+
+
+def other_layouts_there(track_id: int) -> set[int]:
+    """the other layouts of a track's venue that are not simply it the other way round."""
+    tracks = catalog.tracks()
+    track = tracks[track_id]
+
+    def road(name: str) -> str:
+        return name.removesuffix(" Reverse")
+
+    return {other.id for other in tracks.values()
+            if other.venue == track.venue and other.id != track_id
+            and road(other.name) != road(track.name)}
+
+
 GAP_EVENT_PACKETS = 60
 SILENCE_EVENT_NS = 1_000_000_000
 # the wall clock this far ahead of the monotonic one, with packets missing for as long, is sleep
@@ -80,7 +106,13 @@ START_UNDER_WAY = "joined_under_way"
 STANDING, ROLLING, FROM_PITS = "standing", "rolling", "from the pits"
 # why a session follows another by itself, where what it follows was not its own race
 RACE_OVER, ANOTHER_CAR, CAR_CHANGED = "race over", "warm-up in another car", "another car"
-AFTER_A_RACE = (RACE_OVER, ANOTHER_CAR, CAR_CHANGED)
+ANOTHER_TRACK = "another track"
+AFTER_A_RACE = (RACE_OVER, ANOTHER_CAR, CAR_CHANGED, ANOTHER_TRACK)
+# a session's laps have a racing line. this far from it for this many packets, five seconds,
+# out of the pit lane, the car is on another road: the room has moved
+ELSEWHERE_PACKETS = 300
+# how a track was named before a lap had been driven to bear it out
+CARRIED, ROAD_SO_FAR = "carried", "road so far"
 GRID_STOOD_PACKETS = 60
 GRID_MOVED_M = 12.0
 # how much longer than the packets counted a race's lap 1 has to be, by the game's time for
@@ -222,11 +254,18 @@ class SessionTracker:
         self._track_carried_from = None
         named = store.last_event(session_id, "track_identified")
         if session.track_id is not None and named is not None \
-                and named.payload.get("by") == "carried" \
+                and named.payload.get("by") in (CARRIED, ROAD_SO_FAR) \
                 and store.last_event(session_id, "track_confirmed") is None:
             # picked up again before that lap was driven
             self._track_detector = TrackDetector()
-            self._track_carried_from = named.payload.get("from_session")
+            self._track_carried_from = named.payload.get("from_session") or 0
+        # the roads the car may be on, while the track has no name and no lap is done
+        self._road_finder: RoadFinder | None = None
+        self._roads_tried = session.track_id is not None
+        # packets in a row a long way from this session's racing line, and whether that
+        # has been taken for another track
+        self._elsewhere = 0
+        self.another_track = False
         self._tyres = TyreAccumulator()
         self._progress = LapProgress()
         self._pits = PitDetector()
@@ -536,6 +575,8 @@ class SessionTracker:
                 self._recorder.lost()
             self._calibrate_clock(laps, elapsed_ms)
             self._choose_reference(traces)
+            # a lap is done: what names the track now is the lap
+            self._road_finder, self._roads_tried = None, True
             if self._live is not None:
                 self._live.lap_started() if laps[-1].boundary_observed else self._live.lost()
             if self.on_lap is not None:
@@ -562,6 +603,9 @@ class SessionTracker:
         if service is not None:
             self._record_stop(service, elapsed_ms)
         self._follow_line(sample, elapsed_ms)
+        if self.superseded:
+            return
+        self._follow_roads(sample, elapsed_ms)
 
         if self._last_touch_ns is None or sample.received_ns - self._last_touch_ns >= TOUCH_INTERVAL_NS:
             self.store.touch(self.session_id)
@@ -604,6 +648,7 @@ class SessionTracker:
         except ValueError:
             self._read_a_lap_of_the_road(path, elapsed_ms)
             return {}
+        self._line = replace(self._line, heights=tuple(round(y, 2) for *_, y in trace[::STEP]))
         self.store.set_racing_line(self.session_id, self._line.as_dict(), laps[0].lap_number,
                                    elapsed_ms)
         self._read_the_road(elapsed_ms)
@@ -663,6 +708,8 @@ class SessionTracker:
             self._line_index = index
         was_in_pit = self._lane.in_pit
         visit = self._lane.process(sample, offset, index)
+        if self._gone_elsewhere(sample, offset):
+            return
         flags = []
         if self._lane.in_pit or was_in_pit:
             flags.append("pit")
@@ -684,6 +731,52 @@ class SessionTracker:
             self._notify("in the pit lane")
         if visit is not None:
             self._record_visit(visit, elapsed_ms)
+
+    def _gone_elsewhere(self, sample: TelemetrySample, offset: float | None) -> bool:
+        """laps with no race on that have left the road this session's laps were on: the
+        room has moved to another track, and what is driven there is another session's.
+        a race is not looked at: it does not move, and nothing should end one by mistake."""
+        far = offset is not None and offset > LOST_M and not self._lane.in_pit \
+            and not sample.packet.loading
+        self._elsewhere = self._elsewhere + 1 + sample.missed_before if far else 0
+        if self._elsewhere < ELSEWHERE_PACKETS or self.on_new_grid is None \
+                or (self.config.mode == RACE and not self.warm_up):
+            return False
+        self.another_track = self.superseded = True
+        self.on_new_grid(self, sample)
+        return True
+
+    def _follow_roads(self, sample: TelemetrySample, elapsed_ms: int) -> None:
+        """with no track yet and the first lap under way: the road the car is on, if it
+        is one driven before or one with a sector map. the end of the lap bears it out."""
+        p = sample.packet
+        if self.track_id is not None or self._roads_tried or p.lap_count < 1 or p.paused \
+                or p.loading or self._lane.in_pit:
+            return
+        if self._road_finder is None:
+            # only roads whose height is known: on the map alone, a straight of one track
+            # can lie along another's for a kilometre
+            self._road_finder = RoadFinder([*calibrated_roads(), *(
+                KnownRoad.of(track_id, session_id, [(x, z) for x, z, *_ in points], heights)
+                for track_id, session_id, points, heights in self.store.roads(self.session_id)
+                if heights)])
+        found = self._road_finder.feed(*p.position, 1 + sample.missed_before)
+        if found is None:
+            self._roads_tried = not self._road_finder.open
+            return
+        if not other_layouts_there(found.track_id) <= self._road_finder.tracks:
+            # a layout of this venue whose road is not known cannot be ruled out: it may
+            # share this stretch. the lap will say
+            self._road_finder, self._roads_tried = None, True
+            return
+        # the detector has watched this lap from its start, and goes on to judge it
+        detector = self._track_detector
+        evidence = {"by": ROAD_SO_FAR}
+        if found.session_id is not None:
+            evidence["from_session"] = found.session_id
+        self._set_track(found.track_id, evidence, elapsed_ms)
+        self._track_detector, self._track_carried_from = detector, found.session_id or 0
+        self._road_finder, self._roads_tried = None, True
 
     def _record_visit(self, visit: PitVisit, elapsed_ms: int) -> None:
         """a pass through the pit lane has ended: add it to its stop, or record a stop for it."""
@@ -1054,7 +1147,7 @@ class SessionTracker:
         if self.clock.status == RUNNING:
             self._choose_reference()
         self._notify(f"track: {track.name if track else f'unknown (id {track_id})'}")
-        if evidence.get("by") != "carried":
+        if evidence.get("by") not in (CARRIED, ROAD_SO_FAR):
             self._name_the_same_road(elapsed_ms)
 
     def _drop_track(self, payload: dict, elapsed_ms: int | None) -> None:
@@ -1078,7 +1171,7 @@ class SessionTracker:
             self._name_the_same_road(elapsed_ms)
             return
         roads = self.store.roads(self.session_id)
-        on = [(track_id, session_id) for track_id, session_id, points in roads
+        on = [(track_id, session_id) for track_id, session_id, points, _ in roads
               if one_road(self._line.points, points)]
         if carried is not None:
             here = [session_id for track_id, session_id in on if track_id == self.track_id]
@@ -1088,7 +1181,7 @@ class SessionTracker:
                 self._track_detector = self._track_carried_from = None
                 self._name_the_same_road(elapsed_ms)
                 return
-            if not any(track_id == self.track_id for track_id, _, _ in roads):
+            if not any(track_id == self.track_id for track_id, *_ in roads):
                 # no lap kept there to set this one beside: it stands as carried
                 return
             self._drop_track({"was": self.track_id, "why": "the laps here are on another road",
@@ -1104,7 +1197,7 @@ class SessionTracker:
         if carried is None or len(path) < 2 or (
                 self._track_detector is not None and self.track_id in self._track_detector.known):
             return
-        roads = [(session_id, points) for track_id, session_id, points
+        roads = [(session_id, points) for track_id, session_id, points, _
                  in self.store.roads(self.session_id) if track_id == self.track_id]
         if not roads:
             return
@@ -1138,7 +1231,7 @@ class SessionTracker:
         """the track of the session this one follows on the same console, to go by until
         the first lap here has been driven: that lap confirms it, names another, or drops it."""
         if track_id in catalog.tracks():
-            self._set_track(track_id, {"by": "carried", "from_session": from_session}, None)
+            self._set_track(track_id, {"by": CARRIED, "from_session": from_session}, None)
             self._track_detector, self._track_carried_from = TrackDetector(), from_session
 
     def follow(self, session_id: int, why: str) -> None:

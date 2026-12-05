@@ -442,9 +442,10 @@ class Store:
             self._event(session_id, elapsed_ms, "track_identified",
                         {"track_id": track_id, "name": name, **payload})
 
-    def roads(self, not_session: int) -> list[tuple[int, int, list]]:
+    def roads(self, not_session: int) -> list[tuple[int, int, list, list]]:
         """the roads driven before under a name: for each track that a session with a
-        racing line was at, the track, the newest such session and its line's points."""
+        racing line was at, the track, the newest such session, its line's points and
+        their heights (none in a line kept before heights were)."""
         rows = self._db.execute(
             "select id, track_id, racing_line from sessions where track_id is not null"
             " and racing_line is not null and id != ? order by id desc", (not_session,)).fetchall()
@@ -452,7 +453,8 @@ class Store:
         for row in rows:
             if row["track_id"] not in seen:
                 seen.add(row["track_id"])
-                out.append((row["track_id"], row["id"], json.loads(row["racing_line"])["points"]))
+                line = json.loads(row["racing_line"])
+                out.append((row["track_id"], row["id"], line["points"], line.get("heights", [])))
         return out
 
     def unnamed_roads(self, not_session: int) -> list[tuple[int, list]]:

@@ -125,7 +125,8 @@ from gt7endurance import catalog
 from gt7endurance.tracking import practice, review
 from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.session import (
-    ANOTHER_CAR, CAR_CHANGED, RACE_OVER, STANDING, SessionTracker, lap_in_progress,
+    ANOTHER_CAR, ANOTHER_TRACK, CAR_CHANGED, RACE_OVER, STANDING, SessionTracker,
+    lap_in_progress,
 )
 from gt7endurance.tracking.settings import LOBBY_CONDITIONS, describe, parse as parse_settings
 from gt7endurance.web.share import ShareServer, lan_address
@@ -491,13 +492,13 @@ class Server:
         if config.mode == RACE and old.config.mode == RACE:
             # a race begun again starts on what it started on
             on_now = tyre_rules.fitted(sets, 1, 1)
-        if why in (RACE_OVER, WARM_UP_OVER, ANOTHER_CAR, CAR_CHANGED):
+        if why in (RACE_OVER, WARM_UP_OVER, ANOTHER_CAR, CAR_CHANGED, ANOTHER_TRACK):
             # another race, quite possibly in another car at another track: nothing about
             # the tyres is taken for granted
             on_now = None
         session = self.create(config, stored.race_settings, stored.tyre_life,
                               None if on_now is None else on_now.compound)
-        if old.track_id is not None and why != RACE_OVER:
+        if old.track_id is not None and why not in (RACE_OVER, ANOTHER_TRACK):
             # the laps before were driven where what follows them will be, as a rule: the
             # room a warm-up was in is the room its race is in. the first lap checks it
             session.carry_track(old.track_id, old.session_id)
@@ -507,7 +508,8 @@ class Server:
         for answer in ("practice_used", "practice_declined"):
             given = self.store.last_event(old.session_id, answer)
             if given is not None and config.mode == RACE and old.config.mode == RACE \
-                    and why not in (RACE_OVER, WARM_UP_OVER, ANOTHER_CAR, CAR_CHANGED):
+                    and why not in (RACE_OVER, WARM_UP_OVER, ANOTHER_CAR, CAR_CHANGED,
+                                    ANOTHER_TRACK):
                 self.store.log_event(session.session_id, answer, given.payload)
         return session
 
@@ -539,7 +541,8 @@ class Server:
                            if old.warm_up else
                            "back on the grid before a lap was done: waiting for the start again"})
             else:
-                why = (WARM_UP_OVER if forming else ANOTHER_CAR) if old.warm_up \
+                why = ANOTHER_TRACK if old.another_track \
+                    else (WARM_UP_OVER if forming else ANOTHER_CAR) if old.warm_up \
                     else RACE_OVER if old.config.mode == RACE and self.outlook().finished \
                     else CAR_CHANGED if another else "race restarted"
                 new = self.follow_on(old, why)
@@ -553,6 +556,9 @@ class Server:
                     RACE_OVER: f"race over: session {old.session_id} ended with "
                                f"{plural_laps(recorded)}, and session {new.session_id} is "
                                f"waiting for whatever comes next",
+                    ANOTHER_TRACK: f"the room has moved to another track: session "
+                                   f"{old.session_id} ended with {plural_laps(recorded)}, and "
+                                   f"session {new.session_id} takes the laps here",
                     CAR_CHANGED: f"out in another car: session {old.session_id}, in the last "
                                  f"one, ended with {plural_laps(recorded)}, and session "
                                  f"{new.session_id} takes what is driven in this one",

@@ -95,6 +95,9 @@ class RacingLine:
     # how many of the sectors make up each of the game's own, in order; empty when the
     # game's boundaries are not known for this layout
     groups: tuple[int, ...] = ()
+    # how high the road is at each point, in the game's own terms; empty in lines kept
+    # before heights were. two tracks can lie over each other on the map and not in height
+    heights: tuple[float, ...] = ()
 
     @property
     def sectors(self) -> int:
@@ -203,12 +206,14 @@ class RacingLine:
         out = {"points": [list(p) for p in self.points], "gates": [list(g) for g in self.gates]}
         if self.groups:
             out["groups"] = list(self.groups)
+        if self.heights:
+            out["heights"] = list(self.heights)
         return out
 
     @classmethod
     def from_dict(cls, data: dict) -> "RacingLine":
         return cls(tuple(tuple(p) for p in data["points"]), tuple(tuple(g) for g in data["gates"]),
-                   tuple(data.get("groups", ())))
+                   tuple(data.get("groups", ())), tuple(data.get("heights", ())))
 
 
 @dataclass(frozen=True)

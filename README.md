@@ -295,6 +295,10 @@ packets since the counter moved.) Around that:
 - **Another car.** A session is one car's. When the car changes with laps recorded,
   the session ends under the car they were driven in and a new one of the same kind
   takes what follows, in a race night, a warm-up or practice alike.
+- **Another track.** Laps with no race on belong to the road they were driven on. When
+  the room moves and the car has been well away from the session's racing line for
+  five seconds, the session ends with its track and its laps, and a new one takes the
+  laps driven there. A race is never ended this way.
 - **A race with no length.** If the game gives no distance and you typed none, the
   headline asks how long the race is, in laps or minutes, and counts down from then
   on. A length you gave holds for every race of the night without making races of the
@@ -572,6 +576,17 @@ carried from a warm-up into its race is borne out, or dropped, the same way at t
 of lap 1. Layouts that share all but a twentieth of their road, a chicane taken or
 not, cannot be told apart like this; if two fit, nothing is named.
 
+**During the first lap**, before any of that can be said, the tracker looks for the
+road the car is on among those whose shape and height it knows: the layouts with a
+sector map, and roads driven before under a name. When one, and only one, has been
+under the car for twenty seconds at its own height, the track is named from it, and a
+race with no laps before it has its lap to beat from there. The end of the lap bears
+the name out or takes it back. Two things hold it back on purpose. On the map alone,
+tracks lie over each other: one recorded lap at Sardegna ran along Laguna Seca's line
+for fourteen seconds, 21 m below it, which is why the height has to agree. And at a
+venue with a layout whose road is not known, a stretch of road could be that
+layout's, so nothing is named there until the lap is done.
+
 **After a game update that adds cars or tracks**, from the project folder:
 
 ```bash
@@ -704,6 +719,7 @@ src/gt7endurance/tracking/
     session.py      clock + laps + storage for one session
     track.py        track recognition from position
     line.py         the racing line of one lap: sector gates, distance from the line
+    roads.py        which known road the car is on, while its first lap is being driven
     layout.py       which calibrated layout a whole lap was driven on, and where it crossed its sectors
     trace.py        every packet of a lap, and how it is packed for storage
     delta.py        ahead of or behind a reference lap at the place the car is
@@ -746,7 +762,7 @@ src/gt7endurance/web/
     phone.html      the phone page
 calibration/        the 34 laps the sector map was built from
 packaging/          pyinstaller recipe and a check for built apps
-tests/              747 tests and an eight-hour simulated race, fixtures (including a
+tests/              758 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why
