@@ -21,6 +21,7 @@ stream simply carries on unchanged it settles for that.
 """
 
 import asyncio
+import errno
 import os
 import time
 from typing import Callable
@@ -79,7 +80,12 @@ class TelemetryReceiver:
         rebind_delay_s: float = REBIND_DELAY_S,
         on_datagram: Callable[[bytes, int], None] | None = None,
         clock_ns: Callable[[], int] = time.monotonic_ns,
+        relayed: bool = False,
     ):
+        # relayed: another program on this computer holds the game's port, asks the console
+        # for telemetry itself and passes each packet on to telemetry_port. nothing is asked
+        # of the console from here, and a packet is taken from whoever sends it
+        self.relayed = relayed
         self.console_ip = console_ip
         self.pipeline = pipeline
         self.kind = kind
@@ -98,6 +104,8 @@ class TelemetryReceiver:
         self.handler_errors = 0
         self.binds = 0
         self.last_error: str | None = None
+        # another program holds the port, which is not the same as a network that is down
+        self.port_taken = False
         self.local_port: int | None = None
         # the size of the last datagram from the console, which says what kind it is sending
         self.receiving_size: int | None = None
@@ -124,7 +132,7 @@ class TelemetryReceiver:
         """receive until stop() is called. rebinds the socket if it is lost."""
         loop = asyncio.get_running_loop()
         self._wake = asyncio.Event()
-        self._stopping = False
+        # stop() may have been called before this began to run: it still holds
 
         while not self._stopping:
             self._lost = False
@@ -135,15 +143,18 @@ class TelemetryReceiver:
                 )
             except OSError as exc:
                 self._on_socket_error(exc)
+                self.port_taken = exc.errno == errno.EADDRINUSE or getattr(exc, "winerror", None) == 10048
                 await self._sleep(self.rebind_delay_s)
                 continue
 
+            self.port_taken = False
             self._transport = transport
             self.local_port = transport.get_extra_info("sockname")[1]
             self.binds += 1
             try:
                 while not self._stopping and not self._lost:
-                    self._send_heartbeat()
+                    if not self.relayed:
+                        self._send_heartbeat()
                     await self._sleep(self.heartbeat_interval_s)
             finally:
                 transport.close()
@@ -188,7 +199,7 @@ class TelemetryReceiver:
         return self.kind
 
     def _on_datagram(self, data: bytes, addr) -> None:
-        if addr[0] != self.console_ip:
+        if not self.relayed and addr[0] != self.console_ip:
             self.ignored_sources += 1
             return
         now_ns = self.clock_ns()

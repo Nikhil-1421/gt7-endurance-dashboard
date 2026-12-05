@@ -153,6 +153,29 @@ at the top says so. A different console is offered, not followed. **Find the PS5
 appears in the header whenever data is not arriving, and says what it found: the
 address is right and the console is on or in rest mode, or nothing answered.
 
+### Beside SimHub or another program that reads the game
+
+The game sends telemetry to port 33740 of whichever computer asked for it, and one
+program on a computer can hold that port. When another program has it the tracker
+cannot open it; the dashboard says so, with a button, and does not sit silent.
+
+The way round is for the other program to pass each packet on. SimHub does: its Gran
+Turismo 7 settings have UDP forwarding, to an address and port (`127.0.0.1`, `33741`).
+On the start screen **Telemetry comes** is then set to **through another program**, with
+that port. Every command that takes `"ip"` takes `"relay_port"` in its place. In that
+mode the tracker sends no heartbeat and looks for no console; it listens on the port
+and takes a packet from whoever sends it, since it is the decryption and the packet's
+magic that say what is the game's and what is not. The recording keeps each packet as
+it arrived.
+
+Two things follow. The tracker gets whichever packet the other program asked the game
+for: with the short one there is no lap clock (the race clock is put right at the end
+of lap 1 and not from the start) and no steering. And the other program has to pass
+packets on unchanged; if it does not, they are counted as refused and the dashboard
+says that something other than the game's telemetry is arriving. Neither has been seen
+with SimHub itself yet: the tests and a trial run used a stand-in that holds the port
+and forwards.
+
 ### Arranging the dashboard
 
 The dashboard is a grid of widgets, 12 columns across. **A widget is moved by
@@ -799,7 +822,7 @@ src/gt7endurance/web/
     phone.html      the phone page
 calibration/        the 34 laps the sector map was built from
 packaging/          pyinstaller recipe and a check for built apps
-tests/              776 tests and an eight-hour simulated race, fixtures (including a
+tests/              782 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why

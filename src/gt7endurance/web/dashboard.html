@@ -458,6 +458,8 @@ dialog.review[open] { display: flex; flex-direction: column; }
     <div class="panel">
       <div class="fields">
         <label>PS5 address<input id="ip" inputmode="decimal" placeholder="found for you, or 192.168.1.42" autocomplete="off"></label>
+        <label id="relay-field" class="hidden" title="The port the other program passes the game's telemetry on to, on this computer. In SimHub: Gran Turismo 7's game settings, UDP forwarding, to 127.0.0.1 and this port.">Port the other program forwards to<input id="relay-port" inputmode="numeric" value="33741" autocomplete="off"></label>
+        <label title="Only one program on a computer can receive the game's telemetry. If another one already does, such as SimHub, it can pass each packet on to this tracker.">Telemetry comes<select id="via"><option value="ps5">straight from the PS5</option><option value="relay">through another program (SimHub)</option></select></label>
         <label id="hours-field">Race length, hours<input id="hours" inputmode="numeric" value="8"></label>
         <label id="minutes-field"><span id="minutes-label">and minutes</span><input id="minutes" inputmode="numeric" value="0"></label>
         <label id="laps-field" title="A race of a set number of laps needs nothing typed: the game says how many. Fill this in only to say so yourself.">or laps, read from the game<input id="race-laps" inputmode="numeric" placeholder="lap races: leave blank" autocomplete="off"></label>
@@ -471,6 +473,7 @@ dialog.review[open] { display: flex; flex-direction: column; }
         <span class="hint" id="find-note">Asks this network which PlayStation is on it, so the address need not be typed.</span>
         <span class="row" id="find-choices"></span>
       </div>
+      <p class="hint hidden" id="relay-note" style="margin-top: 12px;">The game sends its telemetry to one port, and only one program on a computer can receive it. With SimHub running here, leave SimHub to receive it: in SimHub open Gran Turismo 7's game settings, turn on UDP forwarding, and set it to 127.0.0.1 and the port above. The tracker then listens on that port, asks the PS5 for nothing, and does not need its address. Start SimHub first.</p>
     </div>
     <div class="panel">
       <div class="row" style="align-items: center;"><span class="eyebrow">Race settings</span><button class="small" type="button" id="settings-open">Enter the race's settings</button></div>
@@ -1916,7 +1919,7 @@ function render() {
   $("pit-pill").classList.toggle("hidden", !state?.live?.in_pit);
   // shown only when the tracker says it could not: an older tracker says nothing either way
   $("sleep-pill").classList.toggle("hidden", !state || app.sample || state.session.status === "ended" || state.link.kept_awake !== null);
-  $("find-ps5").classList.toggle("hidden", !state || app.sample || !app.child || state.link.status === "connected");
+  $("find-ps5").classList.toggle("hidden", !state || app.sample || !app.child || state.link.status === "connected" || state.link.relay_port != null);
   watchLink(state);
   renderTrackPick(state);
   const shareUrl = state && !app.sample ? state.share?.url : null;
@@ -1940,6 +1943,8 @@ function render() {
   $("track").textContent = session.track ? `  at ${session.track}` : "  track not identified yet";
 
   const linkWords = { connected: "live", stale: "data stale", disconnected: "no data from the PS5", waiting: "waiting for the PS5", detached: "not connected", stopped: "tracker stopped" };
+  // with another program passing the telemetry on, it is that port there is or is not data on
+  if (link.relay_port != null) Object.assign(linkWords, { connected: `live, through port ${link.relay_port}`, disconnected: `no data on port ${link.relay_port}`, waiting: `waiting for data on port ${link.relay_port}` });
   $("link-pill").className = `pill ${link.status}`;
   $("link-text").textContent = link.status === "connected" || link.age_ms == null
     ? linkWords[link.status] : `${linkWords[link.status]}, last packet ${(link.age_ms / 1000).toFixed(1)} s ago`;
@@ -2086,7 +2091,20 @@ function render() {
   $("counters").textContent = `${link.accepted.toLocaleString()} packets${link.packet ? ` (${link.packet}${link.asking && link.asking !== link.packet ? `, asking for ${link.asking}` : ""})` : ""}, ${link.missed} missed, ${link.rejected} rejected`;
   // the same in the header, where it can be read without scrolling to the foot of the page
   $("link-pill").title = $("counters").textContent;
-  if (link.last_error && !link.bound) {
+  if (link.port_taken && !link.bound) {
+    // said once, not every second: the button in it has to stay put to be pressed
+    if (app.portError !== "taken") {
+      app.portError = "taken";
+      if (link.relay_port != null) banner(`Another program on this computer is already using port ${link.port}. Choose another port, both in the program that forwards the telemetry and here.`, true);
+      else banner(`Another program on this computer is using port ${link.port}, which is where the game sends its telemetry, so the tracker is receiving nothing. If it is SimHub, leave it running: in SimHub open Gran Turismo 7's game settings, turn on UDP forwarding to 127.0.0.1 and port 33741, then press the button. Otherwise close the other program and the tracker carries on by itself.`, true,
+        [actionButton("Listen on port 33741", () => {
+          $("via").value = "relay"; $("relay-port").value = "33741";
+          store.set("via", "relay"); store.set("relay-port", "33741");
+          showVia(); banner(""); app.portError = false;
+          send({ cmd: "console", relay_port: 33741 });
+        }, "primary")]);
+    }
+  } else if (link.last_error && !link.bound) {
     app.portError = true;
     banner(`The tracker cannot open the telemetry port: ${link.last_error}. Is another tracker running?`, true);
   } else if (app.portError && link.bound) {
@@ -2257,6 +2275,11 @@ function onMessage(message) {
   } else if (message.type === "hello") {
     const handler = app.onNextHello || onHello;
     app.onNextHello = null;
+    // a tracker already following a session says where from: a page with no memory of the
+    // choice, in another browser say, carries on from there and not from an empty form
+    const from = message.listening;
+    if (from && from.relay_port != null) { $("via").value = "relay"; $("relay-port").value = String(from.relay_port); showVia(); }
+    else if (from && from.ip) { $("via").value = "ps5"; $("ip").value = from.ip; showVia(); }
     handler(message);
   } else if (message.type === "consoles") {
     onConsoles(message);
@@ -2284,11 +2307,23 @@ function onMessage(message) {
     else banner(message.message, true);
   }
 }
+// where the telemetry is to come from: the console, or a port another program passes it on to
+const relaying = () => $("via").value === "relay";
+const PORT = /^\d{4,5}$/;
+const source = () => relaying() ? { relay_port: $("relay-port").value.trim() } : { ip: $("ip").value.trim() };
+const haveSource = () => relaying() ? PORT.test($("relay-port").value.trim()) : Boolean($("ip").value.trim());
+function showVia() {
+  const relay = relaying();
+  $("ip").closest("label").classList.toggle("hidden", relay);
+  $("find-button").closest(".row").classList.toggle("hidden", relay);
+  $("relay-field").classList.toggle("hidden", !relay);
+  $("relay-note").classList.toggle("hidden", !relay);
+}
 function sessionRequest() {
   const minutes = (parseInt($("hours").value, 10) || 0) * 60 + (Number($("minutes").value) || 0);
   const expected = parseLap($("expected").value);
   const mode = app.formMode || "race";
-  const request = { cmd: "new", mode, ip: $("ip").value.trim(), start_now: mode === "race" && $("start-now").checked };
+  const request = { cmd: "new", mode, ...source(), start_now: mode === "race" && $("start-now").checked };
   // a lap race needs no time, and the laps can be left for the game to say
   const raceLaps = parseInt($("race-laps").value, 10);
   if (mode === "qualifying") { const length = Number($("quali-minutes").value) || 0; if (length > 0) request.minutes = length; }
@@ -2302,14 +2337,13 @@ function sessionRequest() {
   return request;
 }
 function onHello(hello) {
-  const ip = $("ip").value.trim();
   const running = hello.running_session;
   if (!running) { send(sessionRequest()); return; }
   const what = `Session ${running.id} is still running${running.car ? `: ${running.car}` : ""}${running.track ? ` at ${running.track}` : ""}, ${plural(running.laps, "lap")} recorded.`;
-  if (app.autoResume) { send({ cmd: "resume", ip }); return; }
+  if (app.autoResume) { send({ cmd: "resume", ...source() }); return; }
   banner(what, false, [
-    actionButton("Carry on with it", () => { banner(""); send({ cmd: "resume", ip }); }, "primary"),
-    actionButton("End it and start the new one", () => { banner(""); send({ cmd: "resume", ip }); send({ cmd: "end" }); send(sessionRequest()); }),
+    actionButton("Carry on with it", () => { banner(""); send({ cmd: "resume", ...source() }); }, "primary"),
+    actionButton("End it and start the new one", () => { banner(""); send({ cmd: "resume", ...source() }); send({ cmd: "end" }); send(sessionRequest()); }),
   ]);
 }
 
@@ -2456,23 +2490,39 @@ function onConsoles(result) {
 // with no data for ten seconds the app looks once by itself, then at most once a minute
 function watchLink(state) {
   const now = performance.now();
-  if (app.sample || !app.child || !state || state.link.status === "connected" || state.session.status === "ended") { app.linkDownSince = null; return; }
+  if (app.sample || !app.child || !state || state.link.status === "connected" || state.session.status === "ended") {
+    app.linkDownSince = null;
+    if (app.relayHint) { app.relayHint = false; banner(""); }
+    return;
+  }
   app.linkDownSince ??= now;
+  if (state.link.relay_port != null) {
+    // there is no console to look for: what can be said is what is or is not arriving on the port
+    const link = state.link;
+    if (now - app.linkDownSince >= 10_000 && !app.relayHint && link.bound) {
+      app.relayHint = true;
+      banner(link.accepted === 0 && link.rejected > 0
+        ? `Something is arriving on port ${link.port}, but it is not Gran Turismo 7's telemetry as the game sends it: ${link.rejected.toLocaleString()} packets refused. The program passing it on has to send each packet on unchanged.`
+        : `Nothing is arriving on port ${link.port}. Check that SimHub is running with Gran Turismo 7 chosen and is itself receiving, and that its UDP forwarding is on, to 127.0.0.1 and port ${link.port}.`, true);
+    }
+    return;
+  }
   if (now - app.linkDownSince >= 10_000 && (app.lastFind == null || now - app.lastFind >= 60_000)) askForConsoles(false);
 }
 
 async function startTracker(autoResume = false) {
   const desktop = app.desktop;
   // with no address typed, the network is asked first
-  if (!$("ip").value.trim() && !autoResume && !(await findConsole())) return;
+  if (!relaying() && !$("ip").value.trim() && !autoResume && !(await findConsole())) return;
   const ip = $("ip").value.trim();
   const request = sessionRequest();
-  if (!ADDRESS.test(ip)) { $("setup-note").textContent = "Press Find my PS5, or enter its address: four numbers separated by dots."; return; }
+  if (relaying() && !haveSource()) { $("setup-note").textContent = "Enter the port the other program forwards the telemetry to: a number such as 33741."; return; }
+  if (!relaying() && !ADDRESS.test(ip)) { $("setup-note").textContent = "Press Find my PS5, or enter its address: four numbers separated by dots."; return; }
   // a race length may be left out: a lap race gets its length from the game
   if (request.minutes != null && !(request.minutes > 0 && request.minutes <= 1440)) { $("setup-note").textContent = request.mode === "qualifying" ? "Qualifying length must be between 1 minute and 24 hours, or left blank." : "Race length must be between 1 minute and 24 hours, or left at zero for a race of a set number of laps."; return; }
   if (request.mode === "race" && $("race-laps").value.trim() && !(request.laps > 0 && request.laps <= 2000)) { $("setup-note").textContent = "Laps must be a number from 1 to 2000, or left blank."; return; }
   if (Number.isNaN(parseLap($("expected").value))) { $("setup-note").textContent = "Write the expected lap time like 1:15.0, or leave it empty."; return; }
-  for (const id of ["ip", "hours", "minutes", "expected", "folder", "compound"]) store.set(id, $(id).value);
+  for (const id of ["ip", "via", "relay-port", "hours", "minutes", "expected", "folder", "compound"]) store.set(id, $(id).value);
   $("setup-note").textContent = "";
   app.autoResume = autoResume;
   try {
@@ -2654,7 +2704,9 @@ $("life-down").onclick = () => nudgeLife(-1);
 $("life-up").onclick = () => nudgeLife(1);
 $("life-input").onchange = () => { const laps = parseInt($("life-input").value, 10); setLife(laps >= 1 ? laps : null); $("life-input").blur(); };
 $("s-stops-use").onclick = () => { $("c-stops").value = String(app.state?.stint?.stops_needed ?? 0); $("c-loss").focus(); askCalculator(); };
-for (const id of ["ip", "hours", "minutes", "expected", "folder", "compound"]) $(id).value = store.get(id, $(id).value);
+for (const id of ["ip", "via", "relay-port", "hours", "minutes", "expected", "folder", "compound"]) $(id).value = store.get(id, $(id).value);
+$("via").onchange = showVia;
+showVia();
 for (const button of $("mode-picks").children) button.onclick = () => setMode(button.dataset.mode);
 setMode(store.get("mode", "race"));
 // practice or qualifying is over: the race takes over on the same console, nothing typed again
@@ -3287,10 +3339,10 @@ if (desktop?.fs) {
   desktop.window.setOptions({ width: 1240, height: 820, minWidth: 880, minHeight: 600, backgroundColor: "#14161a" }).catch(() => {});
   render();
   const permission = await desktop.permissions.state("full-access").catch(() => "prompt");
-  if (permission === "granted" && $("ip").value.trim()) {
+  if (permission === "granted" && haveSource()) {
     $("setup-note").textContent = "Checking for a session that is still running…";
     startTrackerIfSessionRunning();
-  } else if (permission === "granted") {
+  } else if (permission === "granted" && !relaying()) {
     // first use: look for the console without being asked
     findConsole();
   }
@@ -3308,7 +3360,7 @@ if (desktop?.fs) {
 async function startTrackerIfSessionRunning() {
   app.onNextHello = (hello) => {
     $("setup-note").textContent = "";
-    if (hello.running_session) { send({ cmd: "resume", ip: $("ip").value.trim() }); return; }
+    if (hello.running_session) { send({ cmd: "resume", ...source() }); return; }
     const child = app.child;
     app.child = null;
     child?.kill().catch(() => {});

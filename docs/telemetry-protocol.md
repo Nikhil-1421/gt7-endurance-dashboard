@@ -35,6 +35,7 @@ this table against it by hand.
 | --- | --- | --- |
 | Heartbeat destination | UDP port 33739 on the console | corroborated (S1, S2) |
 | Telemetry arrives on | UDP port 33740 on the machine that sent the heartbeat | corroborated (S1, S2) |
+| Programs that can receive it | one a computer: the port cannot be changed in the game, so a second program has to be passed the packets by the first (SimHub's UDP forwarding), which this tracker takes on a port of its choosing | SimHub's own documentation; not yet seen with SimHub |
 | Heartbeat payload | one ASCII byte naming the packet kind: `A`, `B` or `~` | corroborated (S1, S5) |
 | Packet rate | 60000/1001 ≈ 59.94 per second. Sources say 60. | measured |
 | Stream stops without heartbeats | after about 1000 packets, roughly 16 s | corroborated (S1, S5) |

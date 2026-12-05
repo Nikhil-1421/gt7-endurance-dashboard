@@ -283,6 +283,43 @@ def test_bind_failure_is_retried_until_the_port_is_free():
     run(scenario)
 
 
+def test_a_port_another_program_holds_is_known_to_be_taken():
+    async def scenario():
+        blocker = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        blocker.bind((LOOPBACK, 0))
+        async with Harness(telemetry_port=blocker.getsockname()[1]) as h:
+            await until(lambda: h.receiver.socket_errors >= 1)
+            assert h.receiver.port_taken and h.receiver.local_port is None
+            blocker.close()
+            await until(lambda: h.receiver.binds == 1)
+            assert not h.receiver.port_taken
+
+    run(scenario)
+
+
+def test_telemetry_passed_on_by_another_program_is_taken_and_the_console_is_asked_for_nothing():
+    async def scenario():
+        async with Harness(relayed=True) as h:
+            port = await h.bound()
+            # the program passing it on is not the console, and sends from a port of its own
+            relay = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            relay.bind((LOOPBACK, 0))
+            for packet_id in (100, 101, 102):
+                relay.sendto(build_datagram(packet_id=packet_id), (LOOPBACK, port))
+            await until(lambda: len(h.samples) == 3)
+            assert [s.packet.packet_id for s in h.samples] == [100, 101, 102]
+            assert h.receiver.ignored_sources == 0
+            # what is not the game's telemetry is refused, and counted
+            relay.sendto(b"not a packet", (LOOPBACK, port))
+            await until(lambda: h.pipeline.stats.datagrams == 4)
+            assert len(h.samples) == 3
+            relay.close()
+            await asyncio.sleep(0.1)
+            assert h.console.drain() == [] and h.receiver.heartbeats_sent == 0
+
+    run(scenario)
+
+
 def test_stop_ends_the_run_and_releases_the_port():
     async def scenario():
         harness = Harness()
@@ -294,6 +331,19 @@ def test_stop_ends_the_run_and_releases_the_port():
         again = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         again.bind((LOOPBACK, port))
         again.close()
+
+    run(scenario)
+
+
+def test_a_receiver_stopped_before_it_has_begun_does_not_run():
+    async def scenario():
+        harness = Harness()
+        task = asyncio.create_task(harness.receiver.run())
+        # stopped in the same breath it was started in, as when one console is given up for another
+        harness.receiver.stop()
+        await asyncio.wait_for(task, timeout=2.0)
+        assert harness.receiver.binds == 0
+        harness.console.close()
 
     run(scenario)
 

@@ -43,6 +43,24 @@ back.
 5. **Phone** shows an address and a code for following the race on a phone on the same
    Wi-Fi, and for picking tyres in the pits.
 
+## If you use SimHub, or anything else that reads GT7
+
+The game sends its telemetry to one port, and only one program on a computer can
+receive it. If SimHub is running, the tracker gets nothing, and says so at the top of
+the dashboard. Both can run together:
+
+1. In SimHub, open the settings for Gran Turismo 7 and turn on **UDP forwarding**, to
+   address `127.0.0.1` and port `33741`.
+2. Start SimHub first, with Gran Turismo 7 chosen, so that it is the one receiving.
+3. In the tracker, press **Listen on port 33741** in the message at the top; or, on the
+   start screen, set **Telemetry comes** to **through another program (SimHub)** before
+   pressing **Start tracking**. The PS5's address is not needed.
+
+The tracker then takes whatever SimHub passes on. If SimHub is closed, the header says
+there is no data on that port; it carries on by itself when SimHub is back. If another
+program is already using port 33741, choose another number in both places. Without
+SimHub, set **Telemetry comes** back to **straight from the PS5**.
+
 ## Good to know
 
 - The computer is kept awake while a session runs. Closing a laptop's lid still puts

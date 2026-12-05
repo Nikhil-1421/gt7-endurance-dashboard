@@ -44,6 +44,12 @@ commands (fields in brackets are optional):
     {"cmd": "discover"}
     {"cmd": "console", "ip": ...}
 
+wherever a command takes "ip" it takes "relay_port" in its place: a port on this
+computer to which another program (SimHub, with its udp forwarding) passes on
+the telemetry it receives. the game sends to one port only and one program can
+hold it; with a relay port the tracker asks the console for nothing and takes
+what arrives there.
+
 catalog answers with a "catalog" message listing every track in the car and
 track database, for the driver to pick from when the track is not recognised.
 
@@ -223,6 +229,24 @@ def checked_address(ip) -> str:
                          f"like 192.168.1.42, not {str(ip)!r}") from None
 
 
+def checked_port(port) -> int:
+    try:
+        number = int(str(port).strip())
+    except ValueError:
+        number = 0
+    if not 1024 <= number <= 65535:
+        raise ValueError(f"the port must be a number from 1024 to 65535, not {str(port)!r}")
+    return number
+
+
+def source_of(c: dict) -> dict:
+    """where a command says the telemetry is to come from: the console at "ip", or, with
+    "relay_port", another program on this computer that receives it and passes it on."""
+    if c.get("relay_port") not in (None, ""):
+        return {"relay_port": checked_port(c["relay_port"])}
+    return {"ip": checked_address(c.get("ip"))}
+
+
 def ms(value) -> int | None:
     return None if value is None else round(value)
 
@@ -275,6 +299,8 @@ class Server:
         self.seq = 0
         self.packets_noted = None
         self.console_ip: str | None = None
+        # set in place of the console's address when another program passes the telemetry on
+        self.relay_port: int | None = None
         self.searching: asyncio.Task | None = None
         # what practice has to offer the race session attached, by that session's car and track
         self.offer: tuple | None = None
@@ -296,6 +322,8 @@ class Server:
             "version": __version__,
             "catalog": catalog.revision(),
             "share_port": self.share.port,
+            # where the telemetry is being taken from, when a session is being followed
+            "listening": self.listening_to(),
             "running_session": None if running is None else {
                 "id": running.id, "car": running.config.car or None,
                 "track": running.config.track or None, "duration_ms": running.config.duration_ms,
@@ -420,22 +448,29 @@ class Server:
                              self.session.clock.elapsed_ms() if self.session.clock.status == RUNNING
                              else None)
 
-    async def attach(self, session: SessionTracker, ip: str) -> None:
+    async def attach(self, session: SessionTracker, ip: str | None = None,
+                     relay_port: int | None = None) -> None:
         # refused here, before the receiver, so a mistyped address is an error and not a silence
-        ip = checked_address(ip)
+        if relay_port is None:
+            ip = checked_address(ip)
+        else:
+            ip, relay_port = None, checked_port(relay_port)
         self.packets_noted = None
         # the new capture file is opened first: if it cannot be, what is attached now stays
         capture = CaptureWriter(capture_path(session.session_id, self.captures))
         await self.detach()
-        self.console_ip = ip
+        self.console_ip, self.relay_port = ip, relay_port
         self.capture = capture
-        address = lan_address(ip)
+        # with no console's address to go by, any address on the home network finds this
+        # computer's own
+        address = lan_address(ip or "10.255.255.255")
         self.share_url = f"http://{address}:{self.share.port}" if address and self.share.port else None
         self.switch(session)
         # packets go to whichever session is being followed when they arrive, so that one
         # session can hand over to the next between two packets with none lost
-        self.receiver = TelemetryReceiver(ip, TelemetryPipeline(on_sample=self.on_sample),
-                                          on_datagram=self.capture.write, **asked_for())
+        listen = {} if relay_port is None else {"relayed": True, "telemetry_port": relay_port}
+        self.receiver = TelemetryReceiver(ip or "", TelemetryPipeline(on_sample=self.on_sample),
+                                          on_datagram=self.capture.write, **asked_for(), **listen)
         self.receiver_task = asyncio.create_task(self.receiver.run())
         if self.awake.how is None and self.awake.hold() is None:
             self.emit({"type": "notice", "message": "this computer could not be kept awake from "
@@ -485,6 +520,7 @@ class Server:
         running = self.store.running_session()
         if running is not None:
             raise ValueError(f"session {running.id} is still running; resume or end it first")
+        source = source_of(c)
         # a race is timed, or a set number of laps. given neither, a lap race still gets its
         # length from the game; a timed one is recorded without a projection
         mode = c.get("mode") or RACE
@@ -508,7 +544,7 @@ class Server:
         session = self.create(config, settings.as_dict(), tyre_life, c.get("compound"))
         if c.get("start_now"):
             session.start()
-        await self.attach(session, c["ip"])
+        await self.attach(session, **source)
 
     def resumed(self, session_id: int) -> SessionTracker:
         return SessionTracker.resume(self.store, session_id, self.mono_ns, self.wall_ms)
@@ -741,16 +777,22 @@ class Server:
                              session.clock.real_elapsed_ms())
         self.offer = None
 
+    def listening_to(self) -> dict | None:
+        if self.receiver is None:
+            return None
+        return {"ip": self.console_ip} if self.relay_port is None else {"relay_port": self.relay_port}
+
     async def cmd_resume(self, c: dict) -> None:
         running = self.store.running_session()
+        source = source_of(c)
         following = self.session is not None and self.receiver is not None
-        if following and checked_address(c["ip"]) == self.console_ip \
+        if following and source == self.listening_to() \
                 and (running is None or running.id == self.session.session_id):
-            # already being followed at that address: a dashboard that was reopened
+            # already being followed from there: a dashboard that was reopened
             return
         if running is None:
             raise ValueError("no session is running")
-        await self.attach(self.resumed(running.id), c["ip"])
+        await self.attach(self.resumed(running.id), **source)
 
     async def cmd_discover(self, c: dict) -> None:
         if self.searching is not None and not self.searching.done():
@@ -782,12 +824,14 @@ class Server:
 
     async def cmd_console(self, c: dict) -> None:
         session = self.require_session()
-        ip = checked_address(c["ip"])
-        if ip == self.console_ip:
+        source = source_of(c)
+        if source == self.listening_to():
             return
         # the same path as reopening the app mid-race: what is stored carries the session over
-        await self.attach(self.resumed(session.session_id), ip)
-        self.emit({"type": "notice", "message": f"now listening to the console at {ip}"})
+        await self.attach(self.resumed(session.session_id), **source)
+        self.emit({"type": "notice", "message": f"now listening to the console at {source['ip']}"
+                   if "ip" in source else "now listening on port "
+                   f"{source['relay_port']} for telemetry passed on by another program"})
 
     async def cmd_end(self, c: dict) -> None:
         session = self.require_session()
@@ -1155,6 +1199,11 @@ class Server:
             "link": {
                 "status": link_status,
                 "console": self.console_ip,
+                # the port listened on when another program passes the telemetry on
+                "relay_port": self.relay_port,
+                "port": receiver.telemetry_port if receiver else None,
+                # another program on this computer holds that port
+                "port_taken": bool(receiver and receiver.port_taken),
                 "age_ms": None if receiver is None or packet is None else data_age_ns(
                     receiver.pipeline.state.latest_received_ns, receiver.clock_ns()) // 1_000_000,
                 "bound": bool(receiver and receiver.local_port),
