@@ -29,6 +29,9 @@ KIND_TILDE = PacketKind("~", b"~", 0x158, 0x55FABB4F)
 KIND_C = PacketKind("C", b"C", 0x170, 0xDEADBEEF)
 # in a kind c packet: the clock of the lap in progress, in milliseconds
 LAP_CLOCK_OFFSET = 0x15C
+# the steering wheel's angle, a float in radians: read in kind C only, where a recording
+# bears it out (docs/telemetry-protocol.md)
+STEERING_OFFSET = 0x128
 
 KINDS = (KIND_A, KIND_B, KIND_TILDE, KIND_C)
 KINDS_BY_SIZE = {kind.size: kind for kind in KINDS}

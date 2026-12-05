@@ -12,7 +12,7 @@ from pathlib import Path
 
 from gt7endurance.tracking.clock import ClockState, wall_clock_ms
 from gt7endurance.tracking.laps import LapEvent, TrackerState
-from gt7endurance.tracking.trace import LapTrace
+from gt7endurance.tracking.trace import FIRST as TRACE_FIRST, LapTrace
 
 SCHEMA_VERSION = 14
 MAX_DURATION_MS = 24 * 60 * 60 * 1000
@@ -651,6 +651,38 @@ class Store:
     def lap_trace(self, lap_id: int) -> LapTrace | None:
         row = self._db.execute("select data from lap_traces where lap_id = ?", (lap_id,)).fetchone()
         return None if row is None else LapTrace.decode(row["data"])
+
+    def first_traces(self, from_session: int, before_session: int | None = None) -> dict[int, bytes]:
+        """the traces of these sessions still in the first format, packed, by lap id: the laps
+        that have no fuel, tyre temperatures or steering in them."""
+        rows = self._db.execute(
+            "select t.lap_id, t.data from lap_traces t join laps l on l.id = t.lap_id"
+            " where substr(t.data, 5, 1) = x'01' and l.session_id >= ?"
+            " and (? is null or l.session_id < ?)",
+            (from_session, before_session, before_session)).fetchall()
+        return {row["lap_id"]: bytes(row["data"]) for row in rows}
+
+    def add_to_traces(self, traces: dict[int, bytes], source: str) -> int:
+        """put back traces that have been given their later columns from a recording. each
+        must be the stored lap with nothing else changed, and the session keeps a note of it."""
+        done: dict[int, list[int]] = {}
+        with self._db:
+            for lap_id, packed in traces.items():
+                row = self._db.execute(
+                    "select t.data, l.session_id, l.lap_number from lap_traces t"
+                    " join laps l on l.id = t.lap_id where t.lap_id = ?", (lap_id,)).fetchone()
+                if row is None:
+                    continue
+                old, new = LapTrace.decode(row["data"]), LapTrace.decode(packed)
+                if any(getattr(old, name) != getattr(new, name) for name in TRACE_FIRST):
+                    raise ValueError(f"the trace given for lap {lap_id} is not the one stored")
+                self._db.execute("update lap_traces set data = ? where lap_id = ?", (packed, lap_id))
+                done.setdefault(row["session_id"], []).append(row["lap_number"])
+            for session_id, laps in done.items():
+                self._event(session_id, None, "traces_filled_in",
+                            {"laps": len(laps), "from": source,
+                             "added": "fuel, tyre temperatures and steering where the packets had it"})
+        return sum(len(laps) for laps in done.values())
 
     def traced_laps(self, session_id: int) -> dict[int, tuple[int, int]]:
         """the laps of a session that have a trace: lap id to (packets kept, packets missed)."""

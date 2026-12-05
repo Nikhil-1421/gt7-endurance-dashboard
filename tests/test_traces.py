@@ -341,3 +341,121 @@ def test_there_is_no_delta_in_the_pit_lane(tmp_path):
     session._lane = InTheLane()
     send(session, time, sent[lead + 2 * lap + 300:lead + 2 * lap + 301])
     assert session.behind_ms() is None
+
+
+def test_a_trace_keeps_fuel_tyres_and_steering_and_one_from_before_is_still_read():
+    from gt7endurance.telemetry.protocol import KIND_C
+    recorder = TraceRecorder()
+    recorder.lap_started(200)
+    for n in range(3):
+        recorder.add(decode(build_plain(
+            KIND_C, packet_id=200 + n, position=(1.0 * n, 2.0, 3.0), fuel_level=61.5 - 0.01 * n,
+            tyre_temps=(70.25 + n, 71.5, 80.125, 81.0 - n), steering=-0.4 + 0.3 * n)))
+    trace = recorder.take()
+    single = lambda value: decode(build_plain(fuel_level=value)).fuel_level
+    assert trace.fuel == tuple(single(61.5 - 0.01 * n) for n in range(3))
+    assert trace.tyres == ((70.25, 71.25, 72.25), (71.5,) * 3, (80.125,) * 3, (81.0, 80.0, 79.0))
+    assert trace.steering == tuple(single(-0.4 + 0.3 * n) for n in range(3))
+    assert LapTrace.decode(trace.encode()) == trace
+
+    # as it was kept before: nine columns, and it reads back with none of the rest
+    before = LapTrace(*(getattr(trace, name) for name in
+                        ("ticks", "x", "y", "z", "speed", "rpm", "throttle", "brake", "gear")))
+    packed = before.encode()
+    assert packed[4] == 1 and trace.encode()[4] == 2
+    read = LapTrace.decode(packed)
+    assert read == before and (read.fuel, read.tyres, read.steering) == (None, None, None)
+    assert before.with_later(fuel=trace.fuel, tyres=trace.tyres, steering=trace.steering) == trace
+
+    # the short packet has no steering in it, and a lap with one such packet keeps none
+    assert decode(build_plain(KIND_C, steering=0.25)).steering_rad == 0.25
+    assert decode(build_plain(position=(0.0, 0.0, 0.0))).steering_rad is None
+    recorder.lap_started(300)
+    recorder.add(decode(build_plain(KIND_C, packet_id=300, steering=0.1)))
+    recorder.add(decode(build_plain(packet_id=301)))
+    mixed = recorder.take()
+    assert mixed.steering is None and mixed.fuel is not None
+    assert LapTrace.decode(mixed.encode()) == mixed
+
+
+def test_laps_kept_before_are_given_the_rest_from_their_recording(tmp_path):
+    from gt7endurance.telemetry.capture import CaptureWriter
+    from gt7endurance.tools import serve
+    from gt7endurance.tracking import refill
+    from gt7endurance.storage.store import SessionConfig
+
+    sent, lead, lap, meta, lap_ms = race("lake_louise_short_track", 1500, 1800)
+    time, said = FakeTime(), []
+    server = serve.Server(tmp_path, send=said.append, mono_ns=time.mono_ns, wall_ms=time.wall_ms)
+    store = server.store
+    session = SessionTracker.create(store, SessionConfig(duration_ms=3_600_000), time.mono_ns, time.wall_ms)
+    send(session, time, sent)
+    laps = store.laps(session.session_id)
+    kept = {one.id: store.lap_trace(one.id) for one in laps}
+    assert all(trace.fuel and trace.tyres and trace.steering is None for trace in kept.values())
+
+    # the same laps as a tracker before 2026-12-05 stored them, and the recording beside them
+    raw = sqlite3.connect(server.database)
+    for lap_id, trace in kept.items():
+        first = LapTrace(*(getattr(trace, name) for name in
+                           ("ticks", "x", "y", "z", "speed", "rpm", "throttle", "brake", "gear")))
+        raw.execute("update lap_traces set data = ? where lap_id = ?", (first.encode(), lap_id))
+    raw.commit()
+    raw.close()
+    assert store.lap_trace(laps[0].id).fuel is None
+    server.captures.mkdir(parents=True, exist_ok=True)
+    writer = CaptureWriter(server.captures / f"session-{session.session_id}-20261204-190557.gt7cap")
+    for n, datagram in enumerate(sent):
+        writer.write(datagram, n)
+    writer.close()
+
+    assert set(store.first_traces(session.session_id)) == set(kept)
+    assert asyncio.run(server.fill_in_traces()) == len(laps)
+    assert {lap_id: store.lap_trace(lap_id) for lap_id in kept} == kept
+    assert store.first_traces(session.session_id) == {}
+    noted = store.last_event(session.session_id, "traces_filled_in").payload
+    assert noted["laps"] == len(laps) and noted["from"] == writer.path.name
+    # a recording is gone through once
+    assert refill.done(server.captures) == {writer.path.name: writer.path.stat().st_size}
+    assert asyncio.run(server.fill_in_traces()) == 0
+
+    # the page is sent what a lap has, and nothing for what it has not
+    asyncio.run(server.cmd_trace({"lap_id": laps[1].id}))
+    columns = said[-1]["columns"]
+    assert set(columns) == {"ticks", "x", "y", "z", "speed", "rpm", "throttle", "brake", "gear",
+                            "fuel", "tyre_fl", "tyre_fr", "tyre_rl", "tyre_rr"}
+    assert columns["fuel"] == list(kept[laps[1].id].fuel)
+    asyncio.run(server.cmd_trace({"lap_id": laps[1].id, "columns": ["ticks", "steering", "fuel"]}))
+    assert set(said[-1]["columns"]) == {"ticks", "fuel"}
+
+
+def test_a_lap_the_recording_does_not_hold_whole_is_left_as_it_was(tmp_path):
+    from gt7endurance.telemetry import crypto
+    from gt7endurance.telemetry.capture import CaptureWriter
+    from gt7endurance.tracking import refill
+
+    trace = circle_trace(packets=200)
+    plain = [build_plain(packet_id=900 + n, position=(trace.x[n], 0.0, trace.z[n]), speed_mps=50.0,
+                         fuel_level=40.0) for n in range(200)]
+
+    def recorded(name, packets):
+        writer = CaptureWriter(tmp_path / name)
+        for n, one in enumerate(packets):
+            writer.write(crypto.encrypt(one, 0x1000 + n), n)
+        writer.close()
+        return dict(refill.from_recording(writer.path, {7: trace.encode()}))
+
+    whole = recorded("session-1-a.gt7cap", plain)
+    assert set(whole) == {7} and whole[7].fuel == (40.0,) * 200 and whole[7].steering is None
+    # a trace whose first packet is not the one the lap began on is found all the same
+    late = LapTrace(*(getattr(trace, name)[1:] for name in
+                      ("ticks", "x", "y", "z", "speed", "rpm", "throttle", "brake", "gear")))
+    writer = tmp_path / "session-1-a.gt7cap"
+    assert dict(refill.from_recording(writer, {8: late.encode()}))[8].fuel == (40.0,) * 199
+    # one packet of the lap is not in the recording
+    assert recorded("session-1-b.gt7cap", plain[:120] + plain[121:]) == {}
+    # one packet is there with the car somewhere else
+    moved = build_plain(packet_id=1020, position=(trace.x[120] + 0.5, 0.0, trace.z[120]), speed_mps=50.0)
+    assert recorded("session-1-c.gt7cap", plain[:120] + [moved] + plain[121:]) == {}
+    assert refill.recordings(tmp_path)[0][0] == 1 and len(refill.recordings(tmp_path)) == 3
+    assert dict(refill.from_recording(tmp_path / "not-there.gt7cap", {7: trace.encode()})) == {}

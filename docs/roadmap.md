@@ -63,8 +63,9 @@ Nikhil's notes of that night; it is his to change.
    yet seen in Safari.
 4. **Traces, taken further** (see step 7). The session at Nikhil's laptop was held on
    2026-12-05: Coach Dave Delta and the Traces application were gone through, and what
-   they do and what is proposed from it is listed under step 7. Nothing of it is built
-   until he has picked.
+   they do and what is proposed from it is listed under step 7. He said to go ahead
+   with all of it in the order listed, with two changes of his own (the wording of the
+   findings, and live feedback against a reference lap). Being built in that order.
 5. The two items left in step 5: knowing the track before the first lap is over, and a
    warm-up split when the room moves to another track. Both built on 2026-12-05 (see
    step 5).
@@ -579,17 +580,26 @@ the first league night, and are taken ahead of the rest (see "Next steps").
 
   **Looked at on 2026-12-05.** Both applications are built round one view: two laps on
   one distance axis, the lap cut into corners, and the time lost in each. What they add
-  to that, and what this one lacks, in the order proposed (his to change):
+  to that, and what this one lacks, in the order agreed with him that day:
   1. More channels in the comparison: gear and engine speed, which every trace has, and
      steering, fuel and tyre temperatures, which it does not (see below). Peaks
-     labelled, both laps read out at the cursor.
+     labelled, both laps read out at the cursor. **Built on 2026-12-05**: a trace keeps
+     the three from now on; the comparison draws whichever channels are switched on,
+     with lap A's lows and highs of speed labelled beside lap B's. Found on the way and
+     fixed: lap B was not drawn at all when its first packet lay nearest the end of lap
+     A's road, which is about half the time for two laps that both begin at the line.
   2. The lap cut into corners, found from the reference lap itself (each braking zone,
      the slowest point after it, the exit), with the time lost in each, the worst
      ranked, and a click to look at one.
   3. Findings in words, for each corner and for the lap: where the brakes go on and
-     come off, speed at the apex and on the way out, the gear, where the car is turned
-     in, how far apart the two lines are, time spent on neither pedal; and which corner
-     to work on first.
+     come off, speed at the slowest point and on the way out, the gear, where the car
+     is turned in, how far apart the two lines are, time spent on neither pedal.
+     **His condition (2026-12-05): the words say only what the two traces measure.**
+     Each line is one lap's figure beside the other's, or the difference between them
+     ("brakes on 40 m earlier", "8 km/h slower at the slowest point"). No cause, no
+     advice, no judgement of the driving, and nothing said about a difference smaller
+     than the packets can resolve. Corners are ranked by the time lost in them, which
+     is itself a measurement; the page does not say what to do about it.
   4. Whether the reference is a fair one: its top speed, fuel on board, car and tyres
      against the lap's own.
   5. Replay (below), with the map and the charts moving together.
@@ -600,16 +610,30 @@ the first league night, and are taken ahead of the rest (see "Next steps").
   9. A fuel estimate before a race from an earlier session at that track.
   10. Figures across sessions, on the home page (below).
   11. Laps from other drivers and rankings: with step 8.
+  12. **Live feedback against a reference lap.** Added by Nikhil on 2026-12-05, who
+      called it a "practice mode" lap. While driving, the dashboard sets the car
+      against a reference lap at the place it is: the reference's braking point coming
+      up and where this lap's brakes went on, where the car is across the road against
+      the reference's line, and steering angle, throttle, brake, gear and speed beside
+      the reference's there. Built after item 6, since it needs the steering of item 1,
+      the corners of item 2 and a reference picked by hand. The same condition as item
+      3 holds: it shows the reference's figures and the difference, not advice. It is
+      a widget for the Practice session type (the one that settles stint lengths),
+      shown when a reference lap is chosen; whether it should also be offered in
+      qualifying and races is his to say.
 
   Left out unless he asks: video beside the telemetry, pedal and steering drills,
   overlays for streaming, a dashboard built from blocks, car setups.
 
-  **What the traces hold.** A lap's trace keeps position, speed, engine speed, throttle,
-  brake and gear. Fuel and tyre temperatures are in every packet and steering is in the
-  long packet (see "Packet kinds" in `docs/telemetry-protocol.md`), but none of the
-  three is kept in a trace. So items 1 and 3 need the trace to keep them from then on;
-  laps already recorded can be given them from the session's recording where that is
-  still on disk.
+  **What the traces hold.** Until 2026-12-05 a lap's trace kept position, speed, engine
+  speed, throttle, brake and gear. It now also keeps fuel, the four tyre temperatures
+  and, from the long packet, steering (see "Packet kinds" in
+  `docs/telemetry-protocol.md`), bit for bit like the rest: about 17 bytes a packet
+  where it was 8, so an eight-hour race is roughly 30 MB. Laps kept before are given
+  the three when the app starts, from the recording made beside their session, and
+  only where every packet of the lap is found in it unchanged (`tracking/refill.py`;
+  the session gets a `traces_filled_in` event). On Nikhil's copy of 2026-12-04 that
+  was all 96 laps, 80 of them with steering, in ten seconds.
 - **Widgets moved by dragging.** Added by Nikhil on 2026-12-05, from testers. On the race
   dashboard a widget is picked up and dropped where the driver wants it, and stays
   there. The Layout button stays, for showing and hiding widgets and for going back to

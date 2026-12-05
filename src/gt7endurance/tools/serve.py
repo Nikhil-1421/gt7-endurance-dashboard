@@ -47,7 +47,9 @@ track database, for the driver to pick from when the track is not recognised.
 
 trace answers with a "trace" message: every packet of that lap, as columns of
 packets since the lap began, position, speed in m/s, engine speed, throttle and
-brake (0 to 255) and gear. between states a "live" message carries the delta to
+brake (0 to 255) and gear; and, for a lap that has them, fuel, the four tyre
+temperatures (tyre_fl, tyre_fr, tyre_rl, tyre_rr) and steering in radians at the
+wheel. between states a "live" message carries the delta to
 the reference lap whenever it has moved.
 
 discover looks for consoles on the network (telemetry/discover.py) and answers
@@ -104,6 +106,7 @@ import asyncio
 import ipaddress
 import json
 import shutil
+import sqlite3
 import sys
 import time
 from fractions import Fraction
@@ -121,8 +124,9 @@ from gt7endurance.telemetry.protocol import KINDS_BY_SIZE
 from gt7endurance.telemetry import discover
 from gt7endurance.telemetry.capture import CaptureWriter
 from gt7endurance.tracking.clock import RUNNING, wall_clock_ms
+from gt7endurance.tracking.trace import FIRST as TRACE_FIRST
 from gt7endurance import catalog
-from gt7endurance.tracking import practice, review
+from gt7endurance.tracking import practice, refill, review
 from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.session import (
     ANOTHER_CAR, ANOTHER_TRACK, CAR_CHANGED, RACE_OVER, STANDING, SessionTracker,
@@ -296,10 +300,39 @@ class Server:
         await self.share.start()
         self.ticker = asyncio.create_task(self.tick())
         self.pulser = asyncio.create_task(self.pulse())
+        self.filler = asyncio.create_task(self.fill_in_traces())
+
+    async def fill_in_traces(self) -> int:
+        """laps kept before a trace held fuel, tyre temperatures and steering are given them
+        from the recording made beside their session, once for each recording. the reading is
+        done off to one side, so a session being followed is not held up by it."""
+        filled = 0
+        try:
+            found = refill.recordings(self.captures)
+            gone_through = refill.done(self.captures)
+            for session_id, path in found:
+                size = path.stat().st_size
+                if gone_through.get(path.name) == size \
+                        or (self.capture is not None and path == self.capture.path):
+                    continue
+                # a recording runs on through the sessions that followed without a new one
+                later = [other for other, _ in found if other > session_id]
+                wanted = self.store.first_traces(session_id, later[0] if later else None)
+                if wanted:
+                    packed = await asyncio.to_thread(
+                        lambda: {lap_id: trace.encode()
+                                 for lap_id, trace in refill.from_recording(path, wanted)})
+                    filled += self.store.add_to_traces(packed, path.name)
+                gone_through[path.name] = size
+                refill.note_done(self.captures, gone_through)
+        except (OSError, ValueError, sqlite3.Error) as error:
+            print(f"old laps were not given their later columns: {error}", file=sys.stderr)
+        return filled
 
     async def close(self) -> None:
         self.ticker.cancel()
         self.pulser.cancel()
+        self.filler.cancel()
         await self.detach()
         self.awake.release()
         await self.share.stop()
@@ -786,12 +819,17 @@ class Server:
         trace = self.store.lap_trace(lap_id)
         if trace is None:
             raise ValueError(f"lap {lap.lap_number} was not seen from its start, so it has no trace")
-        every = ("ticks", "x", "y", "z", "speed", "rpm", "throttle", "brake", "gear")
+        every = {name: getattr(trace, name) for name in TRACE_FIRST}
+        # the later columns, for the laps that have them: a lap kept before 2026-12-05 whose
+        # recording is gone has none, and steering needs the long packet
+        every.update({"fuel": trace.fuel, "steering": trace.steering},
+                     **{f"tyre_{wheel}": column for wheel, column
+                        in zip(("fl", "fr", "rl", "rr"), trace.tyres or (None,) * 4)})
         wanted = [name for name in every if name in c["columns"]] if c.get("columns") else every
         self.emit({"type": "trace", "id": c.get("id"), "lap_id": lap_id, "session": session_id,
                    "run": lap.run, "lap": lap.lap_number, "duration_ms": lap.duration_ms,
                    "ticks": lap.ticks, "missed": trace.missed,
-                   "columns": {name: list(getattr(trace, name)) for name in wanted}})
+                   "columns": {name: list(every[name]) for name in wanted if every[name] is not None}})
 
     async def cmd_history(self, c: dict) -> None:
         """the sessions there are to look back at, the newest first."""

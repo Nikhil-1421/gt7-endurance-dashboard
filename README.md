@@ -401,19 +401,28 @@ whether it was the start, a lap out or a stop. Under a dashed line are your fast
 laps in the same car at the same track from other sessions.
 
 Pick one lap under **A** and one under **B** and they are laid over each other: the
-time B has lost or gained round the lap, then speed, throttle and brake, with a map of
-the lap beside them. Moving over any chart reads both laps at that place and marks it
-on the map. B is set against A by where the car was on the track, not by distance
-driven, so two laps on different lines, or a lap that began part-way round, line up
-where they really were. Only laps seen from their start can be laid over.
+time B has lost or gained round the lap, then whichever of these are switched on under
+**Show**: speed, throttle, brake, gear, engine speed, steering, fuel on board and the
+four tyre temperatures, with a map of the lap beside them. On the speed chart each low
+and high of lap A carries its figure, with lap B's own beside it. Moving over any chart
+reads both laps at that place and marks it on the map. B is set against A by where the
+car was on the track, not by distance driven, so two laps on different lines, or a lap
+that began part-way round, line up where they really were. Only laps seen from their
+start can be laid over.
+
+Steering is the angle at the wheel as the game sends it, to the left above the line.
+It is in laps recorded with the long packet, which the tracker has asked for since
+4 December 2026; a lap without it has that choice greyed, and says why.
 
 ### Live delta and lap traces
 
 Every packet of every lap seen from its start is kept: position, speed, engine speed,
-throttle, brake and gear, each with its count of packets since the lap began. Nothing
+throttle, brake, gear, fuel on board, the four tyre temperatures and, from the long
+packet, the steering wheel's angle, each with its count of packets since the lap began. Nothing
 is smoothed, thinned or filled in; a packet that never arrived leaves a gap. A lap is
 stored in the session database as one compressed block, bit for bit as the game sent
-it, at about 60 kB for a two-and-a-half-minute lap. `{"cmd": "trace", "lap_id": ...}`
+it, at about 120 kB for a two-and-a-half-minute lap (17 bytes a packet; 60 kB before
+fuel, tyres and steering were kept, on 5 December 2026). `{"cmd": "trace", "lap_id": ...}`
 returns one lap's trace whole.
 
 The **Live delta** tile sets the lap in progress against the lap to beat: the fastest
@@ -719,6 +728,7 @@ src/gt7endurance/tracking/
     session.py      clock + laps + storage for one session
     track.py        track recognition from position
     line.py         the racing line of one lap: sector gates, distance from the line
+    refill.py       laps kept before fuel, tyres and steering were, given them from recordings
     roads.py        which known road the car is on, while its first lap is being driven
     layout.py       which calibrated layout a whole lap was driven on, and where it crossed its sectors
     trace.py        every packet of a lap, and how it is packed for storage
@@ -762,7 +772,7 @@ src/gt7endurance/web/
     phone.html      the phone page
 calibration/        the 34 laps the sector map was built from
 packaging/          pyinstaller recipe and a check for built apps
-tests/              758 tests and an eight-hour simulated race, fixtures (including a
+tests/              761 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why

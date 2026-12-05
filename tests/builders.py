@@ -56,6 +56,7 @@ OFFSETS = {
 
 # past the base packet, in kind c only
 TAIL_OFFSETS = {
+    "steering": (0x128, "f"),
     "lap_clock_raw": (0x15C, "i"),
 }
 

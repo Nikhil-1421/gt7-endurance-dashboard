@@ -314,6 +314,12 @@ dialog.review[open] { display: flex; flex-direction: column; }
 .rv-key b { font-weight: 600; }
 .rv-readout { min-height: 22px; margin: 8px 0 4px; color: var(--dim); display: flex; flex-wrap: wrap; gap: 4px 18px; font-variant-numeric: tabular-nums; }
 .rv-readout b { color: var(--ink); font-weight: 600; }
+.rv-show { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0 2px; }
+.rv-show button { border: 1px solid var(--line); background: none; border-radius: 999px; padding: 2px 11px; font-size: 12px; color: var(--dim); }
+.rv-show button.on { color: var(--ink); border-color: var(--dim); background: var(--ground); }
+.rv-show button:disabled { opacity: 0.45; cursor: default; }
+.rv-plot tspan.a { fill: #338ced; } .rv-plot tspan.b { fill: #e76624; }
+.rv-plot tspan { font-weight: 600; }
 .rv-charts { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; align-items: start; }
 .rv-plot { position: relative; margin-bottom: 10px; }
 .rv-plot .eyebrow { margin-bottom: 2px; }
@@ -403,6 +409,7 @@ dialog.review[open] { display: flex; flex-direction: column; }
       <div class="hint" id="rv-sectors-note" style="margin-top: 8px;"></div>
       <div class="rv-compare hidden" id="rv-compare">
         <div class="rv-legend" id="rv-legend"></div>
+        <div class="rv-show" id="rv-show"></div>
         <div class="rv-readout" id="rv-readout"></div>
         <div class="rv-charts">
           <div class="rv-map" id="rv-map"></div>
@@ -2670,6 +2677,27 @@ function sendAlways(command) {
 const review = { open: null, a: null, b: null, traces: new Map(), wanted: new Set(), shown: null };
 const SERIES = { a: "#338ced", b: "#e76624" };
 const GRID_POINTS = 800;
+// what can be drawn of a lap under the time between the two. a lap has gear and engine
+// speed always; steering, fuel and tyre temperatures only if its packets were kept with them
+const CHANNELS = [
+  { id: "speed", chip: "Speed", plots: [{ name: "speed", title: "Speed, km/h", say: "speed", unit: "km/h", height: 150, from: 0, peaks: 15 }] },
+  { id: "throttle", chip: "Throttle", plots: [{ name: "throttle", title: "Throttle, %", say: "throttle", unit: "%", height: 80, from: 0, to: 100 }] },
+  { id: "brake", chip: "Brake", plots: [{ name: "brake", title: "Brake, %", say: "brake", unit: "%", height: 96, from: 0, to: 100 }] },
+  { id: "gear", chip: "Gear", plots: [{ name: "gear", title: "Gear", say: "gear", unit: "", height: 70, from: 0, step: true }] },
+  { id: "rpm", chip: "Engine speed", plots: [{ name: "rpm", title: "Engine speed, rpm", say: "engine", unit: "rpm", height: 100, from: 0 }] },
+  { id: "steering", chip: "Steering", missing: "the steering wheel's angle is only in laps recorded since 4 December 2026",
+    plots: [{ name: "steering", title: "Steering, degrees at the wheel (above the line: to the left)", say: "steering", unit: "°", height: 110, zero: true, signed: true }] },
+  { id: "fuel", chip: "Fuel", missing: "the recording of that session is no longer there to read it from",
+    plots: [{ name: "fuel", title: "Fuel on board, litres", say: "fuel", unit: "l", height: 80, tight: true, digits: 1 }] },
+  { id: "tyres", chip: "Tyre temperatures", missing: "the recording of that session is no longer there to read them from",
+    plots: [["fl", "Front left"], ["fr", "Front right"], ["rl", "Rear left"], ["rr", "Rear right"]].map(([wheel, name]) => (
+      { name: `tyre_${wheel}`, title: `${name} tyre, °C at the surface`, say: wheel.toUpperCase(), unit: "°C", height: 70, tight: true })) },
+];
+const CHANNELS_AT_FIRST = ["speed", "throttle", "brake", "gear", "steering"];
+function channelsShown() {
+  try { const kept = JSON.parse(store.get("review.channels", "null")); if (Array.isArray(kept)) return kept; } catch {}
+  return CHANNELS_AT_FIRST;
+}
 const svgEl = (tag, attrs = {}) => { const node = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value); return node; };
 // with no session being followed the page is not listening to the tracker, and the answers
 // would go unheard: it listens for these alone, for as long as the sessions are open
@@ -2789,7 +2817,7 @@ function wantTraces() {
   for (const id of [review.a, review.b]) {
     if (id == null || review.traces.has(id) || review.wanted.has(id)) continue;
     review.wanted.add(id);
-    ask({ cmd: "trace", lap_id: id, columns: ["ticks", "x", "z", "speed", "throttle", "brake"] });
+    ask({ cmd: "trace", lap_id: id, columns: ["ticks", "x", "z", "speed", "throttle", "brake", "gear", "rpm", "steering", "fuel", "tyre_fl", "tyre_fr", "tyre_rl", "tyre_rr"] });
   }
   drawCompare();
 }
@@ -2801,7 +2829,11 @@ function onTrace(message) {
   review.traces.set(message.lap_id, { id: message.lap_id, x: c.x, z: c.z, d, total: d[n - 1],
     // seconds into the lap, by the game's packets; speed in km/h; pedals in percent
     t: c.ticks.map((tick) => tick * 1001 / 60000), speed: c.speed.map((v) => v * 3.6),
-    throttle: c.throttle.map((v) => v / 2.55), brake: c.brake.map((v) => v / 2.55) });
+    throttle: c.throttle.map((v) => v / 2.55), brake: c.brake.map((v) => v / 2.55),
+    gear: c.gear, rpm: c.rpm,
+    // degrees at the wheel, to the left above nought: the game counts a turn to the left as positive
+    steering: c.steering ? c.steering.map((v) => v * 180 / Math.PI) : null, fuel: c.fuel || null,
+    tyre_fl: c.tyre_fl || null, tyre_fr: c.tyre_fr || null, tyre_rl: c.tyre_rl || null, tyre_rr: c.tyre_rr || null });
   drawCompare();
 }
 
@@ -2817,7 +2849,11 @@ function placedOn(a, other) {
     const x = other.x[i], z = other.z[i];
     const from = at < 0 ? 0 : Math.max(0, at - 5), to = at < 0 ? n - 1 : Math.min(n - 1, at + 60);
     let best = Infinity, j = -1;
-    for (let k = from; k <= to; k++) { const off = (a.x[k] - x) ** 2 + (a.z[k] - z) ** 2; if (off < best) { best = off; j = k; } }
+    const look = (k) => { const off = (a.x[k] - x) ** 2 + (a.z[k] - z) ** 2; if (off < best) { best = off; j = k; } };
+    for (let k = from; k <= to; k++) look(k);
+    // a lap that begins at the line is, for its first packet or two, nearest the end of lap a's
+    // road: from there the way on is round to the start of it
+    if (at >= 0) for (let k = 0; k <= at + 60 - (n - 1); k++) look(k);
     if (best > 3600) { at = -1; continue; }
     at = j;
     // between this point of lap a and the one after it, or the one before
@@ -2829,12 +2865,19 @@ function placedOn(a, other) {
     out[i] = a.d[j] + part * (a.d[k] - a.d[j]);
   }
   // a lap begun short of the line is on the end of lap a's road before it is on the start
-  for (let i = 1; i < out.length; i++) if (out[i - 1] - out[i] > a.total / 2) { out.fill(NaN, 0, i); break; }
+  let before = NaN;
+  for (let i = 0; i < out.length; i++) {
+    if (Number.isNaN(out[i])) continue;
+    if (before - out[i] > a.total / 2) { out.fill(NaN, 0, i); break; }
+    before = out[i];
+  }
   return out;
 }
-// a lap's figures read at each metre of the grid; null where the lap was not there
+// a lap's figures read at each metre of the grid; null where the lap was not there.
+// a gear is not a figure between two gears: it is read from the packet before
 function readAlong(trace, place, grid) {
-  const out = { t: [], speed: [], throttle: [], brake: [] }, n = place.length;
+  const names = ["t", ...CHANNELS.flatMap((channel) => channel.plots.map((one) => one.name))].filter((name) => trace[name]);
+  const out = Object.fromEntries(names.map((name) => [name, []])), n = place.length;
   let i = 0;
   while (i < n && Number.isNaN(place[i])) i++;
   const first = i;
@@ -2845,7 +2888,7 @@ function readAlong(trace, place, grid) {
       found = place[i] <= metre + 0.5 && place[i + 1] >= metre;
     }
     const span = found ? place[i + 1] - place[i] : 0, part = span > 0 ? Math.min(1, Math.max(0, (metre - place[i]) / span)) : 0;
-    for (const name of Object.keys(out)) out[name].push(found ? trace[name][i] + part * (trace[name][i + 1] - trace[name][i]) : null);
+    for (const name of names) out[name].push(!found ? null : name === "gear" ? trace[name][i] : trace[name][i] + part * (trace[name][i + 1] - trace[name][i]));
   }
   return out;
 }
@@ -2862,19 +2905,67 @@ function drawCompare() {
   const begins = one.t.findIndex((t, k) => t != null && two.t[k] != null);
   const base = begins < 0 ? 0 : two.t[begins] - one.t[begins];
   const delta = one.t.map((t, k) => t == null || two.t[k] == null ? null : two.t[k] - t - base);
-  review.shown = { a, grid, one, two, delta, crosshairs: [], dot: null };
+  review.shown = { a, grid, one, two, delta, crosshairs: [], dot: null, plots: [] };
   const key = (which, row) => { const item = el("span", "rv-key"); const mark = el("i"); mark.style.borderColor = SERIES[which]; item.append(mark, el("b", "", which.toUpperCase()), document.createTextNode(`${row ? row.label : "lap"}, ${row ? lap(row.duration_ms) : ""}`)); return item; };
   $("rv-legend").replaceChildren(key("a", named(review.a)), key("b", named(review.b)),
-    el("span", "hint", begins > 0 ? "B is set against A by where the car was. One of the two began part-way round, so the time between them is over the road both drove." : "B is set against A by where the car was on the track, not by distance driven."));
+    el("span", "hint", begins >= 0 && grid[begins] > 30 ? "B is set against A by where the car was. One of the two began part-way round, so the time between them is over the road both drove." : "B is set against A by where the car was on the track, not by distance driven."));
   const plots = $("rv-plots");
   plots.replaceChildren();
   const width = Math.max(320, plots.clientWidth || 800);
-  plot(plots, width, 110, "Time lost by B to A, seconds (below the line: gained)", [{ values: delta, color: "var(--ink)" }], { zero: true, digits: 2 });
-  plot(plots, width, 150, "Speed, km/h", [{ values: one.speed, color: SERIES.a }, { values: two.speed, color: SERIES.b }], { from: 0 });
-  plot(plots, width, 80, "Throttle, %", [{ values: one.throttle, color: SERIES.a }, { values: two.throttle, color: SERIES.b }], { from: 0, to: 100 });
-  plot(plots, width, 96, "Brake, %", [{ values: one.brake, color: SERIES.a }, { values: two.brake, color: SERIES.b }], { from: 0, to: 100, axis: true });
+  // which channels to draw: the driver's choice, less what neither lap has
+  const wanted = channelsShown(), show = $("rv-show");
+  show.replaceChildren(el("span", "hint", "Show"));
+  const drawn = [];
+  for (const channel of CHANNELS) {
+    const has = (lap) => channel.plots.some((item) => lap[item.name]);
+    const chip = el("button", wanted.includes(channel.id) && (has(one) || has(two)) ? "on" : "", channel.chip);
+    chip.type = "button";
+    chip.setAttribute("aria-pressed", String(chip.className === "on"));
+    if (!has(one) && !has(two)) { chip.disabled = true; chip.title = `Neither lap has this: ${channel.missing}.`; }
+    else if (!has(one) || !has(two)) chip.title = `Lap ${has(one) ? "B" : "A"} has none: ${channel.missing}.`;
+    chip.onclick = () => {
+      const now = channelsShown();
+      store.set("review.channels", JSON.stringify(now.includes(channel.id) ? now.filter((id) => id !== channel.id) : [...now, channel.id]));
+      drawCompare();
+    };
+    show.append(chip);
+    if (chip.className === "on") drawn.push(...channel.plots.filter((item) => one[item.name] || two[item.name]));
+  }
+  review.shown.plots = drawn;
+  plot(plots, width, 110, "Time lost by B to A, seconds (below the line: gained)", [{ values: delta, color: "var(--ink)" }], { zero: true, digits: 2, axis: !drawn.length });
+  drawn.forEach((item, index) => {
+    const series = [["a", one], ["b", two]].filter(([, lap]) => lap[item.name]).map(([which, lap]) => ({ values: lap[item.name], color: SERIES[which], which }));
+    const only = series.length === 1 ? ` (lap ${series[0].which.toUpperCase()} only)` : "";
+    plot(plots, width, item.height, item.title + only, series, { ...item, axis: index === drawn.length - 1,
+      labels: item.peaks && series.length === 2 ? turningPoints(one[item.name], two[item.name], item.peaks, 150 * GRID_POINTS / a.total) : null });
+  });
   drawMap(a);
   readOut(null);
+}
+
+// the highs and lows of a line: each is at least `swing` away from the turn before it
+function highsAndLows(values, swing) {
+  const found = [];
+  let low = null, high = null, rising = null;
+  values.forEach((v, k) => {
+    if (v == null) return;
+    if (low == null || v < low.v) low = { k, v };
+    if (high == null || v > high.v) high = { k, v };
+    if (rising !== false && v < high.v - swing) { found.push({ ...high, top: true }); low = { k, v }; rising = false; }
+    else if (rising !== true && v > low.v + swing) { found.push({ ...low, top: false }); high = { k, v }; rising = true; }
+  });
+  // where the line begins is not a turn in it
+  const first = values.findIndex((v) => v != null);
+  return found.filter((point) => point.k !== first);
+}
+// lap a's highs and lows, each beside lap b's own nearest one of the same kind, within `reach` points
+function turningPoints(a, b, swing, reach) {
+  const theirs = highsAndLows(b, swing);
+  return highsAndLows(a, swing).map((point) => {
+    const near = theirs.filter((other) => other.top === point.top && Math.abs(other.k - point.k) <= reach)
+      .sort((one, two) => Math.abs(one.k - point.k) - Math.abs(two.k - point.k))[0];
+    return { ...point, other: near ? near.v : null };
+  });
 }
 
 function niceStep(span, about) {
@@ -2883,10 +2974,12 @@ function niceStep(span, about) {
 }
 function plot(host, width, height, title, series, options = {}) {
   const { grid } = review.shown, total = grid[grid.length - 1];
-  const left = 40, right = 10, top = 6, bottom = options.axis ? 18 : 6;
+  const left = 40, right = 10, top = options.labels ? 18 : 6, bottom = options.axis ? 18 : 6;
   const inner = { w: width - left - right, h: height - top - bottom };
   const all = series.flatMap((one) => one.values).filter((v) => v != null);
-  let low = options.from ?? Math.min(...all, 0), high = options.to ?? Math.max(...all, options.zero ? 0.05 : 1);
+  if (!all.length) return;
+  // a line that hardly moves, like fuel over one lap, is drawn over its own range and not from nought
+  let low = options.from ?? (options.tight ? Math.min(...all) : Math.min(...all, 0)), high = options.to ?? (options.tight ? Math.max(...all, low + 1) : Math.max(...all, options.zero ? 0.05 : 1));
   if (options.zero) { const reach = Math.max(Math.abs(low), Math.abs(high), 0.05); low = Math.min(low, -reach * 0.15); high = Math.max(high, reach * 0.15); }
   const step = niceStep(high - low, height > 120 ? 4 : 2.5);
   if (options.to == null) high = Math.ceil(high / step) * step;
@@ -2912,8 +3005,20 @@ function plot(host, width, height, title, series, options = {}) {
   }
   for (const one of series) {
     let path = "", pen = false;
-    one.values.forEach((v, k) => { if (v == null) { pen = false; return; } path += `${pen ? "L" : "M"}${xAt(k).toFixed(1)} ${yAt(v).toFixed(1)}`; pen = true; });
+    one.values.forEach((v, k) => { if (v == null) { pen = false; return; } path += pen && options.step ? `H${xAt(k).toFixed(1)}V${yAt(v).toFixed(1)}` : `${pen ? "L" : "M"}${xAt(k).toFixed(1)} ${yAt(v).toFixed(1)}`; pen = true; });
     svg.append(svgEl("path", { d: path, fill: "none", stroke: one.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+  }
+  // lap a's highs and lows with lap b's beside them; one too close to the last of its kind is left unlabelled
+  const lastAt = { true: -Infinity, false: -Infinity };
+  for (const point of options.labels || []) {
+    const x = xAt(point.k);
+    if (x - lastAt[point.top] < 58 || x < left + 24 || x > width - right - 24) continue;
+    lastAt[point.top] = x;
+    const label = svgEl("text", { x, y: Math.min(height - bottom - 2, Math.max(top + 9, yAt(point.v) + (point.top ? -5 : 12))), "text-anchor": "middle" });
+    const mine = svgEl("tspan", { class: "a" }); mine.textContent = String(Math.round(point.v));
+    label.append(mine);
+    if (point.other != null) { const theirs = svgEl("tspan", { class: "b", dx: 4 }); theirs.textContent = String(Math.round(point.other)); label.append(theirs); }
+    svg.append(label);
   }
   const hair = svgEl("line", { y1: top, y2: top + inner.h, stroke: "var(--ink)", "stroke-width": 1, opacity: 0.55, visibility: "hidden" });
   const catcher = svgEl("rect", { x: left, y: 0, width: inner.w, height, fill: "transparent" });
@@ -2958,11 +3063,17 @@ function readOut(k) {
   let i = 0;
   while (i < a.d.length - 1 && a.d[i] < metre) i++;
   shown.dot.dot.setAttribute("cx", shown.dot.px(a.x[i])); shown.dot.dot.setAttribute("cy", shown.dot.pz(a.z[i])); shown.dot.dot.setAttribute("visibility", "visible");
-  const pair = (label, one, two, unit) => { const item = el("span", ""); const say = (v) => v == null ? "–" : Math.round(v); item.append(document.createTextNode(`${label} `), el("b", "", `${say(one)}`), document.createTextNode(" A · "), el("b", "", `${say(two)}`), document.createTextNode(` B ${unit}`)); return item; };
+  const pair = (item) => {
+    const out = el("span", ""), one = shown.one[item.name]?.[k], two = shown.two[item.name]?.[k];
+    // steering is said with its side, not a sign
+    const say = (v) => v == null ? "–" : item.signed ? (Math.round(v) ? `${Math.abs(Math.round(v))} ${v > 0 ? "left" : "right"}` : "0") : v.toFixed(item.digits || 0);
+    out.append(document.createTextNode(`${item.say} `), el("b", "", say(one)), document.createTextNode(" A · "), el("b", "", say(two)), document.createTextNode(` B${item.unit ? " " + item.unit : ""}`));
+    return out;
+  };
   const gap = shown.delta[k], between = el("span", "");
   between.append(document.createTextNode("B is "), el("b", "", gap == null ? "–" : `${gap > 0 ? "+" : gap < 0 ? "−" : ""}${Math.abs(gap).toFixed(3)} s`), document.createTextNode(gap == null ? "" : gap > 0 ? " behind A here" : gap < 0 ? " ahead of A here" : " level with A here"));
   const where = el("span", ""); where.append(el("b", "", `${Math.round(metre).toLocaleString()} m`));
-  out.replaceChildren(where, between, pair("speed", shown.one.speed[k], shown.two.speed[k], "km/h"), pair("throttle", shown.one.throttle[k], shown.two.throttle[k], "%"), pair("brake", shown.one.brake[k], shown.two.brake[k], "%"));
+  out.replaceChildren(where, between, ...shown.plots.map(pair));
 }
 window.addEventListener("resize", () => { if ($("review-dialog").open && review.shown) drawCompare(); });
 

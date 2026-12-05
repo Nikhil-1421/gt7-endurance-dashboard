@@ -396,8 +396,16 @@ packets in which the car was above 15 m/s), and not read by the program yet:
   shorter stretch), as the angles of the two front wheels would. The float at 0x168
   stays between 2.63 and 2.66.
 
-One car in one session. It says what these are, not their sign or their scale to the
-degree: that takes a lap in which the wheel is held at a known angle.
+**The value at 0x128 is read since 2026-12-05**, in kind C only, as the steering
+wheel's angle in radians (`TelemetryPacket.steering_rad`), and kept in each lap's
+trace. Positive is to the left: in the first long lap of each of eight sessions of
+2026-12-04, at four tracks, it was positive in under 3% of the packets in which the
+car's path was turning clockwise on the map, and the map as drawn (x to the right, z
+down) is not a mirror image: Interlagos, Daytona and Laguna Seca run anticlockwise on
+it and Road Atlanta, the Red Bull Ring and Watkins Glen clockwise, as they do. It
+reached 176° to one side in those laps. Its scale to the degree has not been checked
+against a wheel held at a known angle. The values at 0x130, 0x160, 0x164 and 0x168 are
+still not read.
 
 ## Encryption
 
