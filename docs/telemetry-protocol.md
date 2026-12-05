@@ -272,6 +272,80 @@ three of them are test fixtures (`tests/test_game_modes.py`).
 - The loading flag also comes on for a packet or two around a pit stop, with the car on
   track and the lap counter unchanged.
 
+## Learned from a night of lobby races
+
+The first whole lobby races recorded: 2026-12-04, one room, eleven races of 1 to 10
+laps with up to 16 cars, a different car and track for most, 750,886 packets of kind C
+with none lost. Cuts are test fixtures (`tests/test_lobby.py`). The single-player
+figures beside them are from that day's other recordings.
+
+**In the room, with no race on**
+
+- In the pits the car is on track with the lap counter at 0, `total_laps` at 0 and the
+  lap clock unset. Before the room's first race that evening the counter read −1 in the
+  pits instead, and went −1, 0, 1 on the way out.
+- The menus between (car choice, settings) clear every flag and set the lap counter,
+  `total_laps`, place and car count to −1.
+- Arriving anywhere on the road, pits or grid, is one packet with the loading flag.
+- **Out of the pits the car stands first, in every one of 28 exits**, for half a second
+  to over a minute. The lap counter goes 0 to 1 where the pit lane ends: 28 m from the
+  pit box at Eiger Nordwand, 75 m at Big Willow, 124 to 530 m elsewhere, at 58 to 173
+  km/h. The lap clock starts from zero on that packet.
+- That first lap has a time from the game like any other, from where the pit lane ends
+  to the line: 24.1 s at Eiger, and at Sardegna B a second and a half quicker than a
+  flying lap. It is not a lap of the track.
+- The place (0x84) is the order in the room, moving as cars come and go, and with times
+  set it follows the best lap. The car count (0x86) is the cars in the room.
+
+**A race forming, and its start**
+
+- **The grid is announced one second early.** For 60 packets the game repeats the car's
+  last state, speed and lap clock frozen, with `total_laps` now set to the race's laps.
+  Then one packet with the loading flag, the lap counter at 0 and the car on its grid
+  slot. All eleven races were lap races and all eleven gave their lap count this way. A
+  timed lobby race has not been recorded.
+- **Every start was a rolling one, driven by the game.** The cars stand for about 16 s,
+  are driven forward at about 80 km/h for about 13 s, 210 to 270 m, and then the race
+  is on: **the lap clock starts there, with the lap counter still at 0.** The counter
+  goes to 1 only at the line, 3.3 to 8.9 s and 125 to 316 m later, depending on the
+  track and the grid slot. The clock does not restart at the line, so lap 1's time
+  from the game includes the run to it.
+- So the race began where the lap clock began, not where the lap counter moved. A
+  tracker that starts its clock on the counter is those seconds short for the whole
+  race. With the short packet (kind A), which has no lap clock, that cannot be seen.
+- A single-player rolling start is different: the car is put on the road already
+  moving (30 to 167 km/h on the first packet), never stands, and the lap clock starts
+  on the packet the counter goes to 1. A single-player standing start: the counter goes
+  to 1 exactly one second after the car first moves, 4.3 and 4.7 m on, at about 30 km/h,
+  and the game's time for lap 1 is that second longer than the packets since: there too
+  the race is timed from before the counter moves. (Those two were recorded with the
+  short packet, so the lap clock itself was not seen running.)
+- Where the packet has no lap clock, the same thing shows at the end of lap 1: its time
+  from the game is longer than the packets counted since the lap counter moved.
+- The place on the grid is the grid slot, and from then on it follows the race, lap by
+  lap, through every race recorded. The car count falls as cars leave.
+
+**After the flag**
+
+- The lap counter goes one past `total_laps` as the last lap ends (6 of 5), with that
+  lap's time. The lap clock then stays at the last lap's time while the game drives the
+  car on at 80 km/h, for 11 s to two minutes.
+- Leaving is the mirror of arriving: a second with `total_laps` back at 0 and all else
+  frozen, the loading packet, and the pits with the lap counter at 0.
+- A grid that formed and was abandoned before the line (once, at Yas Marina) goes
+  straight from the grid to the menus.
+
+**Other things seen**
+
+- A stop in a lobby race (Road Atlanta, lap 2): the loading flag as the car crosses the
+  line in the pit lane, 50 km/h down to a standstill, 6 s standing with the tyre
+  temperatures reset and no fuel added, 27 s in the lane. Found from telemetry as a
+  single-player stop is.
+- The car code changes on the first packet back on the road after the car was changed
+  in the menus, with the lap counter at −1 or 0.
+- Not seen that night: a grid start in a lobby, a timed lobby race, qualifying, a
+  penalty, a pause.
+
 ## Packet kinds
 
 | Kind | Heartbeat | Size | IV mask | Adds | Status |
@@ -421,13 +495,13 @@ do in the game while recording.
 1. **Lap boundary.** Answered by the first capture: `last_lap` changes in the same
    packet in which `lap_count` increases. Still open: whether that also holds for a
    lap that ends in the pit lane.
-2. **Race start.** Partly answered by the tracked race: the lap counter goes 0 to 1
-   within a few packets of the start of lap 1 timing, from a standing start and from a
-   rolling one. Still open: what the flags show on the grid; whether `total_laps` is
-   set on a lobby's grid as it is in single-player; how far a car in a lobby goes from
-   its pit box before lap 1 begins (a start is taken for a grid's when the car stood
-   and then went no more than 50 m); and what the packets show in a lobby's room
-   between two races.
+2. **Race start.** Answered for single-player races and for a lobby's rolling start
+   (see "Learned from a night of lobby races"): `total_laps` is set a second before a
+   lobby's grid, a lobby's rolling start begins its lap clock seconds before the lap
+   counter moves, and a pit box can be 28 m from where lap 1 begins (a start is taken
+   for a grid's when the car stood and then went no more than 12 m). Still open: a
+   grid start in a lobby, with and without the false start check; a timed lobby race,
+   which is expected to give no `total_laps`; and what a lobby's qualifying shows.
 3. **Timed race.** Answered in part by the tracked race: the lap in progress when the
    time runs out is completed and counts. Still open: `total_laps` and the flags
    during and after the finish, and whether the countdown follows the same clock as

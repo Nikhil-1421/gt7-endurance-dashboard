@@ -72,12 +72,15 @@ again, and with only the race settings when the race had run its course, since
 the next may be in another car at another track.
 
 a session set up for races decides at each start what it is following. a race
-says its distance, or was given a length, or starts from a grid; laps that
-begin with the car moving and none of those are a warm-up ("warm_up" in the
-state): recorded in full with nothing counted down. when a race then forms,
-the warm-up is ended and a race session follows, on the very packet it starts
-on. take_as_race is for the one case that cannot be told: a timed race from a
-rolling start with no length given. a night of races, with laps in the room
+says its distance, starts from a grid, has its lap clock running before the
+line, or has the car rolling from the moment it is put on the road; failing
+those, a length that was given means a race. laps that begin out of the pits,
+or with none of those, are a warm-up ("warm_up" in the state): recorded in
+full with nothing counted down. when a race then forms, the warm-up is ended
+and a race session follows, on the very packet it starts on. take_as_race is
+for what cannot be told: without a lap clock in the packet, a lobby's rolling
+start looks like a car leaving the pits. a session is one car's: another car
+with laps recorded ends it and one of the same kind follows. a night of races, with laps in the room
 between them, is followed this way with the tracker started once, and one
 session hands over to the next between two packets with none lost.
 
@@ -122,7 +125,7 @@ from gt7endurance import catalog
 from gt7endurance.tracking import practice, review
 from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.session import (
-    ANOTHER_CAR, RACE_OVER, STANDING, SessionTracker, lap_in_progress,
+    ANOTHER_CAR, CAR_CHANGED, RACE_OVER, STANDING, SessionTracker, lap_in_progress,
 )
 from gt7endurance.tracking.settings import LOBBY_CONDITIONS, describe, parse as parse_settings
 from gt7endurance.web.share import ShareServer, lan_address
@@ -488,7 +491,7 @@ class Server:
         if config.mode == RACE and old.config.mode == RACE:
             # a race begun again starts on what it started on
             on_now = tyre_rules.fitted(sets, 1, 1)
-        if why in (RACE_OVER, WARM_UP_OVER, ANOTHER_CAR):
+        if why in (RACE_OVER, WARM_UP_OVER, ANOTHER_CAR, CAR_CHANGED):
             # another race, quite possibly in another car at another track: nothing about
             # the tyres is taken for granted
             on_now = None
@@ -504,33 +507,41 @@ class Server:
         for answer in ("practice_used", "practice_declined"):
             given = self.store.last_event(old.session_id, answer)
             if given is not None and config.mode == RACE and old.config.mode == RACE \
-                    and why not in (RACE_OVER, WARM_UP_OVER, ANOTHER_CAR):
+                    and why not in (RACE_OVER, WARM_UP_OVER, ANOTHER_CAR, CAR_CHANGED):
                 self.store.log_event(session.session_id, answer, given.payload)
         return session
 
     def new_grid(self, old: SessionTracker, sample) -> None:
-        """the tracker saw a grid that is not this session's: a race back on one, or a warm-up
-        whose race is forming. the session that follows takes this same packet."""
+        """the tracker saw something that is not this session's: a race back on a grid, a
+        warm-up whose race is forming, or another car. the session that follows takes this
+        same packet."""
         try:
             if old is not self.session:
                 return
             recorded = len(self.store.laps(old.session_id))
             forming = sample.packet.total_laps > 0
+            another = old.car_code is not None and 0 < sample.packet.car_code != old.car_code
             if not recorded:
                 # nothing to keep: the same session waits for whatever starts next
                 self.store.withdraw_start(
                     old.session_id, {"why": "back at the start with no lap done"},
                     old.clock.real_elapsed_ms())
-                self.switch(self.resumed(old.session_id))
+                waiting = self.resumed(old.session_id)
+                # what the car has done since the game put it down is the next start's story
+                waiting.take_over(old.start_seen())
+                self.switch(waiting)
                 self.emit({"type": "notice", "message":
                            "a race is forming before a lap of the warm-up was done: waiting "
                            "for its start" if old.warm_up and forming else
                            "out again in another car before a lap was done: waiting for lap 1"
+                           if another else
+                           "back in the pits before a lap was done: waiting for lap 1"
                            if old.warm_up else
                            "back on the grid before a lap was done: waiting for the start again"})
             else:
                 why = (WARM_UP_OVER if forming else ANOTHER_CAR) if old.warm_up \
-                    else RACE_OVER if self.outlook().finished else "race restarted"
+                    else RACE_OVER if old.config.mode == RACE and self.outlook().finished \
+                    else CAR_CHANGED if another else "race restarted"
                 new = self.follow_on(old, why)
                 self.emit({"type": "notice", "message": {
                     WARM_UP_OVER: f"a race is forming: the warm-up, session {old.session_id}, "
@@ -542,6 +553,9 @@ class Server:
                     RACE_OVER: f"race over: session {old.session_id} ended with "
                                f"{plural_laps(recorded)}, and session {new.session_id} is "
                                f"waiting for whatever comes next",
+                    CAR_CHANGED: f"out in another car: session {old.session_id}, in the last "
+                                 f"one, ended with {plural_laps(recorded)}, and session "
+                                 f"{new.session_id} takes what is driven in this one",
                 }.get(why, f"the game is back on a grid: session {old.session_id} ended with "
                            f"{plural_laps(recorded)}, and session {new.session_id} is waiting "
                            f"for the start with the same settings")})
@@ -550,30 +564,33 @@ class Server:
             self.carry_on(old, error)
 
     def race_start(self, old: SessionTracker, sample) -> None:
-        """a warm-up's next lap 1 began from a grid: a race, starting on this packet."""
+        """a warm-up's next lap 1 began as a race does: a race, starting on this packet."""
         try:
             if old is not self.session:
                 return
             recorded = len(self.store.laps(old.session_id))
+            seen = old.start_seen()
+            how = " from the grid" if old.start_kind_now(sample.packet) == STANDING else ""
             if not recorded:
                 self.store.withdraw_start(
                     old.session_id, {"why": "a race started with no lap of the warm-up done"},
                     old.clock.real_elapsed_ms())
                 new = self.resumed(old.session_id)
                 self.switch(new)
-                self.emit({"type": "notice", "message": "a race has started from the grid"})
+                self.emit({"type": "notice", "message": f"a race has started{how}"})
             else:
                 new = self.follow_on(old, WARM_UP_OVER)
-                self.emit({"type": "notice", "message": f"a race has started from the grid: "
+                self.emit({"type": "notice", "message": f"a race has started{how}: "
                            f"the warm-up, session {old.session_id}, ended with "
                            f"{plural_laps(recorded)}, and session {new.session_id} is the race"})
-            new.expect_start(STANDING)
+            new.expect_start(seen)
             new.on_sample(sample)
         except Exception as error:
             self.carry_on(old, error)
 
     def follow_on(self, old: SessionTracker, why: str) -> SessionTracker:
-        """end a race or a warm-up and follow a new race session in its place."""
+        """end a session and follow a new one of its kind in its place: a race after a race
+        or a warm-up, practice after practice in another car."""
         restarted = why == "race restarted"
         # a lap count the game gave is the game's to give again; one that was typed stands
         length = self.store.last_event(old.session_id, "race_length_set")
@@ -586,7 +603,8 @@ class Server:
             expected_lap_ms=old.config.expected_lap_ms if restarted else None,
             rolling_window=old.config.rolling_window,
             planned_pit_losses_ms=old.config.planned_pit_losses_ms,
-            expected_fuel_per_lap=old.config.expected_fuel_per_lap if restarted else None)
+            expected_fuel_per_lap=old.config.expected_fuel_per_lap if restarted else None,
+            mode=old.config.mode)
         # the new session exists before the old one is ended: if it cannot be made, the old
         # one is still running and carries on
         new = self.successor(old, config, why)

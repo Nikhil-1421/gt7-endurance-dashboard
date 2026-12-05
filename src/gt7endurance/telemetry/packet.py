@@ -149,6 +149,11 @@ class TelemetryPacket:
         return self.speed_mps * 3.6
 
     @property
+    def has_lap_clock(self) -> bool:
+        """whether this kind of packet carries the game's lap clock at all."""
+        return len(self.extra) >= LAP_CLOCK_OFFSET - BASE_SIZE + 4
+
+    @property
     def lap_clock_ms(self) -> int | None:
         """the game's clock for the lap in progress; None in the shorter packets, and off a lap."""
         at = LAP_CLOCK_OFFSET - BASE_SIZE

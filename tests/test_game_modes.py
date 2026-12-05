@@ -596,20 +596,21 @@ def test_without_anyone_to_decide_a_new_grid_is_a_new_run_as_before(tmp_path):
 # the lap to beat, from before this session
 
 def circuit(lap_count, last_lap, packets_a_lap, first_id, laps=1, part=1.0, begin=0.0,
-            radius=300, **fields):
+            radius=300, way=1, **fields):
     """datagrams for laps round a circle, a lap taking this many packets. begin and part
-    are shares of a lap: where the first datagram is, and how much is driven."""
+    are shares of a lap: where the first datagram is, and how much is driven. way is -1
+    for the other way round."""
     out = []
     first = round(packets_a_lap * begin)
     for n in range(first, first + round(packets_a_lap * laps * part)):
-        angle = 2 * math.pi * (n % packets_a_lap) / packets_a_lap
+        angle = way * 2 * math.pi * (n % packets_a_lap) / packets_a_lap
         done = n // packets_a_lap
         out.append(build_datagram(
             packet_id=first_id + n - first, lap_count=lap_count + done,
             last_lap_raw=-1 if last_lap is None and not done else
             (last_lap if not done else round(packets_a_lap * 1001 / 60)),
-            flags=ON_THE_ROAD, speed_mps=50.0, car_code=3221,
-            position=(radius * math.cos(angle), 0.0, radius * math.sin(angle)), **fields))
+            position=(radius * math.cos(angle), 0.0, radius * math.sin(angle)),
+            **{"flags": ON_THE_ROAD, "speed_mps": 50.0, "car_code": 3221, **fields}))
     return out
 
 

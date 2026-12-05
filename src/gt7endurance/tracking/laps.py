@@ -129,7 +129,11 @@ class LapTracker:
 
         previous = self._lap_count
         if self._reset_from is not None:
-            if lap_count >= self._reset_from:
+            if previous == 0 and lap_count == 1 and self._reset_from == 1:
+                # lap 1 given up for the pits or a grid before it was done, and begun again:
+                # the same run, and this packet is where its lap 1 begins
+                pass
+            elif lap_count >= self._reset_from:
                 previous = self._reset_from
                 observed = False
             else:

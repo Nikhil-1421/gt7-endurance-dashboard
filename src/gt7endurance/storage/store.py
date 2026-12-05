@@ -442,6 +442,26 @@ class Store:
             self._event(session_id, elapsed_ms, "track_identified",
                         {"track_id": track_id, "name": name, **payload})
 
+    def roads(self, not_session: int) -> list[tuple[int, int, list]]:
+        """the roads driven before under a name: for each track that a session with a
+        racing line was at, the track, the newest such session and its line's points."""
+        rows = self._db.execute(
+            "select id, track_id, racing_line from sessions where track_id is not null"
+            " and racing_line is not null and id != ? order by id desc", (not_session,)).fetchall()
+        out, seen = [], set()
+        for row in rows:
+            if row["track_id"] not in seen:
+                seen.add(row["track_id"])
+                out.append((row["track_id"], row["id"], json.loads(row["racing_line"])["points"]))
+        return out
+
+    def unnamed_roads(self, not_session: int) -> list[tuple[int, list]]:
+        """sessions with a racing line and no track: each session and its line's points."""
+        rows = self._db.execute(
+            "select id, racing_line from sessions where track_id is null"
+            " and racing_line is not null and id != ? order by id", (not_session,)).fetchall()
+        return [(row["id"], json.loads(row["racing_line"])["points"]) for row in rows]
+
     def drop_track(self, session_id: int, payload: dict, elapsed_ms=None) -> None:
         """the track this session was taken to be at turned out not to be it."""
         with self._db:

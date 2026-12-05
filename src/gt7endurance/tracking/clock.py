@@ -97,6 +97,16 @@ class SessionClock:
             raise ValueError("a clock is only ever moved on")
         self._anchor_ns -= missed_ms * 1_000_000
 
+    def began_earlier(self, by_ms: int) -> None:
+        """the start turns out to have been this long before the moment the clock was
+        started at: everything since is that much further on."""
+        if self.status != RUNNING:
+            raise RuntimeError(f"cannot move the start of a clock that is {self.status}")
+        if by_ms < 0:
+            raise ValueError("a start is only ever found to have been earlier")
+        self._anchor_ns -= by_ms * 1_000_000
+        self._state = replace(self._state, started_wall_ms=self._state.started_wall_ms - by_ms)
+
     def end(self) -> None:
         if self.status != RUNNING:
             raise RuntimeError(f"cannot end a clock that is {self.status}")

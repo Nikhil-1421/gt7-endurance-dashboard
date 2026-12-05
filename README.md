@@ -246,7 +246,13 @@ replayed as a test and through the app in a browser.
 
 ### Starting, joining and starting again
 
-The clock starts on the packet where the lap counter goes from 0 to 1. Around that:
+The clock starts on the packet where the lap counter goes from 0 to 1, with one
+exception: a lobby's rolling start. There the game begins timing the race some seconds
+before the cars reach the line and only then moves the lap counter, so the session
+clock is started where the game's own lap clock started, and lap 1 ends on it when the
+game says it did. (With the short packet, which has no lap clock, the session clock is
+put back at the end of lap 1, by how much longer the game says that lap took than the
+packets since the counter moved.) Around that:
 
 - **Only the driver's car on the road counts.** Before a race the game shows the car
   driving itself round behind the menu, with the lap counter running. Those packets say
@@ -269,29 +275,39 @@ The clock starts on the packet where the lap counter goes from 0 to 1. Around th
   race settings: the next race may be in another car at another track, and the game
   says how long it is. A night of races is followed with the tracker started once.
 - **Warm-up laps.** In a session set up for races, what a start is decides what the
-  laps are. They are a race when the game gives a distance, when you gave a length, or
-  when lap 1 begins from a standstill on a grid. Laps that begin with the car already
-  moving and none of those, as in a lobby's room between races, are a **warm-up**:
-  recorded like any laps, with nothing counted down. The warm-up ends by itself when a
-  grid forms, and the race is a session of its own that starts out knowing the track; a
-  warm-up with no lap finished simply becomes that session. Out again in another car,
-  the warm-up in the last one ends and a new one begins. One start cannot be told from
-  a car leaving the pits: a timed race from a rolling start, with no length given. For
-  that there is a button under the headline, **These laps are the race**.
+  laps are. They are a race when the game shows one: it gives a distance, lap 1 begins
+  from a standstill on a grid, the game's lap clock is already running when the car
+  reaches the line (a lobby's rolling start), or the car has been moving ever since the
+  game put it on the road (a single-player rolling start). Laps that begin **out of the
+  pits**, the car having stood and then driven off with no race clock running, are a
+  **warm-up** whatever length you typed: recorded like any laps, with nothing counted
+  down. Where the game shows neither, a length you gave means a race. The warm-up ends
+  by itself when a grid forms or a race starts, and the race is a session of its own
+  that starts out knowing the track; a warm-up with no lap finished simply becomes that
+  session, and one that goes back to the pits before a lap is done starts again when
+  the car next goes out. A button under the headline, **These laps are the race**,
+  is there for what cannot be told: with the short packet, which has no lap clock, a
+  lobby's rolling start looks like a car leaving the pits.
+- **Another car.** A session is one car's. When the car changes with laps recorded,
+  the session ends under the car they were driven in and a new one of the same kind
+  takes what follows, in a race night, a warm-up or practice alike.
 - **A race with no length.** If the game gives no distance and you typed none, the
   headline asks how long the race is, in laps or minutes, and counts down from then
   on. A length you gave holds for every race of the night without making races of the
   laps between them.
 - **The place in the race** is shown where the game reports it: a pill in the header
-  (P5 / 12), a tile on the short-race page, and beside each lap as it ended. It has
-  been seen to follow the race in single-player races, and not yet in a lobby.
+  (P5 / 12), a tile on the short-race page, and beside each lap as it ended. It
+  follows the race in single-player races and in a lobby. In a lobby's room with no
+  race on it is the order in the room.
 - **Short races.** A race of 15 laps or fewer, or 20 minutes or less, gets a page of
   its own: laps to go, the place, the time to the flag, the live delta, sectors and
   laps, and none of the fuel and tyre planning. Everything else can be switched back on
   in **Layout**.
 
 Checked against recordings from the PS5 of 2026-12-04: the minute before a race, a
-session begun on lap 2, and a race restarted from the pause menu.
+session begun on lap 2, a race restarted from the pause menu, and a night of eleven
+lobby races, replayed whole: every race gets its own session with the game's lap count
+and lap times, and the laps between them are warm-ups under the car they were driven in.
 
 ### Practice
 
@@ -543,6 +559,15 @@ with maker, country and group, and 122 layouts with venue, country, length, corn
 sector count. The tracker names the car from it, and when a track is not recognised
 from where the car drives, the dashboard offers the list to pick from.
 
+**A track picked once is known from then on.** Twenty layouts have no outline to be
+recognised by, and those without a sector map either (Eiger Nordwand, Yas Marina,
+Gilles-Villeneuve among them) can only be named by hand. Once one has been, any later
+session whose first whole lap runs along the same road, the same way round, is named
+by itself, and so are earlier sessions on that road that never got a name. A track
+carried from a warm-up into its race is borne out, or dropped, the same way at the end
+of lap 1. Layouts that share all but a twentieth of their road, a chicane taken or
+not, cannot be told apart like this; if two fit, nothing is named.
+
 **After a game update that adds cars or tracks**, from the project folder:
 
 ```bash
@@ -717,7 +742,7 @@ src/gt7endurance/web/
     phone.html      the phone page
 calibration/        the 34 laps the sector map was built from
 packaging/          pyinstaller recipe and a check for built apps
-tests/              716 tests and an eight-hour simulated race, fixtures (including a
+tests/              747 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why

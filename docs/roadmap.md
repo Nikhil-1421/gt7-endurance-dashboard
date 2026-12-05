@@ -38,7 +38,7 @@ download, sign in to, and share laps through.
 | 2 | Car and track database | built; the repository is public, so updates can be fetched; not yet watched from an installed app |
 | 3 | Sector maps per track | built and run on the PS5; 34 layouts calibrated; the long packet still to be seen arriving |
 | 4 | Lap traces saved for every lap | built, with the live delta, and run on the PS5; a view to compare two laps comes with step 7 |
-| 5 | Session types: lap races, every game mode, practice and qualifying | built and used for a league night in a lobby (2026-12-04); that night's recordings still to be read; the lobby hand-over from qualifying to the race and the modes not yet driven still wait on recordings |
+| 5 | Session types: lap races, every game mode, practice and qualifying | built and used for a league night in a lobby (2026-12-04); that night's recording read and what it showed fixed (2026-12-05); the lobby hand-over from qualifying to the race and the modes not yet driven still wait on recordings |
 | 6 | Tyres without typing | not started |
 | 7 | Home page, history and replay, traces, and the clean race dashboard | begun: the Sessions screen and a first two-lap comparison are built |
 | 8 | Accounts and shared laps | not started |
@@ -49,12 +49,10 @@ download, sign in to, and share laps through.
 Set on 2026-12-05, after the first league night. The order is Claude's proposal from
 Nikhil's notes of that night; it is his to change.
 
-1. **Read the night's recordings and feedback.** The first whole lobby races ever
-   recorded. Settle what was not known (whether a lobby grid gives the lap count, how a
-   lobby race starts, whether the place is given), and find what was behind the report
-   that **laps were sometimes off**. That report is not explained yet: it is not known
-   whether it was the lap count, the laps to go or the lap times, and it is not to be
-   taken as expected until the recordings say why.
+1. **Read the night's recordings and feedback.** Done on 2026-12-05 for Nikhil's own
+   recording: see "From the recording of the first league night" under step 5. Other
+   testers' recordings have not been seen; if their laps were off in some other way,
+   theirs will show it (Feedback, then Copy everything to Downloads).
 2. **The Safari fault**, if the fix is easy. Some testers still had it. Safari cannot
    be run where the tracker is built, so this starts with what they saw and on which
    macOS, and is looked at on Nikhil's Mac. Until then testers can open the dashboard in
@@ -65,7 +63,8 @@ Nikhil's notes of that night; it is his to change.
 4. **Traces, taken further** (see step 7), starting with a session at Nikhil's laptop
    to look at Coach Dave Delta and the Traces application side by side with this one.
 5. The two items left in step 5: knowing the track before the first lap is over, and a
-   warm-up split when the room moves to another track.
+   warm-up split when the room moves to another track. The first is half done: a track
+   is now known from roads driven before, at the end of the first whole lap.
 6. Step 6, tyres without typing. Then the rest of step 7, then 8 and 9.
 
 More feedback from the night is still to come from testers, and may change this order.
@@ -478,8 +477,47 @@ From the first league night, 2026-12-04, as Nikhil reported it the next day. He 
 other league members ran v0.3.0-beta1 through a night of lobby races, and it went well.
 
 - Some testers still had the Safari fault (see "Next steps").
-- Laps were sometimes off. Not yet explained (see "Next steps").
+- Laps were sometimes off. Explained for his own recording, below.
 - Asked for: more from the traces, and widgets that can be dragged (both under step 7).
+
+From the recording of the first league night, read on 2026-12-05. One recording holds
+the whole night: 750,886 packets, none lost, eleven races. What a lobby does is written
+up in [telemetry-protocol.md](telemetry-protocol.md), "Learned from a night of lobby
+races". Replayed through the tracker of that night, and through today's:
+
+- **Every race was counted right.** All eleven got a session of their own with the
+  game's lap count (read from the grid each time) and the game's time for every lap.
+  The place followed each race.
+- **What was off was around the races**, and each is fixed, with a test on a cut of the
+  recording or on packets made to match it:
+  - **The laps before the first race were counted as a five-lap race**, because five
+    laps had been typed, and ran to "lap 6 of 5". A car leaving the pits is now told
+    from a race start by what the game shows, and is a warm-up whatever was typed.
+  - **A 24-second "race lap" at Eiger Nordwand**: the pit box there is 28 m from where
+    lap 1 begins, which was within the 50 m allowed for a start from a grid. A grid
+    start moves the lap counter within 5 m in both of those recorded; the allowance is
+    now 12 m.
+  - **Every race clock was 3.3 to 8.9 s short.** A lobby's rolling start begins timing
+    the race before the cars reach the line. The session clock now starts where the
+    game's lap clock did, and the lap in progress is read from that clock. A
+    single-player standing start was a second short the same way. With the short
+    packet, which has no lap clock, the clock is put back when lap 1's time shows it.
+  - **Two sessions were filed under the wrong car.** The car was changed in the pits
+    and the session took the new car's name with the old car's laps in it. A session
+    now keeps its car; another car is another session, in practice too.
+  - **A lap out of the pits given up and begun again** was timed from the first time
+    out. It is timed from where it began again, and a warm-up back in the pits with no
+    lap done starts afresh.
+  - **Yas Marina, picked by hand in the warm-up, was dropped by the race**, and three
+    other sessions there and at Eiger had no track at all. Neither track has an outline
+    or a sector map. A carried track is now borne out by the road itself, and a track
+    picked once is known from then on (see the README, "Car and track database").
+- **A timed race from a rolling start no longer needs its button** in single-player
+  races: the car there is put on the road already moving, where a car leaving the pits
+  always stood first. Decided from three such starts and 28 pit exits; it is Nikhil's
+  to overturn.
+- Still unknown, because not driven that night: a lobby race from a grid start, a
+  timed lobby race, qualifying in a lobby, a penalty.
 
 ### 6. Tyres without typing
 

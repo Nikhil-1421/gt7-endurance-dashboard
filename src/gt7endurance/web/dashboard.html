@@ -1902,9 +1902,10 @@ function render() {
   $("headline-chips").replaceChildren(...chips.map(([text, amber]) => el("span", amber ? "chip amber" : "chip", text)));
   const running = session.status === "running" && !app.sample;
   if (session.warm_up && running) {
-    // the one case the tracker cannot tell: a timed race from a rolling start, with no length given
+    // for a start the tracker could not read: one it did not see, or a lobby's rolling start
+    // where the game sends the short packet, which has no lap clock to tell it by
     const race = actionButton("These laps are the race", () => send({ cmd: "take_as_race" }), "small");
-    race.title = "A timed race that starts with the cars already moving looks like a car leaving the pits. Say so here, or give its length just below.";
+    race.title = "Laps that begin out of the pits are taken for a warm-up. If these are the race, say so here, or give its length just below.";
     $("headline-chips").append(race);
   }
   // a race the game gives no distance for, and none typed: it can be given here

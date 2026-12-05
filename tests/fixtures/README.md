@@ -14,9 +14,12 @@ recorded from a PS5.
 | `captures/ps5-before-the-start-20261204.gt7p` | 1,934 packets from the same evening: the minute before a custom race at Interlagos. The game drives the car round behind the menu with the lap counter going 0 to 1 and the "car on track" flag clear; then two packets with the flag set, the loading flag, the grid, a pause, and the start with nine seconds of lap 1. Two recordings joined, with the gap between them left as missing packets. |
 | `captures/ps5-joined-on-lap-2-20261204.gt7p` | 5,105 packets: tracking begun with a two-car race already on lap 2. Two seconds of that lap, the two seconds before lap 3, all of lap 3 and two seconds of lap 4; the middle of lap 2 is cut out. |
 | `captures/ps5-race-restarted-20261204.gt7p` | 7,496 packets at Interlagos: grid, start, 75 s of lap 1, a pause, the race restarted from the pause menu (loading, lap counter back to 0), the new start and 20 s of lap 1. Two recordings joined. |
+| `captures/ps5-lobby-race-start-20261204.gt7p` | 6,181 packets, kind C, from the league's night of lobby races: the last second of the laps before a race at Sardegna Road Track B Reverse in a Super Formula, the second in which the game announces the grid (`total_laps` set to 5, all else frozen), the grid, the rolling start driven by the game, lap 1 and a second of lap 2. The lap clock starts 3.283 s before the lap counter goes to 1. |
+| `captures/ps5-lobby-pit-exit-20261204.gt7p` | 2,860 packets, kind C, the same night: a Civic out of the pits at Eiger Nordwand with no race on. Nineteen seconds in the pit box, lap 1 beginning 28 m on at 58 km/h with the lap clock starting from zero, and the 24.1 s to the line. |
+| `captures/ps5-rolling-start-20261204.gt7p` | 1,801 packets, kind C: a timed single-player race from a rolling start. Two packets on the road, the loading flag, 27 s rolling up to the line with the lap counter at 0 and the lap clock unset, and 1.5 s of lap 1. The car never stands. |
 
-The three cuts are made by a script from the tracker's own recordings of that evening
-and packed the same way; the whole recordings are on Nikhil's computer.
+The cuts are made by a script from the tracker's own recordings of that day and packed
+the same way; the whole recordings are on Nikhil's computer.
 
 To add another capture, record one with `python -m gt7endurance.tools.record <ps5-ip>`
 and put the `.gt7cap` file here. See `docs/telemetry-protocol.md`, "Open questions",

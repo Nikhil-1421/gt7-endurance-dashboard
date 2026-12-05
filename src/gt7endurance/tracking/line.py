@@ -25,6 +25,67 @@ LOST_M = 150.0
 CLOSES_WITHIN_M = 15.0
 
 
+# two lines are of one road when this share of each lies along the other, going the same
+# way round. places are compared in squares this size and their neighbours, so a line may
+# sit up to a square or two from the other: the width of a track, not of a different one
+ROAD_CELL_M = 10.0
+SAME_ROAD_SHARE = 0.95
+SAME_ROAD_BOX = 0.7
+# a first lap is not a whole one: it begins on a grid, past the line, or where the pit lane
+# ends. it still covers this much of the road
+MOST_OF_A_LAP = 0.75
+
+
+def _box(points) -> tuple[float, float, float, float]:
+    xs, zs = [p[0] for p in points], [p[1] for p in points]
+    return min(xs), min(zs), max(xs), max(zs)
+
+
+def _boxes_agree(a, b) -> bool:
+    left, top, right, bottom = max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])
+    if left >= right or top >= bottom:
+        return False
+    shared = (right - left) * (bottom - top)
+    both = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - shared
+    return shared >= SAME_ROAD_BOX * both
+
+
+def _lies_along(points, other, share: float = SAME_ROAD_SHARE) -> bool:
+    """whether this share of one line's points lie on another's, met in the order the
+    other is driven."""
+    cells = {}
+    for index, point in enumerate(other):
+        cells.setdefault((int(point[0] // ROAD_CELL_M), int(point[1] // ROAD_CELL_M)), index)
+    met = []
+    for point in points:
+        cx, cz = int(point[0] // ROAD_CELL_M), int(point[1] // ROAD_CELL_M)
+        near = [cells[key] for key in ((cx + dx, cz + dz) for dx in (-1, 0, 1) for dz in (-1, 0, 1))
+                if key in cells]
+        if near:
+            met.append(min(near))
+    if len(met) < share * len(points):
+        return False
+    half = len(other) / 2
+    onward = sum(1 for here, there in zip(met, met[1:]) if (there - here) % len(other) < half)
+    return onward >= SAME_ROAD_SHARE * (len(met) - 1)
+
+
+def same_road(a, b) -> bool:
+    """whether two laps' points, each (x, z, ...) in the order driven, are laps of one
+    layout driven the same way. layouts that share all but a twentieth of their road, a
+    chicane taken or not, are not told apart by this."""
+    if len(a) < 2 or len(b) < 2 or not _boxes_agree(_box(a), _box(b)):
+        return False
+    return _lies_along(a, b) and _lies_along(b, a)
+
+
+def most_of_a_lap_of(lap, road) -> bool:
+    """whether a lap's points, which need not go all the way round, are a lap of this road."""
+    if len(lap) < 2 or len(road) < 2:
+        return False
+    return _lies_along(lap, road) and _lies_along(road, lap, MOST_OF_A_LAP)
+
+
 @dataclass(frozen=True)
 class RacingLine:
     # (x, z, speed in m/s) along the lap

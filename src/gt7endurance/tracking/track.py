@@ -65,6 +65,8 @@ def inside(box, outline) -> bool:
 class TrackDetector:
     def __init__(self, bounds=None):
         self.bounds = catalog.track_bounds() if bounds is None else bounds
+        # the layouts there is an outline for: no other can be found here, or ruled out
+        self.known = frozenset(b.track_id for b in self.bounds)
         self.match: TrackMatch | None = None
         # layouts that fit equally well when no single one could be picked
         self.candidates: tuple[int, ...] = ()
