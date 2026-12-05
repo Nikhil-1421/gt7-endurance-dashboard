@@ -155,11 +155,15 @@ address is right and the console is on or in rest mode, or nothing answered.
 
 ### Arranging the dashboard
 
-The dashboard is a grid of widgets, 12 columns across. **Layout** in the header lists
-every widget with a tick to show or hide it, arrows to move it earlier or later, − and
-+ for its width, and for the tyre buttons and the lap list a **Condensed** tick. The
-choice is kept on the device, so the Mac app and a browser each have their own, and
-**Back to the default** undoes it.
+The dashboard is a grid of widgets, 12 columns across. **A widget is moved by
+dragging it**: pick it up by its title and drop it on another, to the left of that
+one's middle to go before it, to the right to go after. The page scrolls when the
+pointer nears its top or foot, Esc puts the widget back, and on a touch screen the
+title is held for a moment first, so that a swipe still scrolls. **Layout** in the
+header lists every widget with a tick to show or hide it, arrows to move it earlier or
+later, − and + for its width, and for the tyre buttons and the lap list a **Condensed**
+tick. The choice is kept on the device, so the Mac app and a browser each have their
+own, and **Back to the default** undoes it.
 
 Races, practice and qualifying each have their own arrangement, with what matters to
 that kind of session leading the page, and **Layout** edits the one in use. Each row is

@@ -108,6 +108,12 @@ main { flex: 1 0 auto; padding: 16px 18px 18px; display: flex; flex-direction: c
   min-width: 0; display: flex; flex-direction: column; gap: 6px; container-type: inline-size;
 }
 .widget > .eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+/* a widget is picked up by its title strip and dropped before or after another */
+.grid [data-w] > :first-child { cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; position: relative; z-index: 1; }
+.grid.dragging, .grid.dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+.grid [data-w].picked { opacity: 0.45; outline: 2px dashed var(--projection); outline-offset: -2px; }
+.grid [data-w].drop-before { box-shadow: -5px 0 0 0 var(--projection); }
+.grid [data-w].drop-after { box-shadow: 5px 0 0 0 var(--projection); }
 .big { font-family: var(--display); font-weight: 700; line-height: 0.95; letter-spacing: -0.01em; }
 #laps-to-go { font-size: clamp(56px, 36cqi, 150px); color: var(--projection); }
 #time-left { font-size: clamp(34px, 23cqi, 92px); }
@@ -410,7 +416,7 @@ dialog.review[open] { display: flex; flex-direction: column; }
   <form method="dialog">
     <div>
       <h2 id="layout-title">Layout</h2>
-      <p class="hint">Choose what is on the dashboard, in what order, and how wide each piece is: the dashboard is 12 columns across, and each row is stretched to fill it, so nothing you hide leaves a gap. Races, short races (15 laps or 20 minutes, or fewer), practice and qualifying each keep their own arrangement. Kept on this device.</p>
+      <p class="hint">Choose what is on the dashboard, in what order, and how wide each piece is: the dashboard is 12 columns across, and each row is stretched to fill it, so nothing you hide leaves a gap. Races, short races (15 laps or 20 minutes, or fewer), practice and qualifying each keep their own arrangement. Kept on this device. On the dashboard itself a widget can also be dragged by its title and dropped beside another; on a touch screen, hold the title for a moment first.</p>
     </div>
     <div class="layout-list" id="layout-list"></div>
     <div class="row"><button class="primary" type="submit">Done</button><button type="button" id="layout-reset">Back to the default</button></div>
@@ -927,6 +933,86 @@ function saveLayout() {
   store.set(LAYOUT_KEYS[layoutMode()], JSON.stringify(app.layout));
   applyLayout();
   drawLayoutList();
+}
+
+// widgets moved by dragging: picked up by the title strip, dropped before or after another.
+// a mouse picks one up by moving this far with the button down. a finger holds still on the
+// title for a moment first, so that a swipe that begins on a title still scrolls the page
+const DRAG_START_PX = 8, DRAG_HOLD_MS = 350, DRAG_SCROLL_EDGE_PX = 70, DRAG_SCROLL_PX = 14;
+const drag = { widget: null, pointer: null, touch: false, active: false, x: 0, y: 0, at: null, over: null, after: false, hold: 0, frame: 0 };
+function moveWidget(id, beside, after) {
+  const from = app.layout.findIndex((item) => item.id === id);
+  if (from < 0 || id === beside || !app.layout.some((item) => item.id === beside)) return;
+  const [item] = app.layout.splice(from, 1);
+  app.layout.splice(app.layout.findIndex((other) => other.id === beside) + (after ? 1 : 0), 0, item);
+  saveLayout();
+}
+function dragMark() {
+  for (const node of $("grid").querySelectorAll(".drop-before, .drop-after")) node.classList.remove("drop-before", "drop-after");
+  if (drag.over) drag.over.classList.add(drag.after ? "drop-after" : "drop-before");
+}
+function dragAim() {
+  // the widget under the pointer, and which half of it: left of the middle is before it
+  const node = drag.at && document.elementFromPoint(drag.at.x, drag.at.y)?.closest?.("#grid [data-w]");
+  drag.over = node && node !== drag.widget ? node : null;
+  if (drag.over) {
+    const box = drag.over.getBoundingClientRect();
+    drag.after = drag.at.x > box.left + box.width / 2;
+  }
+  dragMark();
+}
+function dragScroll() {
+  // near the top or the foot of the window the page moves under the pointer
+  if (!drag.active) return;
+  const y = drag.at?.y ?? -1;
+  const by = y >= 0 && y < DRAG_SCROLL_EDGE_PX ? -DRAG_SCROLL_PX : y > window.innerHeight - DRAG_SCROLL_EDGE_PX ? DRAG_SCROLL_PX : 0;
+  if (by) { window.scrollBy(0, by); dragAim(); }
+  drag.frame = requestAnimationFrame(dragScroll);
+}
+function dragBegin() {
+  drag.active = true;
+  drag.widget.classList.add("picked");
+  $("grid").classList.add("dragging");
+  drag.frame = requestAnimationFrame(dragScroll);
+}
+function dragEnd(drop) {
+  clearTimeout(drag.hold);
+  cancelAnimationFrame(drag.frame);
+  const { widget, over, after, active } = drag;
+  Object.assign(drag, { widget: null, pointer: null, active: false, at: null, over: null });
+  widget?.classList.remove("picked");
+  $("grid").classList.remove("dragging");
+  dragMark();
+  if (drop && active && widget && over) moveWidget(widget.dataset.w, over.dataset.w, after);
+}
+function watchForDrags() {
+  $("grid").addEventListener("pointerdown", (event) => {
+    if (drag.widget || event.button > 0 || !event.isPrimary) return;
+    const widget = event.target.closest("#grid [data-w]"), title = widget?.firstElementChild;
+    // only by the title strip, from the widget's top edge to the foot of its title, and not
+    // by anything there that does something of its own. the strip is found by where it is:
+    // a big figure under a title has a box that reaches up over it
+    if (!title || event.clientY > title.getBoundingClientRect().bottom || event.target.closest("button, input, select, textarea, a, label")) return;
+    Object.assign(drag, { widget, pointer: event.pointerId, touch: event.pointerType === "touch", active: false, x: event.clientX, y: event.clientY, at: { x: event.clientX, y: event.clientY } });
+    if (drag.touch) drag.hold = setTimeout(() => { if (drag.widget === widget && !drag.active) { dragBegin(); dragAim(); } }, DRAG_HOLD_MS);
+  });
+  window.addEventListener("pointermove", (event) => {
+    if (!drag.widget || event.pointerId !== drag.pointer) return;
+    if (!drag.active) {
+      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) <= DRAG_START_PX) return;
+      // a finger that moves before the hold is up is scrolling the page
+      if (drag.touch) { dragEnd(false); return; }
+      dragBegin();
+    }
+    event.preventDefault();
+    drag.at = { x: event.clientX, y: event.clientY };
+    dragAim();
+  });
+  window.addEventListener("pointerup", (event) => { if (drag.widget && event.pointerId === drag.pointer) dragEnd(true); });
+  window.addEventListener("pointercancel", (event) => { if (drag.widget && event.pointerId === drag.pointer) dragEnd(false); });
+  window.addEventListener("keydown", (event) => { if (event.key === "Escape" && drag.widget) dragEnd(false); });
+  // once a finger has picked a widget up, moving it moves the widget and not the page
+  window.addEventListener("touchmove", (event) => { if (drag.active) event.preventDefault(); }, { passive: false });
 }
 function drawLayoutList() {
   $("layout-title").textContent = { race: "Layout for races", sprint: "Layout for short races", practice: "Layout for practice", qualifying: "Layout for qualifying" }[layoutMode()];
@@ -2536,6 +2622,7 @@ applyLayout();
 $("layout-button").onclick = () => { drawLayoutList(); $("layout-dialog").showModal(); };
 $("layout-reset").onclick = () => { app.layout = defaultLayout(); saveLayout(); };
 new ResizeObserver(() => applyLayout()).observe($("grid"));
+watchForDrags();
 $("settings-open").onclick = openSettings;
 $("settings-button").onclick = openSettings;
 $("settings-cancel").onclick = () => $("settings-dialog").close();

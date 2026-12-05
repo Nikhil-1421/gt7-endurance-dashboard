@@ -58,8 +58,9 @@ Nikhil's notes of that night; it is his to change.
    macOS, and is looked at on Nikhil's Mac. Until then testers can open the dashboard in
    Chrome or Edge. It matters only while the dashboard is a page in a browser: the apps
    of step 9 do not use Safari.
-3. **Widgets moved by dragging** on the race dashboard (see step 7). Asked for by
-   testers, and small.
+3. **Widgets moved by dragging** on the race dashboard (see step 7). Built on
+   2026-12-05, on every kind of page. Tried in Chrome with a mouse and with touch; not
+   yet seen in Safari.
 4. **Traces, taken further** (see step 7), starting with a session at Nikhil's laptop
    to look at Coach Dave Delta and the Traces application side by side with this one.
 5. The two items left in step 5: knowing the track before the first lap is over, and a
@@ -557,7 +558,13 @@ the first league night, and are taken ahead of the rest (see "Next steps").
 - **Widgets moved by dragging.** Added by Nikhil on 2026-12-05, from testers. On the race
   dashboard a widget is picked up and dropped where the driver wants it, and stays
   there. The Layout button stays, for showing and hiding widgets and for going back to
-  the arrangement that comes with each kind of session.
+  the arrangement that comes with each kind of session. **Built on 2026-12-05:** a
+  widget is picked up by its title strip and dropped on another, before it or after it
+  by which half it is dropped on; the page scrolls under the pointer near its top and
+  foot; Esc puts it back. With a finger the title is held for a third of a second
+  first, so a swipe that begins on a title still scrolls the page. Nothing inside a
+  widget starts a drag, so the tyre buttons and the rest work as before. It changes
+  the order only: widths are still set in Layout.
 
 - **A home page.** Where the app opens: start a session, and get to everything that has
   been recorded. Past sessions with their results, laps and pit stops; statistics across
