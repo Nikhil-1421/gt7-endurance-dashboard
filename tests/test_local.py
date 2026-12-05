@@ -93,7 +93,7 @@ def test_the_page_is_served_marked_as_coming_from_the_tracker():
         # the mark the page looks for before it talks to the tracker over http
         assert body.count(b'<meta name="gt7-local" content="1">') == 1
         status, body = await request(server.port, "GET", "/ping")
-        assert (status, json.loads(body)) == (200, {"app": "gt7endurance", "version": "9.9"})
+        assert (status, json.loads(body)) == (200, {"app": "gt7endurance", "version": "9.9", "build": ""})
         assert (await request(server.port, "GET", "/nothing"))[0] == 404
         assert (await request(server.port, "PUT", "/"))[0] == 405
     serving(test)
@@ -300,3 +300,39 @@ def test_the_app_tracks_a_session_for_a_browser_and_keeps_it_when_the_tab_is_clo
         app.wait(timeout=10)
         console.wait(timeout=10)
     assert (tmp_path / "data folder" / "data" / "sessions.db").exists()
+
+
+def test_a_different_build_still_running_is_asked_to_make_way_and_an_old_one_is_reported():
+    from gt7endurance.tools.app import GONE, SAME, STAYS, make_way
+
+    async def run():
+        tracker = Tracker()
+        port = free_port()
+        holder = {}
+        server = LocalServer(tracker.hello, tracker.command, tracker.find, version="0.3.0",
+                             port=port, build="v0.3.0-b3",
+                             quit=lambda: holder.setdefault("stop", asyncio.ensure_future(server.stop())))
+        assert await server.start() == port
+        url = server.url
+        said = {}
+        assert await asyncio.to_thread(already_running, port, said) == url
+        assert (said["version"], said["build"]) == ("0.3.0", "v0.3.0-b3")
+        # the same download opened twice is left as it is
+        assert await asyncio.to_thread(make_way, port, "0.3.0", "v0.3.0-b3") == (url, SAME)
+        assert "stop" not in holder
+        # another build asks it to quit, and waits for it to have gone
+        assert await asyncio.to_thread(make_way, port, "0.3.0", "v0.3.0-b4", 5.0) == (url, GONE)
+        await holder["stop"]
+
+        # a copy from before any of this cannot be asked: it stays, and that is reported
+        old_port = free_port()
+        old = LocalServer(tracker.hello, tracker.command, tracker.find, version="0.3.0", port=old_port)
+        assert await old.start() == old_port
+        try:
+            assert await asyncio.to_thread(make_way, old_port, "0.3.0", "v0.3.0-b4", 1.0) == (old.url, STAYS)
+            status, body = await request(old_port, "POST", "/quit", {})
+            assert status == 404 and json.loads(body)["ok"] is False
+        finally:
+            await old.stop()
+        assert await asyncio.to_thread(make_way, free_port()) == (None, None)
+    asyncio.run(run())

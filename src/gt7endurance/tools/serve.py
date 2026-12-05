@@ -126,7 +126,7 @@ import time
 from fractions import Fraction
 from pathlib import Path
 
-from gt7endurance import __version__
+from gt7endurance import __build__, __version__
 from gt7endurance.power import KeepAwake
 from gt7endurance.calc import pace as pace_calc
 from gt7endurance.calc.prediction import (
@@ -320,6 +320,7 @@ class Server:
         return {
             "type": "hello",
             "version": __version__,
+            "build": __build__,
             "catalog": catalog.revision(),
             "share_port": self.share.port,
             # where the telemetry is being taken from, when a session is being followed

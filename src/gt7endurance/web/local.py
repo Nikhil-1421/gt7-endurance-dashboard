@@ -7,7 +7,8 @@ no desktop app to run the tracker and the tracker serves its own page:
     GET  /events    the tracker's messages as they happen (server-sent events)
     POST /command   one json command for the tracker
     POST /find      search the network for consoles; answers with what it found
-    GET  /ping      says that this is the tracker, and which version
+    GET  /ping      says that this is the tracker, and which version and build
+    POST /quit      closes the app: a newer copy asks it of an older one still running
 
 unlike the phone page this one can do everything, so it is not offered to the
 network. it listens on this computer only. a request is refused unless its
@@ -41,7 +42,10 @@ def dashboard_page() -> bytes:
 class LocalServer:
     def __init__(self, hello: Callable[[], dict], command: Callable[[dict], Awaitable[None]],
                  find: Callable[[tuple], Awaitable[dict]], version: str = "",
-                 host: str = "127.0.0.1", port: int = DEFAULT_PORT):
+                 host: str = "127.0.0.1", port: int = DEFAULT_PORT, build: str = "",
+                 quit: Callable[[], None] | None = None):
+        # quit is what closes the app, for a newer copy of it to ask of this one
+        self._build, self._quit = build, quit
         self._hello = hello
         self._command = command
         self._find = find
@@ -126,14 +130,15 @@ class LocalServer:
         headers = _headers(lines[1:])
         if not self._allowed_host(headers.get("host")):
             return "403 Forbidden", "text/plain", b"this page is only for this computer"
-        if method == b"POST" and target in (b"/command", b"/find"):
+        if method == b"POST" and target in (b"/command", b"/find", b"/quit"):
             return await self._post(target, headers, reader)
         if method != b"GET":
             return "405 Method Not Allowed", "text/plain", b"not allowed"
         if target == b"/":
             return "200 OK", "text/html; charset=utf-8", dashboard_page()
         if target == b"/ping":
-            return _json("200 OK", {"app": "gt7endurance", "version": self._version})
+            return _json("200 OK", {"app": "gt7endurance", "version": self._version,
+                                    "build": self._build})
         if target == b"/events":
             await self._stream(reader, writer)
             return None
@@ -158,6 +163,11 @@ class LocalServer:
             if target == b"/find":
                 also = tuple(str(address) for address in body.get("also") or ())
                 return _json("200 OK", await self._find(also))
+            if target == b"/quit":
+                if self._quit is None:
+                    return _json("404 Not Found", {"ok": False, "error": "this one cannot be asked to quit"})
+                self._quit()
+                return _json("200 OK", {"ok": True})
             # the tracker answers a command it cannot carry out with a message of its own
             await self._command(body)
         except (asyncio.IncompleteReadError, asyncio.TimeoutError, ConnectionError):

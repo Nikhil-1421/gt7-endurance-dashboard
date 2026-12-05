@@ -61,6 +61,18 @@ there is no data on that port; it carries on by itself when SimHub is back. If a
 program is already using port 33741, choose another number in both places. Without
 SimHub, set **Telemetry comes** back to **straight from the PS5**.
 
+## A newer download
+
+Each download says which release it is: on the start screen, at the foot of the
+dashboard and in the app's small window (`v0.3.0-b3`, say). On Windows, press **Extract
+all** on the zip first and run the app from the extracted folder, not from inside the
+zip.
+
+Opening a newer download while an older one is still running closes the older one and
+takes its place; a session that is running is kept. Releases up to `v0.3.0-b3` cannot
+be closed that way: the newer one says so, and the older has to be quit by hand, from
+its small window or from Task Manager, before the newer is opened again.
+
 ## Good to know
 
 - The computer is kept awake while a session runs. Closing a laptop's lid still puts

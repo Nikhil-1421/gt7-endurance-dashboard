@@ -35,6 +35,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Say in the package which release this is
+        shell: bash
+        run: echo "BUILD = \"$GITHUB_REF_NAME\"" > src/gt7endurance/_build.py
       - name: Install
         run: python -m pip install . pyinstaller
       - name: Build

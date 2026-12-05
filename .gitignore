@@ -10,3 +10,4 @@ dist/
 *.gt7cap
 /data/
 !tests/fixtures/captures/*.gt7cap
+src/gt7endurance/_build.py

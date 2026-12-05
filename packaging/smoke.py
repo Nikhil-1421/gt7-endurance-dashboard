@@ -56,6 +56,9 @@ def main() -> None:
         else:
             raise SystemExit("the app did not start serving")
         assert ping["app"] == "gt7endurance", ping
+        # a release says which release it is, so that two downloads can be told apart
+        named = os.environ.get("GITHUB_REF_NAME")
+        assert not named or ping.get("build") == named, f"the build calls itself {ping.get('build')!r}, not {named!r}"
         assert b'name="gt7-local"' in get("/"), "the dashboard page is not being served"
 
         stream = urllib.request.urlopen(URL + "/events", timeout=30)
@@ -66,7 +69,7 @@ def main() -> None:
         post("/command", {"cmd": "end"})
         stream.close()
         assert os.path.exists(os.path.join(folder, "data", "sessions.db"))
-        print(f"ok: version {ping['version']}, kept awake by {state['link']['kept_awake']}")
+        print(f"ok: version {ping['version']} {ping.get('build')}, kept awake by {state['link']['kept_awake']}")
     finally:
         app.terminate()
         app.wait(timeout=10)

@@ -28,13 +28,14 @@ import json
 import os
 import sys
 import threading
+import time
 import traceback
 import urllib.error
 import urllib.request
 import webbrowser
 from pathlib import Path
 
-from gt7endurance import __version__, catalog, updates
+from gt7endurance import __build__, __version__, catalog, updates
 from gt7endurance.tools.serve import Server
 from gt7endurance.web.local import DEFAULT_PORT, PORT_ATTEMPTS, LocalServer
 
@@ -53,17 +54,69 @@ def data_folder(platform: str = sys.platform, environ=os.environ, home: Path | N
     return Path(environ.get("XDG_DATA_HOME") or home / ".local" / "share") / "gt7-endurance-tracker"
 
 
-def already_running(first_port: int) -> str | None:
-    """the address of a tracker already serving on this computer, if there is one."""
+def already_running(first_port: int, what: dict | None = None) -> str | None:
+    """the address of a tracker already serving on this computer, if there is one. what, if
+    given, is filled with what it says of itself: its version and its build."""
     for port in range(first_port, first_port + PORT_ATTEMPTS):
         url = f"http://127.0.0.1:{port}"
         try:
             with urllib.request.urlopen(f"{url}/ping", timeout=0.5) as response:
-                if json.load(response).get("app") == "gt7endurance":
+                said = json.load(response)
+                if said.get("app") == "gt7endurance":
+                    if what is not None:
+                        what.update(said)
                     return url
         except (OSError, ValueError, urllib.error.URLError):
             continue
     return None
+
+
+SAME, GONE, STAYS = "the same build", "it has quit", "it is still there"
+MAKE_WAY_S = 10.0
+
+
+def make_way(first_port: int, version: str = __version__, build: str = __build__,
+             wait_s: float = MAKE_WAY_S) -> tuple[str | None, str | None]:
+    """what to do about a tracker already running here: (its address, SAME, GONE or STAYS),
+    or (None, None) when there is none.
+
+    the same build started twice is shown again. another build is asked to quit
+    so that this one can take its place: a session is kept across a quit, so
+    nothing is lost. one too old to be asked stays, and the user is told.
+    """
+    what = {}
+    url = already_running(first_port, what)
+    if url is None:
+        return None, None
+    if (what.get("version"), what.get("build", "")) == (version, build):
+        return url, SAME
+    try:
+        request = urllib.request.Request(f"{url}/quit", b"{}", {"Content-Type": "application/json"})
+        urllib.request.urlopen(request, timeout=2).close()
+    except (OSError, ValueError, urllib.error.URLError):
+        return url, STAYS
+    deadline = time.monotonic() + wait_s
+    while time.monotonic() < deadline:
+        if already_running(first_port) is None:
+            return url, GONE
+        time.sleep(0.2)
+    return url, STAYS
+
+
+def tell(text: str) -> None:
+    """say something to a user who has no console to read: a box, where there can be one."""
+    say(text)
+    if os.environ.get("GT7_NO_WINDOW") == "1":
+        return
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showwarning(NAME, text)
+        root.destroy()
+    except Exception:
+        pass
 
 
 class App:
@@ -78,6 +131,8 @@ class App:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._ready = threading.Event()
         self._stop: asyncio.Event | None = None
+        # set when another copy of the app asks this one to quit
+        self.quit_asked = threading.Event()
         self._thread = threading.Thread(target=self._run, name="tracker", daemon=True)
 
     def start(self) -> str | None:
@@ -124,7 +179,8 @@ class App:
         page = LocalServer(hello=lambda: self.tracker.hello(),
                            command=lambda command: self.tracker.command(command),
                            find=lambda also: self.tracker.find(also),
-                           version=__version__, port=self.first_port)
+                           version=__version__, port=self.first_port, build=__build__,
+                           quit=self.quit_asked.set)
         self.tracker = Server(self.folder, send=page.send)
         if await page.start() is None:
             self.error = (f"no free port from {self.first_port} to "
@@ -161,7 +217,9 @@ def show_window(app: App) -> bool:
     tk.Label(root, text=NAME, bg=background, fg=text, font=("Helvetica", 16, "bold")).pack(pady=(16, 4))
     status = tk.Label(root, text="", bg=background, fg=dim, font=("Helvetica", 12))
     status.pack()
-    tk.Label(root, text=app.url, bg=background, fg=dim, font=("Helvetica", 11)).pack(pady=(2, 12))
+    # which download this is, so that two of them are never mistaken for each other
+    tk.Label(root, text=f"{app.url}   {__build__ or 'version ' + __version__}", bg=background,
+             fg=dim, font=("Helvetica", 11)).pack(pady=(2, 12))
     buttons = tk.Frame(root, bg=background)
     buttons.pack()
     tk.Button(buttons, text="Open dashboard", command=lambda: webbrowser.open(app.url),
@@ -172,8 +230,11 @@ def show_window(app: App) -> bool:
              bg=background, fg=dim, font=("Helvetica", 10)).pack(pady=(12, 0))
 
     def refresh() -> None:
+        if app.quit_asked.is_set():
+            root.destroy()
+            return
         status.config(text=app.status())
-        root.after(1000, refresh)
+        root.after(500, refresh)
 
     refresh()
     root.mainloop()
@@ -184,12 +245,21 @@ def main() -> None:
     port = int(os.environ.get("GT7_PORT") or DEFAULT_PORT)
     open_browser = os.environ.get("GT7_NO_BROWSER") != "1"
 
-    running = already_running(port)
-    if running is not None:
+    running, outcome = make_way(port)
+    if outcome == SAME:
         # started twice: show the one that is already there
         say(f"{NAME} is already running at {running}")
         if open_browser:
             webbrowser.open(running)
+        return
+    if outcome == STAYS:
+        # an older copy that cannot be asked to quit: showing its page as if it were this one
+        # is how a new download comes to look like the old
+        tell(f"Another copy of {NAME} is still running, and it is not this one "
+             f"({__version__}{' ' + __build__ if __build__ else ''}).\n\nClose it first: press "
+             "Quit in its small window, or end GT7EnduranceTracker in Task Manager on Windows "
+             "(Activity Monitor on a Mac). Then open this one again.\n\nA session that is "
+             "running is kept, and carries on.")
         return
 
     folder = data_folder()
@@ -202,7 +272,7 @@ def main() -> None:
         say(f"{NAME} could not start: {app.error}")
         sys.exit(1)
 
-    say(f"{NAME} {__version__}\ndashboard: {app.url}\ndata: {folder}\n"
+    say(f"{NAME} {__version__}{' ' + __build__ if __build__ else ''}\ndashboard: {app.url}\ndata: {folder}\n"
         f"cars and tracks: revision {catalog.revision()}")
     if os.environ.get("GT7_NO_UPDATE") != "1":
         app.update_catalog()
@@ -211,7 +281,7 @@ def main() -> None:
     try:
         if os.environ.get("GT7_NO_WINDOW") == "1" or not show_window(app):
             say("press ctrl+c to quit")
-            threading.Event().wait()
+            app.quit_asked.wait()
     except KeyboardInterrupt:
         pass
     finally:
