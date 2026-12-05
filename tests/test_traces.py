@@ -305,9 +305,13 @@ def test_the_live_delta_is_sent_between_states_only_when_it_moves(tmp_path, monk
 
     class Session:
         behind = None
+        place = None
 
         def behind_ms(self):
             return self.behind
+
+        def beside(self):
+            return self.place
 
     async def scenario():
         monkeypatch.chdir(tmp_path)
@@ -319,10 +323,15 @@ def test_the_live_delta_is_sent_between_states_only_when_it_moves(tmp_path, monk
         for value in (None, 120, 120, 120, -40, None):
             server.session.behind = value
             await asyncio.sleep(0.05)
+        # the lap to beat at the car's place goes with it, and is sent when that moves too
+        for place in ({"at_m": 10.0}, {"at_m": 10.0}, {"at_m": 16.0}, None):
+            server.session.place = place
+            await asyncio.sleep(0.05)
         pulse.cancel()
-        return [m["behind_ms"] for m in said if m["type"] == "live"]
+        return [(m["behind_ms"], m["beside"]) for m in said if m["type"] == "live"]
 
-    assert asyncio.run(scenario()) == [120, -40, None]
+    assert asyncio.run(scenario()) == [(120, None), (-40, None), (None, None), (None, {"at_m": 10.0}),
+                                       (None, {"at_m": 16.0}), (None, None)]
 
 
 def test_there_is_no_delta_in_the_pit_lane(tmp_path):

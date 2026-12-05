@@ -405,16 +405,20 @@ class Server:
 
     async def pulse(self) -> None:
         """the live delta, more often than the state: it is the one figure read at a glance."""
-        sent = None
+        sent = (None, None)
         while True:
             await asyncio.sleep(LIVE_INTERVAL_S)
             behind = beside = None
             if self.session is not None and self.receiver is not None:
+                # each on its own: one failing does not take the other with it
                 try:
                     behind = self.session.behind_ms()
+                except Exception:
+                    behind = None
+                try:
                     beside = self.session.beside()
                 except Exception:
-                    behind = beside = None
+                    beside = None
             if (behind, beside) != sent:
                 sent = (behind, beside)
                 # beside: the lap to beat at the place the car is (tracking/beside.py)
