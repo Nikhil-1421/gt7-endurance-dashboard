@@ -34,15 +34,41 @@ download, sign in to, and share laps through.
 | # | Step | Status |
 |---|---|---|
 | 1 | PS5 discovery and a connection that holds for the whole race | long-run tests built; checks on the PS5 outstanding |
-| 1b | First downloadable release | released as v0.2.0 for macOS and Windows; not yet used against the PS5 |
+| 1b | First downloadable release | v0.3.0-beta1 released for macOS and Windows on 2026-12-04 and used by league members that night |
 | 2 | Car and track database | built; the repository is public, so updates can be fetched; not yet watched from an installed app |
 | 3 | Sector maps per track | built and run on the PS5; 34 layouts calibrated; the long packet still to be seen arriving |
 | 4 | Lap traces saved for every lap | built, with the live delta, and run on the PS5; a view to compare two laps comes with step 7 |
-| 5 | Session types: lap races, every game mode, practice and qualifying | built, except what needs recordings that do not exist yet: a whole night in a lobby, the lobby hand-over from qualifying to the race, and the modes not yet driven |
+| 5 | Session types: lap races, every game mode, practice and qualifying | built and used for a league night in a lobby (2026-12-04); that night's recordings still to be read; the lobby hand-over from qualifying to the race and the modes not yet driven still wait on recordings |
 | 6 | Tyres without typing | not started |
-| 7 | Home page, history and replay, and the clean race dashboard | not started |
+| 7 | Home page, history and replay, traces, and the clean race dashboard | begun: the Sessions screen and a first two-lap comparison are built |
 | 8 | Accounts and shared laps | not started |
 | 9 | Phone, tablet and desktop apps | not started |
+
+## Next steps
+
+Set on 2026-12-05, after the first league night. The order is Claude's proposal from
+Nikhil's notes of that night; it is his to change.
+
+1. **Read the night's recordings and feedback.** The first whole lobby races ever
+   recorded. Settle what was not known (whether a lobby grid gives the lap count, how a
+   lobby race starts, whether the place is given), and find what was behind the report
+   that **laps were sometimes off**. That report is not explained yet: it is not known
+   whether it was the lap count, the laps to go or the lap times, and it is not to be
+   taken as expected until the recordings say why.
+2. **The Safari fault**, if the fix is easy. Some testers still had it. Safari cannot
+   be run where the tracker is built, so this starts with what they saw and on which
+   macOS, and is looked at on Nikhil's Mac. Until then testers can open the dashboard in
+   Chrome or Edge. It matters only while the dashboard is a page in a browser: the apps
+   of step 9 do not use Safari.
+3. **Widgets moved by dragging** on the race dashboard (see step 7). Asked for by
+   testers, and small.
+4. **Traces, taken further** (see step 7), starting with a session at Nikhil's laptop
+   to look at Coach Dave Delta and the Traces application side by side with this one.
+5. The two items left in step 5: knowing the track before the first lap is over, and a
+   warm-up split when the room moves to another track.
+6. Step 6, tyres without typing. Then the rest of step 7, then 8 and 9.
+
+More feedback from the night is still to come from testers, and may change this order.
 
 ### 1. Discovery and a connection that holds
 
@@ -445,10 +471,15 @@ Still to do here, and next in line:
   filed under the first track. The check on the lap to beat keeps wrong numbers off the
   screen; the session itself should be split, as it is when the car changes.
 
-Still to do for sprint races, after the first whole lobby race has been recorded: a
-screen for looking at a race afterwards (laps, sectors, and two laps laid over each
-other), and a delta against the best lap from earlier sessions in the same car at the
-same track. Both are part of step 7.
+The screen for looking at a race afterwards and the delta against the best lap from
+earlier sessions, once listed here as still to do, are both built.
+
+From the first league night, 2026-12-04, as Nikhil reported it the next day. He and
+other league members ran v0.3.0-beta1 through a night of lobby races, and it went well.
+
+- Some testers still had the Safari fault (see "Next steps").
+- Laps were sometimes off. Not yet explained (see "Next steps").
+- Asked for: more from the traces, and widgets that can be dragged (both under step 7).
 
 ### 6. Tyres without typing
 
@@ -464,11 +495,31 @@ unnecessary to enter in most cases.
 3. **Inference from grip**, once shared laps exist to compare against (after step 8).
    A suggestion with a confidence, not a decision.
 
-### 7. Home page, history and replay, and the clean race dashboard
+### 7. Home page, history and replay, traces, and the clean race dashboard
 
 Done once, after steps 5 and 6 have changed what the race screen has to show. The home
 page, replay and penalties were added by Nikhil on 2026-12-04, after his first session
-with the tracker on the PS5.
+with the tracker on the PS5. Traces and dragged widgets were added on 2026-12-05, after
+the first league night, and are taken ahead of the rest (see "Next steps").
+
+- **Traces, taken further.** Added by Nikhil on 2026-12-05. The Sessions screen lays two
+  laps over each other (the time between them, speed, throttle and brake, with a map).
+  That is a start. To find what else is worth having, Coach Dave Delta and the Traces
+  application are looked at for what they show a driver and how; Nikhil has both on his
+  laptop, and when this step is reached Claude takes control of the laptop with him
+  there, goes through both beside this one, and the two of them decide what to build.
+  They are looked at for ideas about what helps a driver, not to be copied. Decided
+  already:
+  - **Reference laps loaded from recordings.** A driver can bring in a lap to compare
+    against from a recording or a file, their own or one they were sent, without waiting
+    for accounts.
+  - **Other drivers' laps from a shared store** are the same comparison with the lap
+    coming from step 8.
+  - Choosing the lap to beat by hand, for the live delta as well as for looking back.
+- **Widgets moved by dragging.** Added by Nikhil on 2026-12-05, from testers. On the race
+  dashboard a widget is picked up and dropped where the driver wants it, and stays
+  there. The Layout button stays, for showing and hiding widgets and for going back to
+  the arrangement that comes with each kind of session.
 
 - **A home page.** Where the app opens: start a session, and get to everything that has
   been recorded. Past sessions with their results, laps and pit stops; statistics across
@@ -500,6 +551,8 @@ with the tracker on the PS5.
   by this project.
 - Laps uploaded with car, track, tyres and conditions; other drivers' laps browsed and
   compared.
+- A lap from the shared store can be the reference lap: in the traces view of step 7,
+  and as the lap to beat on the live delta.
 
 ### 9. Apps
 
