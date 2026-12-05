@@ -170,6 +170,35 @@ def test_what_the_packets_cannot_tell_apart_is_the_same_and_nothing_is_advised()
         assert word not in said.lower()
 
 
+def test_what_each_lap_was_driven_with_is_set_side_by_side():
+    from gt7endurance.tracking.findings import like_for_like
+
+    a, b = one_corner(), one_corner()
+    fuel = lambda trace, litres: trace.with_later(fuel=tuple(litres - 0.001 * n for n in range(len(trace))))
+    one, two = Along.own(fuel(a, 95.0)), Along.own(fuel(b, 71.4))
+    rows = {row["what"]: row for row in like_for_like(one, two, (
+        {"car": "Supra Racing Concept '18", "compound": "Racing Soft", "tyre_laps": 2},
+        {"car": "AMG GT3 '20", "compound": "Racing Hard", "tyre_laps": 6}))}
+    assert rows["Car"]["against"] == "another car"
+    assert rows["Tyres"] == {"what": "Tyres", "a": "Racing Soft", "b": "Racing Hard", "against": "another compound"}
+    assert rows["Laps on those tyres, this one counted"]["against"] == "4 more"
+    assert rows["Fuel on board as the lap began"] == {
+        "what": "Fuel on board as the lap began", "a": "95.0 l", "b": "71.4 l", "against": "23.6 l less"}
+
+    # the same car on the same tyres with the same fuel is said to be the same
+    same = {"car": "AMG GT3 '20", "compound": "Racing Hard", "tyre_laps": 3}
+    rows = like_for_like(one, Along.own(fuel(b, 95.2)), (same, dict(same)))
+    assert [row["against"] for row in rows] == ["the same"] * 4
+    # what is not known is said to be not known, and nothing is made of it
+    rows = {row["what"]: row for row in like_for_like(Along.own(a), Along.own(b), (
+        {"car": "AMG GT3 '20", "compound": None, "tyre_laps": None},
+        {"car": None, "compound": "Racing Hard", "tyre_laps": 4}))}
+    assert rows["Car"] == {"what": "Car", "a": "AMG GT3 '20", "b": "not known", "against": ""}
+    assert rows["Tyres"] == {"what": "Tyres", "a": "not entered", "b": "Racing Hard", "against": ""}
+    assert set(rows) == {"Car", "Tyres"}
+    assert like_for_like(Along.own(a), Along.own(b), ({}, {})) == []
+
+
 def test_the_server_sets_one_stored_lap_against_another(tmp_path):
     from gt7endurance.storage.store import SessionConfig
     from gt7endurance.tools import serve
@@ -189,6 +218,9 @@ def test_the_server_sets_one_stored_lap_against_another(tmp_path):
     answer = said[-1]
     assert (answer["type"], answer["id"], answer["a"], answer["b"]) == ("comparison", 9, laps[1].id, laps[2].id)
     assert answer["lap"][0]["against"] == "5.000 s slower"
+    # both laps of one session, on the fuel the recording gave them
+    assert answer["lap"][1] == {"what": "Car", "a": "AMG GT3 '20", "b": "AMG GT3 '20", "against": "the same"}
+    assert answer["lap"][2]["what"] == "Fuel on board as the lap began" and answer["lap"][2]["against"] == "the same"
     lost = [piece["lost_s"] for piece in answer["pieces"]]
     assert sum(lost) == pytest.approx(5.0, abs=0.05)
     worst = max(answer["pieces"], key=lambda piece: piece["lost_s"])

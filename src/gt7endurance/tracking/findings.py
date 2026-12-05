@@ -28,6 +28,7 @@ SAME_M = 2.0
 SAME_LINE_M = 0.5
 SAME_S = 0.1
 SAME_LAP_S = 0.0005
+SAME_FUEL = 0.5
 ORDINALS = ("neutral", "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th")
 
 
@@ -199,11 +200,41 @@ def _line_row(a: Along, b: Along, packet: int) -> dict | None:
     return _row("Line where A is slowest", against=f"{abs(across):.1f} m to the {'right' if across > 0 else 'left'} of A")
 
 
-def lap_rows(a: Along, b: Along, a_ms: int | None, b_ms: int | None) -> list[dict]:
+def like_for_like(a: Along, b: Along, about: tuple[dict, dict]) -> list[dict]:
+    """what the two laps were driven with: the car, the tyres and how many laps they had done,
+    and the fuel on board as each lap began. about is, for each lap, what its session holds
+    of it: "car", "compound" and "tyre_laps", any of them None where it is not known."""
+    one, two = about
+    rows = []
+    if one.get("car") or two.get("car"):
+        rows.append(_row("Car", one.get("car") or "not known", two.get("car") or "not known",
+                         "" if not (one.get("car") and two.get("car")) else
+                         "the same" if one["car"] == two["car"] else "another car"))
+    if one.get("compound") or two.get("compound"):
+        both = one.get("compound") and two.get("compound")
+        rows.append(_row("Tyres", one.get("compound") or "not entered", two.get("compound") or "not entered",
+                         "" if not both else "the same" if one["compound"] == two["compound"]
+                         else "another compound"))
+        if both and one.get("tyre_laps") and two.get("tyre_laps"):
+            apart = two["tyre_laps"] - one["tyre_laps"]
+            rows.append(_row("Laps on those tyres, this one counted", str(one["tyre_laps"]), str(two["tyre_laps"]),
+                             "the same" if not apart else f"{abs(apart)} {'more' if apart > 0 else 'fewer'}"))
+    if a.trace.fuel and b.trace.fuel:
+        first, second = a.trace.fuel[0], b.trace.fuel[0]
+        apart = second - first
+        rows.append(_row("Fuel on board as the lap began", f"{first:.1f} l", f"{second:.1f} l",
+                         "the same" if abs(apart) < SAME_FUEL else f"{abs(apart):.1f} l {'more' if apart > 0 else 'less'}"))
+    return rows
+
+
+def lap_rows(a: Along, b: Along, a_ms: int | None, b_ms: int | None,
+             about: tuple[dict, dict] | None = None) -> list[dict]:
     rows = []
     if a_ms and b_ms:
         rows.append(_row("Lap time", _lap_time(a_ms), _lap_time(b_ms),
                          _seconds_against(a_ms / 1000, b_ms / 1000, "slower", "faster", SAME_LAP_S, 3)))
+    if about:
+        rows.extend(like_for_like(a, b, about))
     figures = []
     for lap in (a, b):
         trace, count = lap.trace, len(lap.trace)
@@ -230,7 +261,8 @@ def _lap_time(ms: int) -> str:
     return f"{minutes}:{rest / 1000:06.3f}"
 
 
-def compare(a: Along, b: Along, cut: list[Corner], a_ms: int | None = None, b_ms: int | None = None) -> dict:
+def compare(a: Along, b: Along, cut: list[Corner], a_ms: int | None = None, b_ms: int | None = None,
+            about: tuple[dict, dict] | None = None) -> dict:
     """the whole of it: the lap's rows, and lap a's corners each with its time and its rows."""
     found = pieces(a, b, cut)
     by_number = {corner.number: (corner, cut[n - 1] if n else None) for n, corner in enumerate(cut)}
@@ -245,4 +277,4 @@ def compare(a: Along, b: Along, cut: list[Corner], a_ms: int | None = None, b_ms
         elif piece["lost_s"] is not None:
             piece["rows"] = [_row("Time to the first corner", f"{piece['a_s']:.3f} s", f"{piece['b_s']:.3f} s",
                                   _seconds_against(piece["a_s"], piece["b_s"], "slower", "faster", 0.0005, 3))]
-    return {"lap": lap_rows(a, b, a_ms, b_ms), "pieces": found, "length_m": a.last}
+    return {"lap": lap_rows(a, b, a_ms, b_ms, about), "pieces": found, "length_m": a.last}

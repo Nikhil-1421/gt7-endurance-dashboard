@@ -866,16 +866,21 @@ class Server:
             trace = None if found is None else self.store.lap_trace(lap_id)
             if trace is None:
                 raise ValueError(f"there is no lap {lap_id} with a trace to compare")
-            lap = found[0]
+            lap, session_id = found
             # each lap on its own clock: its packets share out the time the game gave it
             tick_s = lap.duration_ms / 1000 / lap.ticks if lap.duration_ms and lap.ticks else 1 / 60
-            laps.append((trace, tick_s, lap.duration_ms))
+            # what it was driven with, for the two to be seen to be like for like or not
+            on = tyre_rules.fitted(self.store.tyre_sets(session_id), lap.run, lap.lap_number)
+            about = {"car": self.store.session(session_id).config.car or None,
+                     "compound": None if on is None else tyre_rules.COMPOUNDS.get(on.compound, on.compound),
+                     "tyre_laps": None if on is None else lap.lap_number - on.from_lap + 1}
+            laps.append((trace, tick_s, lap.duration_ms, about))
 
         def work():
-            (one, one_tick, one_ms), (two, two_tick, two_ms) = laps
+            (one, one_tick, one_ms, one_about), (two, two_tick, two_ms, two_about) = laps
             a = against.Along.own(one, one_tick)
             b = against.Along(two, against.place(one, two, a.metres), two_tick)
-            return findings.compare(a, b, corners.corners(one), one_ms, two_ms)
+            return findings.compare(a, b, corners.corners(one), one_ms, two_ms, (one_about, two_about))
 
         self.emit({"type": "comparison", "id": c.get("id"), "a": ids[0], "b": ids[1],
                    **await asyncio.to_thread(work)})

@@ -618,7 +618,11 @@ the first league night, and are taken ahead of the rest (see "Next steps").
      the corners add up to the difference in lap times within a hundredth. The page
      still places lap B itself to draw the charts; the figures no longer depend on it.
   4. Whether the reference is a fair one: its top speed, fuel on board, car and tyres
-     against the lap's own.
+     against the lap's own. **Built on 2026-12-05**, as rows of the lap's table: the
+     car, the tyres, the laps those tyres had done, the fuel on board as the lap began,
+     beside the fastest speed that was there already. "Another car", "another
+     compound", "7.1 l less": the page says what differs and leaves it there. Tyres
+     that were never entered are said to be not entered.
   5. Replay (below), with the map and the charts moving together.
   6. The lap to compare against, and the lap to beat live, picked by hand.
   7. A lap as a file, in and out.

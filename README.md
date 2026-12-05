@@ -422,8 +422,10 @@ over the road both laps' packets cover, so they can add up to a packet or two (a
 0.03 s) away from the difference between the two lap times.
 
 Under the corners is a table of **what each lap did**, lap A's figure, lap B's, and B
-against A: for the whole lap (lap time, share at full throttle, seconds on the brakes
-and on neither pedal, fastest and slowest speed), and for the corner being looked at:
+against A: for the whole lap (lap time; the car, the tyres, the laps those tyres had
+done and the fuel on board as the lap began, so that two laps not driven like for like
+are seen to be so; share at full throttle, seconds on the brakes and on neither pedal,
+fastest and slowest speed), and for the corner being looked at:
 the time through it, where the brakes went on and came off, the slowest speed and
 where, the gear there, where the throttle was held full from, seconds on neither
 pedal, where the wheel passed 15°, how far to one side of lap A's line lap B was where
@@ -797,7 +799,7 @@ src/gt7endurance/web/
     phone.html      the phone page
 calibration/        the 34 laps the sector map was built from
 packaging/          pyinstaller recipe and a check for built apps
-tests/              775 tests and an eight-hour simulated race, fixtures (including a
+tests/              776 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why
