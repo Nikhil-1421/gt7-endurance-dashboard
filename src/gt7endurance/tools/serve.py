@@ -66,7 +66,10 @@ from the lap's first packet, and the speed at the first two. compare answers wit
 "comparison" message: lap b set against lap a, as "lap" (rows of what, a, b and
 against, for the whole lap) and "pieces" (the run to the first corner, number 0,
 then each of lap a's corners with the seconds lap b lost in it and its own
-rows). race_estimate ({"session_id": ..., "minutes": ...} or "laps") answers
+rows). across ({["days": ...]}) answers with an "across" message: what has
+been driven in every session, or those of the last so many days, as "totals"
+and as "places", one for each track and car with its best lap and the figures
+of its laps that count. race_estimate ({"session_id": ..., "minutes": ...} or "laps") answers
 with a "race_estimate" message: the laps a race of that length comes to at that
 session's average lap, and the fuel they take at its fuel a lap. between states
 a "live" message carries the delta to the reference lap whenever it has moved.
@@ -982,6 +985,15 @@ class Server:
         against. it need not be the session being followed."""
         self.emit({"type": "review", "id": c.get("id"),
                    **review.session(self.store, int(c["session_id"]))})
+
+    async def cmd_across(self, c: dict) -> None:
+        """what has been driven over every session, or over the last so many days."""
+        days = c.get("days")
+        if days is not None and not 0 < float(days) <= 36_600:
+            raise ValueError("days are a number above nothing")
+        since = None if days is None else self.wall_ms() - round(float(days) * 86_400_000)
+        self.emit({"type": "across", "id": c.get("id"), "days": days,
+                   **review.across(self.store, since)})
 
     async def cmd_race_estimate(self, c: dict) -> None:
         """the laps and fuel a race of a given length would come to, from one session's

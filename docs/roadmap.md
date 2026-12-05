@@ -669,7 +669,16 @@ the first league night, and are taken ahead of the rest (see "Next steps").
      session's. A race being followed already takes its starting figures from a
      practice session in that car at that track; this is for any session, with no race
      set up. Tried in Chrome on his sessions.
-  10. Figures across sessions, on the home page (below).
+  10. Figures across sessions, on the home page (below). **Built on 2026-12-05**
+      (`across` in `tracking/review.py`): beside the start form, "What has been
+      driven": sessions, laps, laps that count and time driven over 7 days, 30 days,
+      a year or everything, and a row for each track and car with its best lap, the
+      average of its laps that count, fuel a lap, laps, sessions and the day last
+      driven. A row opens the session of its best lap. Not in it: tyre figures across
+      sessions, and anything about clean laps, which the game does not tell. The rest
+      of the home page as the section below describes it (the page the app opens on
+      leading to everything, replays, car and track information) is not built: the
+      start form is still the opening page, with this beside it.
   11. Laps from other drivers and rankings: with step 8.
   12. **Live feedback against a reference lap.** Added by Nikhil on 2026-12-05, who
       called it a "practice mode" lap. While driving, the dashboard sets the car

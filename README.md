@@ -411,6 +411,20 @@ qualifying to the race. Until that has been recorded the hand-over is the button
 the qualifying clock starts with the first lap out of the pits, not with the lobby's
 timer; the −1 s and +1 s buttons line it up.
 
+### What has been driven
+
+Beside the start form, where the app opens, is everything driven so far: the sessions,
+laps, laps that count towards pace and time driven, over the last 7 days, 30 days, a
+year or everything; and a row for each track and car, the most recently driven first,
+with the best lap (the tyres it was on, where entered, and the day), the average of
+every lap that counts there, the fuel a lap, the laps and sessions, and the day it was
+last driven. A row opens the session its best lap was driven in. A lap brought in from
+a file is someone else's driving and is left out; a session whose track was never
+known is in the totals and has no row, and the page says how many there are. The
+average and the fuel a lap are over every session at that track in that car, whatever
+tyres and fuel rate each was driven under. With nothing recorded the start form stands
+alone.
+
 ### Looking back: Sessions
 
 **Sessions**, in the header, lists everything recorded on this computer, newest first:
@@ -890,7 +904,7 @@ src/gt7endurance/web/
     phone.html      the phone page
 calibration/        the 34 laps the sector map was built from
 packaging/          pyinstaller recipe and a check for built apps
-tests/              812 tests and an eight-hour simulated race, fixtures (including a
+tests/              813 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why

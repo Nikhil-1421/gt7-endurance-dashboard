@@ -193,3 +193,49 @@ def test_a_race_is_estimated_from_a_sessions_average_lap_and_fuel_a_lap(tmp_path
     # six done before the minute is up, and a seventh begun: an average under ten seconds
     assert timed["one_more_at_ms"] == 9_999
     assert (by_laps["laps"], by_laps["fuel"], by_laps["fuel_one_more"], by_laps["one_more_at_ms"]) == (20, 50.0, None, None)
+
+
+def test_what_has_been_driven_is_added_up_across_sessions_by_track_and_car(tmp_path):
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+
+        async def race(first_id, packets_a_lap, laps, fuel_from, **fields):
+            await server.cmd_new({"cmd": "new", "ip": "192.0.2.1"})
+            await send(packets([(0, None, 5)], total_laps=laps, first_id=first_id, **fields))
+            driven = circuit(1, None, packets_a_lap, first_id + 5, laps=laps, part=1.01, total_laps=laps, **fields)
+            for lap in range(laps + 1):
+                await send(remade(driven[lap * packets_a_lap:(lap + 1) * packets_a_lap],
+                                  fuel_level=fuel_from - 2.0 * lap))
+            await server.cmd_end({"cmd": "end"})
+
+        # the same car at the same place twice, the second time quicker; then another car
+        await race(1000, 600, 4, 90.0, car_code=3221)
+        first_ended = time.wall_ms()
+        time.advance_ms(3 * 86_400_000)
+        await race(50_000, 540, 3, 60.0, car_code=3221)
+        await race(90_000, 660, 3, 70.0, car_code=954)
+        store = server.store
+        for session_id in (1, 2, 3):
+            store.set_track(session_id, 7, "Somewhere", {})
+        await server.cmd_across({"cmd": "across", "id": 3})
+        await server.cmd_across({"cmd": "across", "days": 1})
+        with pytest.raises(ValueError):
+            await server.cmd_across({"cmd": "across", "days": 0})
+        return said_of(said, "across"), first_ended
+
+    (everything, lately), first_ended = asyncio.run(scenario())
+    assert (everything["id"], everything["days"], everything["since_wall_ms"]) == (3, None, None)
+    assert everything["totals"] == {"sessions": 3, "laps": 10, "counted": 7, "no_track": 0,
+                                    "drive_ms": 4 * 10_010 + 3 * 9_009 + 3 * 11_011}
+    # newest first: the other car was driven last
+    other, same = everything["places"]
+    assert (other["sessions"], other["laps"], other["counted"], other["best_ms"], other["best_session"]) == (1, 3, 2, 11_011, 3)
+    assert (same["track"], same["sessions"], same["laps"], same["counted"]) == ("Somewhere", 2, 7, 5)
+    # the best is the second session's, and the average is over the laps that count in both
+    assert (same["best_ms"], same["best_session"], same["best_compound"]) == (9_009, 2, None)
+    assert same["average_ms"] == round((3 * 10_010 + 2 * 9_009) / 5)
+    assert (same["fuel_per_lap"], same["fuel_laps"]) == (2.0, 5)
+    # the last day holds the two sessions after the three days went by
+    assert lately["days"] == 1 and lately["since_wall_ms"] > first_ended
+    assert (lately["totals"]["sessions"], lately["totals"]["laps"]) == (2, 6)
+    assert [(place["sessions"], place["best_ms"]) for place in lately["places"]] == [(1, 11_011), (1, 9_009)]

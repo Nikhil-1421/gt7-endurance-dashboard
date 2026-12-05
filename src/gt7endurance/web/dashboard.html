@@ -90,7 +90,19 @@ main { flex: 1 0 auto; padding: 16px 18px 18px; display: flex; flex-direction: c
 .eyebrow { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); }
 
 /* setup */
-#setup { max-width: 640px; display: flex; flex-direction: column; gap: 14px; }
+#front { display: flex; flex-wrap: wrap; gap: 22px 36px; align-items: flex-start; }
+#setup { flex: 0 1 640px; max-width: 640px; display: flex; flex-direction: column; gap: 14px; }
+#home { flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding-top: 6px; }
+#home h2 { font-family: var(--display); font-size: 20px; font-weight: 600; margin: 0; }
+#home .modes button { padding: 4px 11px; font-size: 13px; }
+#home .rv-readout { margin: 0; }
+#home table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+#home th, #home td { text-align: left; padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; vertical-align: top; }
+#home th { color: var(--dim); font-weight: 500; font-size: 12px; }
+#home td small { display: block; color: var(--dim); font-size: 12px; font-weight: 400; }
+#home tbody tr { cursor: pointer; }
+#home tbody tr:hover td, #home tbody tr:focus-visible td { background: rgba(255, 255, 255, 0.04); }
+#home .best { font-weight: 600; }
 #setup h1 { font-family: var(--display); font-size: 30px; font-weight: 600; margin: 0; text-wrap: balance; }
 #setup p { margin: 0; color: var(--dim); max-width: 60ch; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
@@ -479,6 +491,7 @@ dialog.review[open] { display: flex; flex-direction: column; }
 <div id="banner" class="hidden"><span id="banner-text"></span><span class="row" id="banner-actions"></span></div>
 
 <main>
+  <div id="front" class="hidden">
   <section id="setup" class="hidden">
     <h1 id="setup-title">Track a race</h1>
     <div class="modes" id="mode-picks" role="group" aria-label="What this session is">
@@ -518,6 +531,20 @@ dialog.review[open] { display: flex; flex-direction: column; }
     <p id="setup-note"></p>
     <p class="hint" id="build-note"></p>
   </section>
+  <section id="home" class="hidden" aria-labelledby="home-title">
+    <div class="row"><h2 id="home-title">What has been driven</h2><span class="spacer"></span>
+      <div class="modes" id="home-periods" role="group" aria-label="Over how long">
+        <button type="button" data-days="7">7 days</button>
+        <button type="button" data-days="30">30 days</button>
+        <button type="button" data-days="365">A year</button>
+        <button type="button" data-days="">Everything</button>
+      </div>
+    </div>
+    <div class="rv-readout" id="home-totals"></div>
+    <div id="home-places"></div>
+    <p class="hint" id="home-note"></p>
+  </section>
+  </div>
 
   <section id="dash" class="hidden">
     <div class="grid" id="grid">
@@ -2014,6 +2041,8 @@ function setMode(mode) {
 function render() {
   const state = app.state;
   $("setup").classList.toggle("hidden", Boolean(state) || !app.desktop?.fs);
+  $("front").classList.toggle("hidden", Boolean(state) || !app.desktop?.fs);
+  showHome(!state && Boolean(app.desktop?.local) && !app.child);
   $("dash").classList.toggle("hidden", !state);
   $("end-button").classList.toggle("hidden", !state || app.sample);
   $("settings-button").classList.toggle("hidden", !state);
@@ -2405,6 +2434,8 @@ function onMessage(message) {
     onLapImported(message);
   } else if (message.type === "race_estimate") {
     onRaceEstimate(message);
+  } else if (message.type === "across") {
+    onAcross(message);
   } else if (message.type === "reply") {
     showAnswer(message);
   } else if (message.type === "notice") {
@@ -2884,7 +2915,7 @@ function channelsShown() {
 const svgEl = (tag, attrs = {}) => { const node = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value); return node; };
 // with no session being followed the page is not listening to the tracker, and the answers
 // would go unheard: it listens for these alone, for as long as the sessions are open
-const REVIEW_ANSWERS = ["history", "review", "trace", "comparison", "lap_file", "lap_imported", "race_estimate"];
+const REVIEW_ANSWERS = ["history", "review", "trace", "comparison", "lap_file", "lap_imported", "race_estimate", "across"];
 // commands sent from the Sessions screen, whose refusals are said on it
 const REVIEW_COMMANDS = ["lap_import", "lap_file", "compare", "trace", "review", "race_estimate"];
 function listenForReview() {
@@ -2935,6 +2966,57 @@ function onLapImported(message) {
 }
 
 $("review-button").onclick = () => { $("review-dialog").showModal(); ask({ cmd: "history" }); };
+
+// the page the app opens on: beside the start form, what has been driven so far
+const home = { asked: false };
+const homeDays = () => { const kept = store.get("home.days", ""); return ["7", "30", "365"].includes(kept) ? Number(kept) : null; };
+function showHome(shown) {
+  $("home").classList.toggle("hidden", !shown || home.empty === true);
+  if (!shown) { home.asked = false; return; }
+  if (home.asked) return;
+  home.asked = true;
+  askAcross();
+}
+function askAcross() {
+  const days = homeDays();
+  for (const button of $("home-periods").querySelectorAll("button")) button.setAttribute("aria-pressed", String((button.dataset.days || null) === (days == null ? null : String(days))));
+  ask(days == null ? { cmd: "across" } : { cmd: "across", days });
+}
+for (const button of $("home-periods").querySelectorAll("button")) button.onclick = () => { store.set("home.days", button.dataset.days); askAcross(); };
+function onAcross(message) {
+  // the page listens for this one answer; with Sessions open it goes on listening
+  if (!$("review-dialog").open) stopListeningForReview();
+  const { totals, places } = message, say = (label, value) => { const item = el("span", ""); item.append(document.createTextNode(`${label} `), el("b", "", value)); return item; };
+  // nothing recorded at all: the start form stands alone, as it did
+  home.empty = message.days == null && !totals.sessions;
+  $("home").classList.toggle("hidden", home.empty || Boolean(app.state));
+  const minutes = Math.round(totals.drive_ms / 60000);
+  $("home-totals").replaceChildren(...(totals.sessions ? [say("Sessions", String(totals.sessions)), say("Laps", String(totals.laps)), say("Laps that count", String(totals.counted)),
+    say("Time driven", minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`)] : [document.createTextNode(`Nothing driven in the last ${message.days} days.`)]));
+  const day = (ms) => ms ? new Date(ms).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }) : "";
+  const rows = places.map((place) => {
+    const row = el("tr"), cell = (text, small, cls = "") => { const td = el("td", cls, text); if (small) td.append(el("small", "", small)); return td; };
+    row.tabIndex = 0;
+    row.title = "Open the session this best lap was driven in";
+    row.append(cell(place.track || "track not known", place.car || "car not known"),
+      place.best_ms == null ? cell("–", "no lap that counts") : cell(lap(place.best_ms), [place.best_compound, day(place.best_wall_ms)].filter(Boolean).join(" · "), "best"),
+      cell(place.average_ms == null ? "–" : lap(place.average_ms), place.counted ? `of ${plural(place.counted, "lap")}` : ""),
+      cell(place.fuel_per_lap == null ? "–" : `${place.fuel_per_lap.toFixed(2)} l`, place.fuel_laps ? `over ${plural(place.fuel_laps, "lap")}` : ""),
+      cell(String(place.laps), plural(place.sessions, "session")), cell(day(place.last_wall_ms)));
+    const open = () => { review.want = place.best_session ?? null; $("review-button").click(); };
+    row.onclick = open;
+    row.onkeydown = (event) => { if (event.key === "Enter") open(); };
+    return row;
+  });
+  if (rows.length) {
+    const table = el("table"), top = el("thead"), head = el("tr"), body = el("tbody");
+    for (const [title, tip] of [["Track and car", ""], ["Best lap", "The fastest lap that counts towards pace, the tyres it was on where they were entered, and the day"], ["Average", "Of every lap that counts, in all the sessions here"],
+      ["Fuel a lap", "Over the laps that count, whatever fuel rate each session was driven under"], ["Laps", "Every lap, the ones that do not count too"], ["Last driven", ""]]) { const th = el("th", "", title); if (tip) th.title = tip; head.append(th); }
+    top.append(head); body.append(...rows); table.append(top, body);
+    $("home-places").replaceChildren(table);
+  } else $("home-places").replaceChildren();
+  $("home-note").textContent = totals.no_track ? `${plural(totals.no_track, "session")} at a track not known ${totals.no_track === 1 ? "is" : "are"} in the totals and in no row.` : "";
+}
 $("review-close").onclick = () => $("review-dialog").close();
 $("review-dialog").addEventListener("close", stopListeningForReview);
 $("review-dialog").addEventListener("close", () => replayPlay(false));
@@ -2954,9 +3036,13 @@ function onHistory(message) {
   if (!message.sessions.length) {
     list.append(el("div", "hint", "Nothing recorded yet. A session appears here once a lap has been driven."));
     $("rv-title").textContent = "";
+  } else if (review.want != null && message.sessions.some((session) => session.id === review.want)) {
+    // asked for by its row on the opening page
+    ask({ cmd: "review", session_id: review.want });
   } else if (!review.open || !message.sessions.some((session) => session.id === review.open.session.id)) {
     ask({ cmd: "review", session_id: message.sessions[0].id });
   }
+  review.want = null;
   markSession();
 }
 function markSession() {

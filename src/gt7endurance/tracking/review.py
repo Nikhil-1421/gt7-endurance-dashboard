@@ -182,6 +182,68 @@ def session(store: Store, session_id: int) -> dict:
     }
 
 
+def across(store: Store, since_wall_ms: int | None = None) -> dict:
+    """what has been driven, over every session or those begun since a moment: the totals,
+    and for each track and car the best lap and the figures of the laps that count.
+
+    a lap brought in from a file is someone else's driving and is left out. a session
+    whose track was never known is in the totals and in no row.
+    """
+    totals = {"sessions": 0, "laps": 0, "counted": 0, "drive_ms": 0, "no_track": 0}
+    places = {}
+    for stored in store.sessions():
+        if stored.config.mode == IMPORTED:
+            continue
+        if since_wall_ms is not None and (stored.created_wall_ms or 0) < since_wall_ms:
+            continue
+        laps = _laps(store, stored.id)
+        if not laps:
+            continue
+        counted = [lap for lap, seen in laps if _counts(lap, seen)]
+        drive_ms = sum(lap.duration_ms for lap, _ in laps if lap.duration_ms is not None)
+        totals["sessions"] += 1
+        totals["laps"] += len(laps)
+        totals["counted"] += len(counted)
+        totals["drive_ms"] += drive_ms
+        track = stored.track_id if stored.track_id is not None else stored.config.track or None
+        if track is None:
+            totals["no_track"] += 1
+            continue
+        key = (track, stored.car_code if stored.car_code is not None else stored.config.car or None)
+        # sessions come newest first: a place takes its names and its date from the newest
+        place = places.setdefault(key, {
+            "track": stored.config.track or None, "car": stored.config.car or None,
+            "last_wall_ms": stored.created_wall_ms, "sessions": 0, "laps": 0, "drive_ms": 0,
+            "times": [], "fuel": [], "best": None})
+        place["sessions"] += 1
+        place["laps"] += len(laps)
+        place["drive_ms"] += drive_ms
+        place["times"] += [lap.duration_ms for lap in counted]
+        used = _fuel_used([lap for lap, _ in laps])
+        place["fuel"] += [used[lap.id] for lap in counted if lap.id in used]
+        best = min(counted, key=lambda lap: (lap.duration_ms, lap.id), default=None)
+        if best is not None and (place["best"] is None or best.duration_ms < place["best"][0].duration_ms):
+            place["best"] = (best, stored)
+    rows = []
+    for place in places.values():
+        times, fuel, best = place.pop("times"), place.pop("fuel"), place.pop("best")
+        on = None if best is None else tyre_rules.fitted(
+            store.tyre_sets(best[1].id), best[0].run, best[0].lap_number)
+        rows.append({
+            **place, "counted": len(times),
+            "best_ms": None if best is None else best[0].duration_ms,
+            "best_lap_id": None if best is None else best[0].id,
+            "best_session": None if best is None else best[1].id,
+            "best_wall_ms": None if best is None else best[1].created_wall_ms,
+            "best_compound": None if on is None else on.compound,
+            "average_ms": None if not times else round(_mean(times)),
+            # over the laps that count, whatever fuel rate each session was driven under
+            "fuel_per_lap": None if not fuel else round(_mean(fuel), 3),
+            "fuel_laps": len(fuel),
+        })
+    return {"since_wall_ms": since_wall_ms, "totals": totals, "places": rows}
+
+
 def race_estimate(store: Store, session_id: int, race_ms: int | None = None,
                   race_laps: int | None = None) -> dict:
     """the laps and fuel a race would come to, from what one session measured: the
