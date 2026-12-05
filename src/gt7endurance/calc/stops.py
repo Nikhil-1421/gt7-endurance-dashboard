@@ -10,6 +10,8 @@ import math
 from dataclasses import dataclass
 from fractions import Fraction
 
+from gt7endurance.calc.prediction import RaceState, predict
+
 NORMAL = "normal"
 DROP_WINDOW = 3
 
@@ -209,3 +211,35 @@ def stop_loss(laps, run: int, first_lap: int, window: int = 3) -> Fraction | Non
         return None
     before, after = before or after, after or before
     return into + out - Fraction(sum(before), len(before)) - Fraction(sum(after), len(after))
+
+
+@dataclass(frozen=True)
+class RaceFuel:
+    laps: int
+    fuel: float
+    # a timed race: what one lap more than the pace gives would take, and the
+    # average lap that lap more is driven under
+    fuel_one_more: float | None = None
+    one_more_under_ms: Fraction | None = None
+
+
+def race_fuel(pace_ms, per_lap: float, race_ms: int | None = None,
+              race_laps: int | None = None) -> RaceFuel:
+    """the laps a race comes to and the fuel they take, before it is driven.
+
+    a timed race is every lap begun before the time is up, each at the pace, with
+    no time spent in the pits. time in the pits can only make it fewer laps, so
+    the fuel is not understated.
+    """
+    if per_lap is None or per_lap <= 0:
+        raise ValueError("fuel a lap must be more than nothing")
+    if (race_ms is None) == (race_laps is None):
+        raise ValueError("a race is a length of time or a number of laps, one of the two")
+    if race_laps is not None:
+        if race_laps < 1:
+            raise ValueError("a race is at least one lap")
+        return RaceFuel(race_laps, race_laps * per_lap)
+    if race_ms <= 0:
+        raise ValueError("a race lasts longer than no time")
+    laps = predict(RaceState(race_ms, 0, 0), pace_ms).race_total_laps
+    return RaceFuel(laps, laps * per_lap, (laps + 1) * per_lap, Fraction(race_ms, laps))

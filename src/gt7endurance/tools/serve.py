@@ -66,8 +66,10 @@ from the lap's first packet, and the speed at the first two. compare answers wit
 "comparison" message: lap b set against lap a, as "lap" (rows of what, a, b and
 against, for the whole lap) and "pieces" (the run to the first corner, number 0,
 then each of lap a's corners with the seconds lap b lost in it and its own
-rows). between states a "live" message carries the delta to
-the reference lap whenever it has moved.
+rows). race_estimate ({"session_id": ..., "minutes": ...} or "laps") answers
+with a "race_estimate" message: the laps a race of that length comes to at that
+session's average lap, and the fuel they take at its fuel a lap. between states
+a "live" message carries the delta to the reference lap whenever it has moved.
 
 discover looks for consoles on the network (telemetry/discover.py) and answers
 with a "consoles" message a couple of seconds later. console points the
@@ -980,6 +982,21 @@ class Server:
         against. it need not be the session being followed."""
         self.emit({"type": "review", "id": c.get("id"),
                    **review.session(self.store, int(c["session_id"]))})
+
+    async def cmd_race_estimate(self, c: dict) -> None:
+        """the laps and fuel a race of a given length would come to, from one session's
+        average lap and fuel a lap. a length of time or a number of laps."""
+        minutes, laps = c.get("minutes"), c.get("laps")
+        if (minutes is None) == (laps is None):
+            raise ValueError("give the race as minutes or as laps, one of the two")
+        if minutes is not None and not 0 < float(minutes) <= 24 * 60:
+            raise ValueError("a race is more than no minutes and at most 24 hours")
+        if laps is not None and not 1 <= int(laps) <= 2000:
+            raise ValueError("a race is between 1 and 2000 laps")
+        self.emit({"type": "race_estimate", "id": c.get("id"), **review.race_estimate(
+            self.store, int(c["session_id"]),
+            None if minutes is None else round(float(minutes) * 60_000),
+            None if laps is None else int(laps))})
 
     async def cmd_pit(self, c: dict) -> None:
         session = self.require_session()

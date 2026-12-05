@@ -4,10 +4,11 @@ everything here is read from storage. nothing is worked out that the session
 did not already hold, and nothing is changed.
 """
 
-from gt7endurance.calc import pace as pace_calc
 import statistics
 from types import SimpleNamespace
 
+from gt7endurance.calc import pace as pace_calc
+from gt7endurance.calc.stops import race_fuel
 from gt7endurance.storage.store import IMPORTED, RACE, Store
 from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.session import SessionTracker
@@ -122,6 +123,7 @@ def figures(laps: list, sets: list) -> dict:
         # how many of the laps that count are within a hundredth of the best of them
         "within_1pct": sum(1 for ms in times if ms <= best * 1.01) if times else 0,
         "fuel_per_lap": None if not fuel else round(_mean(fuel), 3),
+        "fuel_laps": len(fuel),
         "stints": stints,
     }
 
@@ -177,4 +179,26 @@ def session(store: Store, session_id: int) -> dict:
         # laps at this track from other sessions, this car's first
         "others": others,
         "figures": figures(laps, sets),
+    }
+
+
+def race_estimate(store: Store, session_id: int, race_ms: int | None = None,
+                  race_laps: int | None = None) -> dict:
+    """the laps and fuel a race would come to, from what one session measured: the
+    average of its laps that count and the fuel they used a lap."""
+    found = session(store, session_id)["figures"]
+    if found["average_ms"] is None:
+        raise ValueError("this session has no lap that counts to take a lap time from")
+    if found["fuel_per_lap"] is None:
+        raise ValueError("this session has no lap whose fuel was measured")
+    worked = race_fuel(found["average_ms"], found["fuel_per_lap"], race_ms, race_laps)
+    under = worked.one_more_under_ms
+    return {
+        "session_id": session_id, "race_ms": race_ms, "race_laps": race_laps,
+        "pace_ms": found["average_ms"], "counted": found["counted"],
+        "per_lap": found["fuel_per_lap"], "fuel_laps": found["fuel_laps"],
+        "laps": worked.laps, "fuel": round(worked.fuel, 2),
+        "fuel_one_more": None if worked.fuel_one_more is None else round(worked.fuel_one_more, 2),
+        # the slowest average, to the thousandth, that is still under it
+        "one_more_at_ms": None if under is None else -(-under.numerator // under.denominator) - 1,
     }

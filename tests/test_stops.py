@@ -4,7 +4,7 @@ import pytest
 
 from gt7endurance.calc.pace import PaceLap
 from gt7endurance.calc.stops import (
-    FuelLap, fuel_range, fuel_use, next_stop, set_pace, stop_loss, tyre_range,
+    FuelLap, fuel_range, fuel_use, next_stop, race_fuel, set_pace, stop_loss, tyre_range,
 )
 
 
@@ -246,3 +246,34 @@ def test_stops_the_rules_still_demand_set_a_last_lap_to_come_in():
     # nothing can be said about the rules without a final lap
     assert next_stop(None, None, None, rule_stops=2) is None
     assert next_stop(None, None, 96, rule_stops=0) is None
+
+
+def test_a_race_of_so_many_laps_takes_that_many_laps_of_fuel():
+    worked = race_fuel(75_000, 2.5, race_laps=20)
+    assert (worked.laps, worked.fuel) == (20, 50.0)
+    # nothing about a lap more: the laps are the race
+    assert worked.fuel_one_more is None and worked.one_more_under_ms is None
+
+
+def test_a_timed_race_is_every_lap_begun_before_the_time_is_up():
+    # ten minutes at 1:15: eight laps are done on the stroke, and no ninth is begun
+    on_the_stroke = race_fuel(75_000, 2.5, race_ms=600_000)
+    assert (on_the_stroke.laps, on_the_stroke.fuel) == (8, 20.0)
+    # a thousandth quicker and the ninth is begun with time on the clock
+    assert race_fuel(74_999, 2.5, race_ms=600_000).laps == 9
+    worked = race_fuel(76_000, 2.5, race_ms=600_000)
+    # seven done in 8:52, the eighth under way as the time runs out
+    assert (worked.laps, worked.fuel, worked.fuel_one_more) == (8, 20.0, 22.5)
+    # a ninth is driven by an average under 75 s: eight done before the ten minutes are
+    assert worked.one_more_under_ms == Fraction(600_000, 8)
+    assert race_fuel(worked.one_more_under_ms - 1, 2.5, race_ms=600_000).laps == 9
+    assert race_fuel(worked.one_more_under_ms, 2.5, race_ms=600_000).laps == 8
+
+
+def test_a_race_is_a_time_or_a_number_of_laps_and_fuel_is_used():
+    for wrong in ({}, {"race_ms": 600_000, "race_laps": 8}, {"race_laps": 0}, {"race_ms": 0}):
+        with pytest.raises(ValueError):
+            race_fuel(75_000, 2.5, **wrong)
+    for no_fuel in (None, 0, -1.0):
+        with pytest.raises(ValueError, match="fuel a lap"):
+            race_fuel(75_000, no_fuel, race_laps=8)

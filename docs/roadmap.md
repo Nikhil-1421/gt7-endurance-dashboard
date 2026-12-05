@@ -657,7 +657,18 @@ the first league night, and are taken ahead of the rest (see "Next steps").
      consecutive laps of one run, so a lap with fuel put in and a run's first lap
      have no figure. Figures only: nothing says whether a spread is good. Tried in
      Chrome on his sessions.
-  9. A fuel estimate before a race from an earlier session at that track.
+  9. A fuel estimate before a race from an earlier session at that track. **Built on
+     2026-12-05** (`race_fuel` in `calc/stops.py`, `race_estimate` in
+     `tracking/review.py`): under a session's figures in Sessions, a race length in
+     minutes or laps gives the laps it comes to and the fuel they take, from that
+     session's average lap and fuel a lap. A timed race is every lap begun before the
+     time is up with no time in the pits, so the fuel is not understated; it also says
+     the average that fits one lap more in and that lap's fuel. It answers in litres:
+     the size of the tank is not kept with a session, so it does not say how many
+     stops that is. It does not allow for a lobby's fuel rate differing from the
+     session's. A race being followed already takes its starting figures from a
+     practice session in that car at that track; this is for any session, with no race
+     set up. Tried in Chrome on his sessions.
   10. Figures across sessions, on the home page (below).
   11. Laps from other drivers and rankings: with step 8.
   12. **Live feedback against a reference lap.** Added by Nikhil on 2026-12-05, who

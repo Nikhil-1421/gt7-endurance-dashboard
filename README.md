@@ -438,6 +438,16 @@ of the average. **Save the laps as CSV** writes the lap table as a file a spread
 opens: run, lap, time, whether it counts, what kind of lap, place, tyres, fuel as it
 ended and each sector.
 
+Under those, **A race of** so many minutes or laps **driven like this session** gives
+the laps the race comes to and the fuel they take, from that session's average lap
+and fuel a lap: a way to know the fuel before the race is on the road. A timed race
+is every lap begun before the time is up, with no time spent in the pits, since time
+in the pits can only make it fewer laps. For a timed race it also says the average
+that would fit one lap more in, and the fuel that would take. The length typed is kept
+from one session to the next, so two sessions at a track can be set side by side. It
+is worked out by the tracker (`race_fuel` in `calc/stops.py`), with the same sum that
+counts the laps of a race in progress.
+
 While a session is being followed, **Make lap A the lap to beat** sets the live delta
 on the dashboard against that lap.
 
@@ -880,7 +890,7 @@ src/gt7endurance/web/
     phone.html      the phone page
 calibration/        the 34 laps the sector map was built from
 packaging/          pyinstaller recipe and a check for built apps
-tests/              808 tests and an eight-hour simulated race, fixtures (including a
+tests/              812 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why

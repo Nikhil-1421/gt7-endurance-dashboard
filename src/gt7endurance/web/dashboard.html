@@ -342,6 +342,10 @@ dialog.review[open] { display: flex; flex-direction: column; }
 .rv-figures th, .rv-figures td { text-align: left; padding: 3px 18px 3px 0; border-bottom: 1px solid var(--line); font-size: 13px; background: none; }
 .rv-figures th { color: var(--dim); font-weight: 500; font-size: 12px; }
 .rv-figures svg { display: block; }
+.rv-estimate { margin: 8px 0 0; color: var(--dim); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-variant-numeric: tabular-nums; }
+.rv-estimate b { color: var(--ink); font-weight: 600; }
+.rv-estimate input { width: 64px; }
+.rv-estimate select { width: auto; }
 .rv-facts { margin: 4px 0 6px; max-width: 760px; }
 .rv-facts table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .rv-facts th, .rv-facts td { text-align: left; padding: 3px 14px 3px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
@@ -2399,6 +2403,8 @@ function onMessage(message) {
     onLapFile(message);
   } else if (message.type === "lap_imported") {
     onLapImported(message);
+  } else if (message.type === "race_estimate") {
+    onRaceEstimate(message);
   } else if (message.type === "reply") {
     showAnswer(message);
   } else if (message.type === "notice") {
@@ -2878,9 +2884,9 @@ function channelsShown() {
 const svgEl = (tag, attrs = {}) => { const node = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value); return node; };
 // with no session being followed the page is not listening to the tracker, and the answers
 // would go unheard: it listens for these alone, for as long as the sessions are open
-const REVIEW_ANSWERS = ["history", "review", "trace", "comparison", "lap_file", "lap_imported"];
+const REVIEW_ANSWERS = ["history", "review", "trace", "comparison", "lap_file", "lap_imported", "race_estimate"];
 // commands sent from the Sessions screen, whose refusals are said on it
-const REVIEW_COMMANDS = ["lap_import", "lap_file", "compare", "trace", "review"];
+const REVIEW_COMMANDS = ["lap_import", "lap_file", "compare", "trace", "review", "race_estimate"];
 function listenForReview() {
   if (app.child || !app.desktop?.local) { stopListeningForReview(); return Promise.resolve(); }
   if (review.events) return review.listening;
@@ -3016,7 +3022,46 @@ function renderFigures() {
     top.append(head); body.append(...rows); table.append(top, body);
     parts.push(table);
   }
+  if (figures.average_ms != null && figures.fuel_per_lap != null) parts.push(raceEstimate(session, figures));
   host.replaceChildren(...parts);
+  askRaceEstimate();
+}
+// a race still to come, from this session's average lap and fuel a lap: its laps and its fuel
+function raceEstimate(session, figures) {
+  const row = el("div", "rv-estimate"), length = el("input"), kind = el("select"), answer = el("span", "");
+  let kept = {};
+  try { kept = JSON.parse(store.get("review.race", "{}")) || {}; } catch {}
+  length.id = "rv-race-length"; length.inputMode = "decimal"; length.autocomplete = "off"; length.placeholder = "length";
+  length.value = kept.length ?? "";
+  length.setAttribute("aria-label", "The length of the race");
+  kind.id = "rv-race-kind";
+  kind.setAttribute("aria-label", "Whether that is minutes or laps");
+  for (const [value, text] of [["minutes", "minutes"], ["laps", "laps"]]) { const option = el("option", "", text); option.value = value; kind.append(option); }
+  kind.value = kept.kind === "laps" ? "laps" : "minutes";
+  answer.id = "rv-race-answer";
+  row.title = `From this session: ${lap(figures.average_ms)} a lap, the average of the ${plural(figures.counted, "lap")} that ${figures.counted === 1 ? "counts" : "count"}, and ${figures.fuel_per_lap.toFixed(2)} l a lap, measured over ${plural(figures.fuel_laps, "lap")}. A timed race is every lap begun before the time is up, with no time spent in the pits; time in the pits can only make it fewer laps.`;
+  const changed = () => { store.set("review.race", JSON.stringify({ length: length.value.trim(), kind: kind.value })); askRaceEstimate(); };
+  length.onchange = kind.onchange = changed;
+  length.onkeydown = (event) => { if (event.key === "Enter") length.blur(); };
+  row.append(document.createTextNode("A race of"), length, kind, document.createTextNode("driven like this session:"), answer);
+  return row;
+}
+function askRaceEstimate() {
+  const length = $("rv-race-length"), answer = $("rv-race-answer");
+  if (!length || !review.open) return;
+  const typed = length.value.trim().replace(",", "."), laps = $("rv-race-kind").value === "laps", value = Number(typed);
+  if (!typed) { answer.textContent = "type its length"; return; }
+  if (!Number.isFinite(value) || value <= 0 || (laps && !Number.isInteger(value))) { answer.textContent = laps ? "laps are a whole number" : "minutes are a number above nothing"; return; }
+  ask({ cmd: "race_estimate", session_id: review.open.session.id, [laps ? "laps" : "minutes"]: value });
+}
+function onRaceEstimate(message) {
+  const answer = $("rv-race-answer");
+  if (!answer || !review.open || review.open.session.id !== message.session_id) return;
+  const parts = [];
+  if (message.race_laps == null) parts.push(el("b", "", plural(message.laps, "lap")), document.createTextNode(" and "));
+  parts.push(el("b", "", `${message.fuel.toFixed(1)} l`), document.createTextNode(" of fuel."));
+  if (message.fuel_one_more != null) parts.push(document.createTextNode(` At an average of ${lap(message.one_more_at_ms)} or quicker, ${plural(message.laps + 1, "lap")} and ${message.fuel_one_more.toFixed(1)} l.`));
+  answer.replaceChildren(...parts);
 }
 // a run's lap times as a small line, the laps that count joined up and the others marked dim
 function lapTimesDrawn(laps) {

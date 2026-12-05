@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from test_game_modes import MOVING, circuit, packets, rig
+from test_game_modes import MOVING, circuit, packets, remade, rig
 
 
 def said_of(said, kind):
@@ -156,3 +156,40 @@ def test_a_session_is_summed_up_in_figures_overall_and_for_each_run_on_a_set_of_
     assert (third["run"], third["counted"], third["best_ms"], third["average_ms"], third["fuel_per_lap"]) == (2, 0, None, None, None)
     # a session with nothing that counts
     assert figures(laps[:1], sets)["spread_ms"] is None and figures([], [])["stints"] == []
+
+
+def test_a_race_is_estimated_from_a_sessions_average_lap_and_fuel_a_lap(tmp_path):
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1"})
+        await send(packets([(0, None, 5)], total_laps=6, car_code=3221))
+        driven = circuit(1, None, 600, 1005, laps=6, part=1.01, total_laps=6)
+        # 2.5 l down with each lap
+        for lap in range(7):
+            await send(remade(driven[lap * 600:(lap + 1) * 600], fuel_level=90.0 - 2.5 * lap))
+        await server.cmd_end({"cmd": "end"})
+        await server.cmd_review({"cmd": "review", "session_id": 1})
+        await server.cmd_race_estimate({"cmd": "race_estimate", "session_id": 1, "minutes": 1, "id": 4})
+        await server.cmd_race_estimate({"cmd": "race_estimate", "session_id": 1, "laps": 20})
+        for wrong in ({}, {"minutes": 1, "laps": 3}, {"minutes": 0}, {"minutes": 2000}, {"laps": 0}):
+            with pytest.raises(ValueError):
+                await server.cmd_race_estimate({"cmd": "race_estimate", "session_id": 1, **wrong})
+        # a session with one lap, which is the start and no measure of a lap
+        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1"})
+        await send(packets([(0, None, 5)], total_laps=3, car_code=3221, first_id=20_000))
+        await send(circuit(1, None, 600, 20_005, laps=1, part=1.01, total_laps=3))
+        await server.cmd_end({"cmd": "end"})
+        with pytest.raises(ValueError, match="no lap that counts"):
+            await server.cmd_race_estimate({"cmd": "race_estimate", "session_id": 2, "laps": 5})
+        return said_of(said, "review")[-1]["figures"], said_of(said, "race_estimate")
+
+    figures, (timed, by_laps) = asyncio.run(scenario())
+    # six laps; the first is the start, and each of the five after it used 2.5 l
+    assert (figures["counted"], figures["average_ms"], figures["fuel_per_lap"], figures["fuel_laps"]) == (5, 10_010, 2.5, 5)
+    # a minute at 10.01 s: five laps done in 50.05 s and a sixth under way
+    assert (timed["id"], timed["session_id"], timed["race_ms"], timed["race_laps"]) == (4, 1, 60_000, None)
+    assert (timed["pace_ms"], timed["per_lap"], timed["counted"], timed["fuel_laps"]) == (10_010, 2.5, 5, 5)
+    assert (timed["laps"], timed["fuel"], timed["fuel_one_more"]) == (6, 15.0, 17.5)
+    # six done before the minute is up, and a seventh begun: an average under ten seconds
+    assert timed["one_more_at_ms"] == 9_999
+    assert (by_laps["laps"], by_laps["fuel"], by_laps["fuel_one_more"], by_laps["one_more_at_ms"]) == (20, 50.0, None, None)
