@@ -61,8 +61,10 @@ Nikhil's notes of that night; it is his to change.
 3. **Widgets moved by dragging** on the race dashboard (see step 7). Built on
    2026-12-05, on every kind of page. Tried in Chrome with a mouse and with touch; not
    yet seen in Safari.
-4. **Traces, taken further** (see step 7), starting with a session at Nikhil's laptop
-   to look at Coach Dave Delta and the Traces application side by side with this one.
+4. **Traces, taken further** (see step 7). The session at Nikhil's laptop was held on
+   2026-12-05: Coach Dave Delta and the Traces application were gone through, and what
+   they do and what is proposed from it is listed under step 7. Nothing of it is built
+   until he has picked.
 5. The two items left in step 5: knowing the track before the first lap is over, and a
    warm-up split when the room moves to another track. Both built on 2026-12-05 (see
    step 5).
@@ -574,6 +576,40 @@ the first league night, and are taken ahead of the rest (see "Next steps").
   - **Other drivers' laps from a shared store** are the same comparison with the lap
     coming from step 8.
   - Choosing the lap to beat by hand, for the live delta as well as for looking back.
+
+  **Looked at on 2026-12-05.** Both applications are built round one view: two laps on
+  one distance axis, the lap cut into corners, and the time lost in each. What they add
+  to that, and what this one lacks, in the order proposed (his to change):
+  1. More channels in the comparison: gear and engine speed, which every trace has, and
+     steering, fuel and tyre temperatures, which it does not (see below). Peaks
+     labelled, both laps read out at the cursor.
+  2. The lap cut into corners, found from the reference lap itself (each braking zone,
+     the slowest point after it, the exit), with the time lost in each, the worst
+     ranked, and a click to look at one.
+  3. Findings in words, for each corner and for the lap: where the brakes go on and
+     come off, speed at the apex and on the way out, the gear, where the car is turned
+     in, how far apart the two lines are, time spent on neither pedal; and which corner
+     to work on first.
+  4. Whether the reference is a fair one: its top speed, fuel on board, car and tyres
+     against the lap's own.
+  5. Replay (below), with the map and the charts moving together.
+  6. The lap to compare against, and the lap to beat live, picked by hand.
+  7. A lap as a file, in and out.
+  8. A session summary: the best sectors added up, lap time through each run on a set
+     of tyres, consistency, fuel a lap, and the lap table as CSV.
+  9. A fuel estimate before a race from an earlier session at that track.
+  10. Figures across sessions, on the home page (below).
+  11. Laps from other drivers and rankings: with step 8.
+
+  Left out unless he asks: video beside the telemetry, pedal and steering drills,
+  overlays for streaming, a dashboard built from blocks, car setups.
+
+  **What the traces hold.** A lap's trace keeps position, speed, engine speed, throttle,
+  brake and gear. Fuel and tyre temperatures are in every packet and steering is in the
+  long packet (see "Packet kinds" in `docs/telemetry-protocol.md`), but none of the
+  three is kept in a trace. So items 1 and 3 need the trace to keep them from then on;
+  laps already recorded can be given them from the session's recording where that is
+  still on disk.
 - **Widgets moved by dragging.** Added by Nikhil on 2026-12-05, from testers. On the race
   dashboard a widget is picked up and dropped where the driver wants it, and stays
   there. The Layout button stays, for showing and hiding widgets and for going back to

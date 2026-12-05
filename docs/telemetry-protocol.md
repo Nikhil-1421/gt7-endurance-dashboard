@@ -384,6 +384,21 @@ reads one packet on the first packet of a lap and one more each packet after, an
 stops within a packet of the lap time the game then reports (`tests/test_game_sectors.py`).
 The other fields S1 gives for this packet are not read.
 
+Looked at on 2026-12-05 in one recording (a practice session of 2026-12-04, the 24,581
+packets in which the car was above 15 m/s), and not read by the program yet:
+
+- The float at 0x128 runs between −2.8 and +2.7 and follows the car's turning: its
+  correlation with yaw rate over speed is 0.93. That is what a steering wheel angle in
+  radians would do (161° to one side, 154° to the other).
+- The float at 0x130 follows yaw rate times speed (−0.99), as sideways acceleration
+  would.
+- The floats at 0x160 and 0x164 stay within ±0.22 and follow the yaw rate (0.90 over a
+  shorter stretch), as the angles of the two front wheels would. The float at 0x168
+  stays between 2.63 and 2.66.
+
+One car in one session. It says what these are, not their sign or their scale to the
+degree: that takes a lap in which the wheel is held at a known angle.
+
 ## Encryption
 
 Salsa20, 20 rounds, 256-bit key, 8-byte nonce. Corroborated by S1 and S2.
