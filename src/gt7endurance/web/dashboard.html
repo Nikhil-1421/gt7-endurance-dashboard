@@ -312,6 +312,11 @@ dialog.review[open] { display: flex; flex-direction: column; }
 .rv-key { display: inline-flex; align-items: center; gap: 8px; }
 .rv-key i { width: 18px; height: 0; border-top: 2px solid; display: inline-block; }
 .rv-key b { font-weight: 600; }
+.rv-replay { display: flex; align-items: center; gap: 10px; margin: 8px 0 2px; flex-wrap: wrap; }
+.rv-replay input[type=range] { flex: 1; min-width: 180px; width: auto; padding: 0; accent-color: var(--ink); }
+.rv-replay select { width: auto; }
+.rv-replay button { min-width: 68px; }
+.rv-replay .hint { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rv-readout { min-height: 22px; margin: 8px 0 4px; color: var(--dim); display: flex; flex-wrap: wrap; gap: 4px 18px; font-variant-numeric: tabular-nums; }
 .rv-readout b { color: var(--ink); font-weight: 600; }
 .rv-show { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0 2px; }
@@ -423,6 +428,12 @@ dialog.review[open] { display: flex; flex-direction: column; }
         <div class="rv-show" id="rv-corners"></div>
         <div class="rv-facts" id="rv-findings"></div>
         <div class="rv-show" id="rv-show"></div>
+        <div class="rv-replay" id="rv-replay">
+          <button class="small" type="button" id="rv-play" title="Play both laps back from their starts: where each car was that long into its own lap">Play</button>
+          <select id="rv-speed" aria-label="How fast the laps are played back"><option value="0.25">¼ speed</option><option value="0.5">½ speed</option><option value="1" selected>real speed</option><option value="2">2× speed</option><option value="4">4× speed</option></select>
+          <input type="range" id="rv-scrub" min="0" max="100" step="0.02" value="0" aria-label="Time into the lap">
+          <span class="hint" id="rv-clock"></span>
+        </div>
         <div class="rv-readout" id="rv-readout"></div>
         <div class="rv-charts">
           <div class="rv-map" id="rv-map"></div>
@@ -2792,6 +2803,7 @@ const kindOf = (session) => session.warm_up ? "Warm-up" : session.mode === "prac
 $("review-button").onclick = () => { $("review-dialog").showModal(); ask({ cmd: "history" }); };
 $("review-close").onclick = () => $("review-dialog").close();
 $("review-dialog").addEventListener("close", stopListeningForReview);
+$("review-dialog").addEventListener("close", () => replayPlay(false));
 
 function onHistory(message) {
   const list = $("rv-list");
@@ -2986,7 +2998,9 @@ function drawCompare() {
   const a = review.traces.get(review.a), b = review.traces.get(review.b);
   const ready = a && b && review.a !== review.b;
   $("rv-compare").classList.toggle("hidden", !ready);
-  if (!ready) { review.shown = null; return; }
+  if (!ready) { review.shown = null; replayPlay(false); return; }
+  // another pair of laps is played from its own start
+  if (replay.pair !== `${review.a}:${review.b}`) { replayPlay(false); replay.t = null; replay.pair = `${review.a}:${review.b}`; }
   const named = (id) => [...review.open.laps, ...review.open.others].find((row) => row.id === id);
   const placed = placedOn(a, b);
   const whole = Array.from({ length: GRID_POINTS + 1 }, (_, k) => a.total * k / GRID_POINTS);
@@ -3002,7 +3016,7 @@ function drawCompare() {
   const grid = zoom ? whole.map((_, k) => zoom.from + (zoom.to - zoom.from) * k / GRID_POINTS) : whole;
   const one = zoom ? readAlong(a, a.d, grid) : wholeOne, two = zoom ? readAlong(b, placed, grid) : wholeTwo;
   const delta = one.t.map((t, k) => t == null || two.t[k] == null ? null : two.t[k] - t - base);
-  review.shown = { a, grid, one, two, delta, crosshairs: [], dot: null, plots: [], marks: (cut || []).map((corner) => ({ metre: corner.begins_m, text: String(corner.number) })) };
+  review.shown = { a, b, placed, grid, one, two, delta, crosshairs: [], dot: null, plots: [], marks: (cut || []).map((corner) => ({ metre: corner.begins_m, text: String(corner.number) })) };
   drawCorners(compared ? compared.pieces : null, zoom);
   drawFindings(compared, zoom);
   const key = (which, row) => { const item = el("span", "rv-key"); const mark = el("i"); mark.style.borderColor = SERIES[which]; item.append(mark, el("b", "", which.toUpperCase()), document.createTextNode(`${row ? row.label : "lap"}, ${row ? lap(row.duration_ms) : ""}`)); return item; };
@@ -3039,7 +3053,80 @@ function drawCompare() {
       labels: item.peaks && series.length === 2 ? turningPoints(one[item.name], two[item.name], item.peaks, 150 * GRID_POINTS / (grid[GRID_POINTS] - grid[0])) : null });
   });
   drawMap(a, cut || [], zoom);
+  $("rv-scrub").max = replayEnd().toFixed(2);
+  $("rv-scrub").value = replay.t ?? 0;
   readOut(null);
+}
+
+// playing the two laps back. both begin together: at each moment lap a is where it was that
+// long into its lap, and lap b where it was that long into its own
+const replay = { t: null, playing: false, frame: 0, last: 0, pair: null };
+const lapClock = (seconds) => `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(1).padStart(4, "0")}`;
+function replayEnd() {
+  const shown = review.shown;
+  return shown ? Math.max(shown.a.t[shown.a.t.length - 1], shown.b.t[shown.b.t.length - 1]) : 0;
+}
+function replaySet(seconds) {
+  replay.t = Math.min(Math.max(0, seconds), replayEnd());
+  $("rv-scrub").value = replay.t;
+  replayShow();
+}
+function replayPlay(on) {
+  replay.playing = Boolean(on && review.shown);
+  $("rv-play").textContent = replay.playing ? "Pause" : "Play";
+  cancelAnimationFrame(replay.frame);
+  if (!replay.playing) return;
+  if (replay.t == null || replay.t >= replayEnd()) replay.t = 0;
+  replay.last = performance.now();
+  const step = (now) => {
+    if (!replay.playing || !review.shown) { replayPlay(false); return; }
+    replaySet(replay.t + (now - replay.last) / 1000 * Number($("rv-speed").value));
+    replay.last = now;
+    if (replay.t >= replayEnd()) { replayPlay(false); return; }
+    replay.frame = requestAnimationFrame(step);
+  };
+  replay.frame = requestAnimationFrame(step);
+}
+$("rv-play").onclick = () => replayPlay(!replay.playing);
+$("rv-scrub").oninput = (event) => { replayPlay(false); replaySet(Number(event.target.value)); };
+// both cars at one moment: a dot each on the map, a line each on every chart, and what each
+// was doing then
+function replayShow() {
+  const shown = review.shown;
+  if (!shown || replay.t == null) return;
+  const { a, b, placed, grid } = shown;
+  // the packet of a lap at this many seconds into it; its last once the lap is over
+  const at = (trace) => { let lo = 0, hi = trace.t.length - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (trace.t[mid] < replay.t) lo = mid + 1; else hi = mid; } return lo; };
+  const ia = at(a), ib = at(b), span = grid[GRID_POINTS] - grid[0];
+  const kOf = (metre) => metre == null || Number.isNaN(metre) ? null : (metre - grid[0]) / span * GRID_POINTS;
+  const ka = kOf(a.d[ia]), kb = kOf(placed[ib]);
+  for (const { hair, hairB, xAt } of shown.crosshairs) {
+    for (const [line, k, colour] of [[hair, ka, SERIES.a], [hairB, kb, SERIES.b]]) {
+      const inside = k != null && k >= 0 && k <= GRID_POINTS;
+      line.setAttribute("visibility", inside ? "visible" : "hidden");
+      if (inside) { line.setAttribute("x1", xAt(k)); line.setAttribute("x2", xAt(k)); line.setAttribute("stroke", colour); line.setAttribute("opacity", 0.9); }
+    }
+  }
+  const { dot, dotB, px, pz } = shown.dot;
+  for (const [mark, trace, i, colour] of [[dot, a, ia, SERIES.a], [dotB, b, ib, SERIES.b]]) {
+    mark.setAttribute("cx", px(trace.x[i])); mark.setAttribute("cy", pz(trace.z[i]));
+    mark.setAttribute("fill", colour); mark.setAttribute("visibility", "visible");
+  }
+  const over = (trace) => replay.t >= trace.t[trace.t.length - 1];
+  $("rv-clock").textContent = `${lapClock(replay.t)} of ${lapClock(replayEnd())}`;
+  const when = el("span", ""); when.append(el("b", "", lapClock(replay.t)), document.createTextNode(" into each lap"));
+  const road = el("span", ""), apart = Number.isNaN(placed[ib]) ? null : placed[ib] - a.d[ia];
+  if (over(a) || over(b)) road.append(document.createTextNode(over(a) && over(b) ? "both laps are over" : `lap ${over(a) ? "A" : "B"} is over`));
+  else road.append(document.createTextNode("B is "), el("b", "", apart == null ? "–" : `${Math.abs(apart).toFixed(1)} m`), document.createTextNode(apart == null ? " (not on lap A's road here)" : apart > 0 ? " ahead of A on the road" : apart < 0 ? " behind A on the road" : " level with A"));
+  $("rv-readout").replaceChildren(when, road, ...shown.plots.map((item) => sayPair(item, a[item.name]?.[ia], b[item.name]?.[ib])));
+}
+// one figure of each lap, side by side
+function sayPair(item, one, two) {
+  const out = el("span", "");
+  // steering is said with its side, not a sign
+  const say = (v) => v == null ? "–" : item.signed ? (Math.round(v) ? `${Math.abs(Math.round(v))} ${v > 0 ? "left" : "right"}` : "0") : Number(v).toFixed(item.digits || 0);
+  out.append(document.createTextNode(`${item.say} `), el("b", "", say(one)), document.createTextNode(" A · "), el("b", "", say(two)), document.createTextNode(` B${item.unit ? " " + item.unit : ""}`));
+  return out;
 }
 
 function drawCorners(pieces, zoom) {
@@ -3177,9 +3264,11 @@ function plot(host, width, height, title, series, options = {}) {
     svg.append(label);
   }
   const hair = svgEl("line", { y1: top, y2: top + inner.h, stroke: "var(--ink)", "stroke-width": 1, opacity: 0.55, visibility: "hidden" });
+  // a second line for lap b, which in a replay is somewhere else on the road
+  const hairB = svgEl("line", { y1: top, y2: top + inner.h, stroke: SERIES.b, "stroke-width": 1, visibility: "hidden" });
   const catcher = svgEl("rect", { x: left, y: 0, width: inner.w, height, fill: "transparent" });
-  svg.append(hair, catcher);
-  review.shown.crosshairs.push({ hair, xAt });
+  svg.append(hair, hairB, catcher);
+  review.shown.crosshairs.push({ hair, hairB, xAt });
   catcher.addEventListener("pointermove", (event) => {
     const area = catcher.getBoundingClientRect();
     readOut(Math.round(GRID_POINTS * Math.min(1, Math.max(0, (event.clientX - area.left) / area.width))));
@@ -3213,31 +3302,33 @@ function drawMap(a, cut, zoom) {
   }
   svg.append(svgEl("circle", { cx: px(xs[0]), cy: pz(zs[0]), r: 3, fill: "var(--ink)" }));
   const dot = svgEl("circle", { r: 5, fill: "var(--ink)", stroke: "var(--panel)", "stroke-width": 2, visibility: "hidden" });
-  svg.append(dot);
-  review.shown.dot = { dot, px, pz };
+  const dotB = svgEl("circle", { r: 5, fill: SERIES.b, stroke: "var(--panel)", "stroke-width": 2, visibility: "hidden" });
+  svg.append(dotB, dot);
+  review.shown.dot = { dot, dotB, px, pz };
   $("rv-map").replaceChildren(el("div", "eyebrow", "Where on the lap"), svg, el("div", "hint", `The small dot is where lap A began. The charts count metres from there, along the road lap A drove.${cut.length ? " The numbers are lap A's corners, each at its slowest point." : ""}${zoom ? " The heavy line is the stretch the charts show." : ""}`));
 }
 // every figure at one place on the lap, and that place on the map
 function readOut(k) {
   const shown = review.shown;
   if (!shown) return;
-  for (const { hair, xAt } of shown.crosshairs) {
+  // with a replay under way, what is shown when no chart is being pointed at is the replay
+  if (k == null && replay.t != null) { replayShow(); return; }
+  for (const { hair, hairB, xAt } of shown.crosshairs) {
     hair.setAttribute("visibility", k == null ? "hidden" : "visible");
+    hair.setAttribute("stroke", "var(--ink)"); hair.setAttribute("opacity", 0.55);
+    hairB.setAttribute("visibility", "hidden");
     if (k != null) { hair.setAttribute("x1", xAt(k)); hair.setAttribute("x2", xAt(k)); }
   }
+  shown.dot.dotB.setAttribute("visibility", "hidden");
+  shown.dot.dot.setAttribute("fill", "var(--ink)");
+  $("rv-clock").textContent = replay.t == null ? "Both laps from their starts." : $("rv-clock").textContent;
   const out = $("rv-readout");
-  if (k == null) { shown.dot.dot.setAttribute("visibility", "hidden"); out.replaceChildren(el("span", "", "Move over a chart to read both laps at one place.")); return; }
+  if (k == null) { shown.dot.dot.setAttribute("visibility", "hidden"); out.replaceChildren(el("span", "", "Move over a chart to read both laps at one place, or play them back.")); return; }
   const metre = shown.grid[k], a = shown.a;
   let i = 0;
   while (i < a.d.length - 1 && a.d[i] < metre) i++;
   shown.dot.dot.setAttribute("cx", shown.dot.px(a.x[i])); shown.dot.dot.setAttribute("cy", shown.dot.pz(a.z[i])); shown.dot.dot.setAttribute("visibility", "visible");
-  const pair = (item) => {
-    const out = el("span", ""), one = shown.one[item.name]?.[k], two = shown.two[item.name]?.[k];
-    // steering is said with its side, not a sign
-    const say = (v) => v == null ? "–" : item.signed ? (Math.round(v) ? `${Math.abs(Math.round(v))} ${v > 0 ? "left" : "right"}` : "0") : v.toFixed(item.digits || 0);
-    out.append(document.createTextNode(`${item.say} `), el("b", "", say(one)), document.createTextNode(" A · "), el("b", "", say(two)), document.createTextNode(` B${item.unit ? " " + item.unit : ""}`));
-    return out;
-  };
+  const pair = (item) => sayPair(item, shown.one[item.name]?.[k], shown.two[item.name]?.[k]);
   const gap = shown.delta[k], between = el("span", "");
   between.append(document.createTextNode("B is "), el("b", "", gap == null ? "–" : `${gap > 0 ? "+" : gap < 0 ? "−" : ""}${Math.abs(gap).toFixed(3)} s`), document.createTextNode(gap == null ? "" : gap > 0 ? " behind A here" : gap < 0 ? " ahead of A here" : " level with A here"));
   const where = el("span", ""); where.append(el("b", "", `${Math.round(metre).toLocaleString()} m`));

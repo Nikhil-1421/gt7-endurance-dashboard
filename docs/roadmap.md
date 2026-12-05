@@ -623,7 +623,12 @@ the first league night, and are taken ahead of the rest (see "Next steps").
      beside the fastest speed that was there already. "Another car", "another
      compound", "7.1 l less": the page says what differs and leaves it there. Tyres
      that were never entered are said to be not entered.
-  5. Replay (below), with the map and the charts moving together.
+  5. Replay (below), with the map and the charts moving together. **Built on
+     2026-12-05**, in the comparison: play and pause, a quarter of real speed to four
+     times it, a slider to move through by hand; a dot for each lap on the map, a line
+     for each on every chart, each lap's figures at that moment and the metres of road
+     between them. Both laps run from their own starts. It plays two laps: one lap
+     alone, and a lap of another driver's, come with items 6 and 7.
   6. The lap to compare against, and the lap to beat live, picked by hand.
   7. A lap as a file, in and out.
   8. A session summary: the best sectors added up, lap time through each run on a set

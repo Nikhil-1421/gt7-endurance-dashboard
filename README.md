@@ -457,6 +457,13 @@ two laps' packets. It gives no cause and no advice, and where two figures are cl
 than the packets can tell apart (two packets' travel, a tenth of a second, half a
 metre of line) it says "the same".
 
+**Play** runs the two laps back from their starts, at a quarter of real speed up to
+four times it, and the slider moves through them by hand. Each lap is shown where it
+was that long into its own lap: a dot each on the map, a line each on every chart, and
+under the slider what each was doing at that moment and how many metres of road
+separate them. It works over a single corner too. Pointing at a chart still reads both
+laps at one place; moving off it goes back to the replay.
+
 Steering is the angle at the wheel as the game sends it, to the left above the line.
 It is in laps recorded with the long packet, which the tracker has asked for since
 4 December 2026; a lap without it has that choice greyed, and says why.
