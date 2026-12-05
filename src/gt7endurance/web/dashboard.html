@@ -206,6 +206,15 @@ main { flex: 1 0 auto; padding: 16px 18px 18px; display: flex; flex-direction: c
 .live-delta .value { min-width: 6.4ch; font-variant-numeric: tabular-nums; }
 .live-delta .value.behind { color: var(--bad); }
 .live-delta .value.ahead { color: var(--good); }
+.beside { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.3fr); gap: 8px 26px; align-items: start; }
+.beside .value { font-variant-numeric: tabular-nums; }
+.beside table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.beside th, .beside td { text-align: right; padding: 2px 0 2px 12px; font-size: 14px; border-bottom: 1px solid var(--line); background: none; }
+.beside th { color: var(--dim); font-weight: 500; font-size: 12px; }
+.beside th:first-child, .beside td:first-child { text-align: left; padding-left: 0; color: var(--dim); }
+.beside .line-bar i { background: var(--ink); opacity: 0.75; }
+.beside .line-bar i.right { left: 50%; } .beside .line-bar i.left { right: 50%; }
+.grid.narrow .beside, .grid.mid .beside { grid-template-columns: 1fr; }
 .delta-bar { position: relative; height: 14px; border-radius: 7px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
 .delta-bar i { position: absolute; top: 0; bottom: 0; width: 0; }
 .delta-bar i.behind { left: 50%; background: var(--bad); }
@@ -637,6 +646,28 @@ dialog.review[open] { display: flex; flex-direction: column; }
         <div class="note" id="ld-note"></div>
       </div>
 
+      <div class="widget" data-w="beside">
+        <div class="eyebrow">Against the lap to beat, at this place</div>
+        <div class="beside">
+          <div>
+            <div class="value" id="bs-brake">–</div>
+            <div class="note" id="bs-brake-note">Where the lap to beat brakes for the corner coming.</div>
+            <div class="note" id="bs-corner"></div>
+            <div class="note" id="bs-braked"></div>
+          </div>
+          <div>
+            <div class="value" id="bs-line">–</div>
+            <div class="delta-bar line-bar" title="Two metres either side of the lap to beat's line"><i id="bs-line-fill"></i><b></b></div>
+            <div class="note" id="bs-line-note">Where the car is across the road, against the lap to beat's line.</div>
+          </div>
+          <table>
+            <thead><tr><th></th><th>You</th><th>Lap to beat</th></tr></thead>
+            <tbody id="bs-rows"></tbody>
+          </table>
+        </div>
+        <div class="note" id="bs-note">Starts once there is a lap to beat: a lap that counts, driven from start to finish, or one you choose in Sessions.</div>
+      </div>
+
       <div class="widget" data-w="next_stop"><div class="eyebrow">Next stop</div><div class="value projection-text" id="s-stop">–</div><div class="note" id="s-stop-note"></div></div>
 
       <div class="widget" data-w="fuel_to_flag">
@@ -847,6 +878,7 @@ function ring(code, size = "") {
 const WIDGETS = [
   { id: "practice", name: "Practice: stint length by compound", span: 12, modes: ["practice"] },
   { id: "qualifying", name: "Qualifying: best lap and runs", span: 7, modes: ["qualifying"] },
+  { id: "beside", name: "Against the lap to beat, at this place", span: 12, modes: ["practice"] },
   { id: "laps_to_go", name: "Laps to go", span: 4, modes: ["race", "qualifying"] },
   { id: "tyre_surface", name: "Tyre surface", span: 5 },
   { id: "time_remaining", name: "Time remaining", span: 3, modes: ["race", "qualifying"] },
@@ -883,7 +915,7 @@ const SPRINT_LAPS = 15, SPRINT_MS = 20 * 60000;
 // short-race page the rest start out hidden
 const MODE_FIRST = {
   sprint: [["laps_to_go", 4], ["position", 4], ["time_remaining", 4], ["live_delta", 12], ["stint_delta", 7], ["laps", 5], ["last_lap", 3], ["fastest_lap", 3], ["current_lap", 3], ["fuel_level", 3], ["tyre_surface", 6], ["overall_average", 3], ["laps_completed", 3]],
-  practice: [["practice", 12], ["tyre_pad", 5], ["tyre_surface", 7], ["stint_delta", 7], ["laps", 5], ["live_delta", 12]],
+  practice: [["practice", 12], ["beside", 12], ["tyre_pad", 5], ["tyre_surface", 7], ["stint_delta", 7], ["laps", 5], ["live_delta", 12]],
   qualifying: [["qualifying", 7], ["time_remaining", 5], ["laps_to_go", 4], ["tyre_pad", 4], ["tyre_surface", 4], ["live_delta", 12], ["stint_delta", 7], ["laps", 5]],
 };
 function layoutMode() {
@@ -1278,6 +1310,51 @@ function showBehind(ms) {
   fill.className = ms == null ? "" : ms > 0 ? "behind" : "ahead";
   fill.style.width = ms == null ? "0" : `${Math.min(Math.abs(ms) / DELTA_BAR_MS, 1) * 50}%`;
 }
+// the lap to beat at the place the car is: where it brakes for the corner coming, where the car
+// is across the road against its line, and the two side by side. figures, and nothing said
+// of what to do with them
+const LINE_BAR_M = 2;
+function showBeside(now) {
+  const set = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
+  const fill = $("bs-line-fill");
+  if (!now) {
+    set("bs-brake", "–"); set("bs-line", "–"); fill.style.width = "0";
+    set("bs-corner", ""); set("bs-braked", "");
+    set("bs-brake-note", "Where the lap to beat brakes for the corner coming.");
+    set("bs-line-note", "Where the car is across the road, against the lap to beat's line.");
+    if ($("bs-rows").childElementCount) $("bs-rows").replaceChildren();
+    set("bs-note", app.state?.delta ? "Nothing while the car is off the road the lap to beat was driven on, or in the pit lane." : "Starts once there is a lap to beat: a lap that counts, driven from start to finish, or one you choose in Sessions.");
+    return;
+  }
+  const corner = now.corner, metres = (m) => `${Math.round(Math.abs(m))} m`;
+  if (!corner) { set("bs-brake", "–"); set("bs-brake-note", "The lap to beat never slows by 10 km/h, so it has no corners to brake for."); set("bs-corner", ""); }
+  else {
+    const ahead = corner.brake_in_m;
+    set("bs-brake", ahead == null ? "no braking" : metres(ahead));
+    set("bs-brake-note", ahead == null ? `The lap to beat does not brake for corner ${corner.number}.`
+      : ahead >= 0 ? `to where the lap to beat's brakes go on for corner ${corner.number}`
+      : `past where the lap to beat's brakes went on for corner ${corner.number}`);
+    set("bs-corner", `Corner ${corner.number}: its slowest is ${corner.slowest_kmh} km/h in ${ordinalGear(corner.gear)}, ${metres(corner.slowest_in_m)} ahead.`);
+  }
+  const braked = now.braked;
+  set("bs-braked", !braked ? "" : braked.apart_m == null ? `Corner ${braked.number}: your brakes went on at ${Math.round(braked.own_m).toLocaleString()} m; the lap to beat does not brake there.`
+    : Math.abs(braked.apart_m) < 2 ? `Corner ${braked.number}: your brakes went on where the lap to beat's did.`
+    : `Corner ${braked.number}: your brakes went on ${metres(braked.apart_m)} ${braked.apart_m > 0 ? "later" : "earlier"} than the lap to beat's.`);
+  const across = now.line_m;
+  set("bs-line", across == null ? "–" : Math.abs(across) < 0.3 ? "on its line" : `${Math.abs(across).toFixed(1)} m ${across > 0 ? "right" : "left"}`);
+  set("bs-line-note", across == null || Math.abs(across) < 0.3 ? "Where the car is across the road, against the lap to beat's line." : `of the lap to beat's line, here`);
+  fill.className = across == null ? "" : across > 0 ? "right" : "left";
+  fill.style.width = across == null ? "0" : `${Math.min(Math.abs(across) / LINE_BAR_M, 1) * 50}%`;
+  const steer = (deg) => deg == null ? "–" : Math.round(deg) ? `${Math.abs(Math.round(deg))}° ${deg > 0 ? "left" : "right"}` : "0°";
+  const rows = [["Speed", `${Math.round(now.own.kmh)} km/h`, `${Math.round(now.reference.kmh)} km/h`],
+    ["Throttle", `${now.own.throttle}%`, `${now.reference.throttle}%`], ["Brake", `${now.own.brake}%`, `${now.reference.brake}%`],
+    ["Gear", String(now.own.gear), String(now.reference.gear)], ["Steering", steer(now.own.steering_deg), steer(now.reference.steering_deg)]];
+  const body = $("bs-rows");
+  if (body.childElementCount !== rows.length) body.replaceChildren(...rows.map(() => { const line = el("tr"); line.append(el("td"), el("td"), el("td")); return line; }));
+  rows.forEach((row, index) => row.forEach((text, cell) => { const node = body.children[index].children[cell]; if (node.textContent !== text) node.textContent = text; }));
+  set("bs-note", `${Math.round(now.at_m).toLocaleString()} m into the lap to beat's ${Math.round(now.length_m).toLocaleString()} m. Figures only: what that lap did here, and what the car is doing.`);
+}
+const ordinalGear = (gear) => ["neutral", "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th"][gear] || `gear ${gear}`;
 function sectorChips(label, values) {
   const nodes = [el("em", "", label)];
   values.forEach((ms, index) => {
@@ -2287,6 +2364,7 @@ function onMessage(message) {
   } else if (message.type === "live") {
     // between states, ten times a second
     if (app.state?.delta) showBehind(message.behind_ms);
+    showBeside(message.beside);
   } else if (message.type === "hello") {
     const handler = app.onNextHello || onHello;
     app.onNextHello = null;

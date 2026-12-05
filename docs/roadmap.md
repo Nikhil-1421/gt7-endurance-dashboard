@@ -653,7 +653,13 @@ the first league night, and are taken ahead of the rest (see "Next steps").
       3 holds: it shows the reference's figures and the difference, not advice. It is
       a widget for the Practice session type (the one that settles stint lengths),
       shown when a reference lap is chosen; whether it should also be offered in
-      qualifying and races is his to say.
+      qualifying and races is his to say. **Built on 2026-12-05** (`tracking/beside.py`,
+      the widget "Against the lap to beat, at this place"): metres to where the lap to
+      beat's brakes go on for the corner coming and then past it, that corner's
+      slowest speed and gear, where this lap's brakes went on against it, how far left
+      or right of its line the car is, and speed, throttle, brake, gear and steering
+      side by side. Sent ten times a second. Tried by playing his practice recording
+      of 2026-12-04 into the tracker in real time; not yet driven.
 
   Left out unless he asks: video beside the telemetry, pedal and steering drills,
   overlays for streaming, a dashboard built from blocks, car setups.

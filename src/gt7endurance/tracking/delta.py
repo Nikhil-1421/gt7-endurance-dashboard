@@ -124,6 +124,8 @@ class LiveDelta:
         self.reference = reference
         self._at: int | None = None
         self._off_for = 0
+        # how many packets into the reference lap the car's place was at the last packet
+        self.here: float | None = None
 
     def lap_started(self) -> None:
         """a lap starts where the reference lap started."""
@@ -133,6 +135,7 @@ class LiveDelta:
     def lost(self) -> None:
         self._at = None
         self._off_for = 0
+        self.here = None
 
     def place(self, x: float, z: float) -> float | None:
         """how many packets into the reference lap this place is; None off its path."""
@@ -164,7 +167,7 @@ class LiveDelta:
         ticks is how many packets the lap in progress has taken to this one,
         began where it began as began_at gives it.
         """
-        here = self.place(x, z)
+        self.here = here = self.place(x, z)
         if here is None:
             return None
         return behind_since(ticks, here, began, self.reference.lap_ticks)

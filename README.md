@@ -514,6 +514,25 @@ ends. The sectors are the game's where the layout is calibrated. A faster lap ta
 over as the reference when it is recorded; a lap you mark **Leave out** stops being
 one. There is no delta in the pit lane, or on a lap the tracker did not see begin.
 
+### Against the lap to beat, at this place
+
+In a practice session a widget reads the lap to beat beside the lap being driven, ten
+times a second, at the place the car is:
+
+- **Braking.** How many metres to where the lap to beat's brakes go on for the corner
+  coming, counting down, then how far past it; the corner's slowest speed and gear on
+  that lap; and, once this lap's brakes have gone on, how many metres earlier or later
+  than the lap to beat's that was.
+- **The line.** How far to the left or right of the lap to beat's line the car is.
+- **Side by side.** Speed, throttle, brake, gear and steering: the car's own, and the
+  lap to beat's at this place.
+
+The lap to beat is the live delta's: the fastest lap in this car at this track, or the
+lap chosen in Sessions. Its corners are cut as in Sessions. Everything shown is a
+figure read from that lap's packets or from the game this instant; nothing says what
+to do. There is nothing to show off that lap's road or in the pit lane. Steering needs
+the long packet, on both laps.
+
 ### Fuel to the flag
 
 Fuel needed to finish against fuel in the tank: the litres spare or short at the flag,
@@ -788,6 +807,7 @@ src/gt7endurance/telemetry/
 src/gt7endurance/tracking/
     against.py      one lap put on another's road, packet by packet, and the time between them
     corners.py      a lap cut into corners, from where its own trace slows
+    beside.py       the lap to beat read at the place the car is, while driving
     clock.py        session clock, with recovery after a restart
     laps.py         lap detection
     session.py      clock + laps + storage for one session
@@ -838,7 +858,7 @@ src/gt7endurance/web/
     phone.html      the phone page
 calibration/        the 34 laps the sector map was built from
 packaging/          pyinstaller recipe and a check for built apps
-tests/              786 tests and an eight-hour simulated race, fixtures (including a
+tests/              789 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why

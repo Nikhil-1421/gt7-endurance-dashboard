@@ -50,6 +50,7 @@ from gt7endurance.tracking.progress import LapProgress
 from gt7endurance.tracking.settings import (
     LOBBY_CONDITIONS, RaceSettings, parse as parse_settings, parse_setup,
 )
+from gt7endurance.tracking.beside import Beside
 from gt7endurance.tracking.trace import TraceRecorder
 from gt7endurance.tracking.track import TrackDetector
 from gt7endurance.tracking import tyres as tyre_rules
@@ -244,6 +245,8 @@ class SessionTracker:
         # a lap the driver has said is the one to beat: the lap, its path, its session, and
         # whether it has been seen to be on the road driven here
         self._chosen: tuple | None = None
+        self._beside: Beside | None = None
+        self._beside_of = None
         self._chosen_proven = False
         self.reference_chosen = False
         self.reference_session = None
@@ -1842,6 +1845,27 @@ class SessionTracker:
         behind = None if ticks is None or began is None else self._live.update(ticks, x, z, began)
         # the pit lane runs beside the track, close enough to be taken for it
         self._behind_ticks = None if self._lane.in_pit else behind
+        beside = self._beside_reference()
+        if beside is not None:
+            on_it = behind is not None and not self._lane.in_pit
+            beside.update(self._live.here if on_it else None, sample.packet)
+
+    def _beside_reference(self) -> Beside | None:
+        """the reference lap read beside the lap being driven: made once for each reference,
+        from its trace."""
+        if self._live is None or self._reference_lap is None:
+            self._beside = None
+            return None
+        if self._beside is None or self._beside_of is not self._live:
+            self._beside_of = self._live
+            trace = self.store.lap_trace(self._reference_lap.id)
+            self._beside = None if trace is None else Beside(trace)
+        return self._beside
+
+    def beside(self) -> dict | None:
+        """what the lap to beat did at the place the car is, and what is coming; None with
+        no lap to beat, off its road, or in the pit lane."""
+        return None if self._beside is None or self._live is None else self._beside.now()
 
     def _began_at(self) -> float | None:
         """how far into the reference lap the lap in progress began: 0 at the line; None

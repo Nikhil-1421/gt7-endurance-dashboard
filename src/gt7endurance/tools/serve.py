@@ -408,15 +408,17 @@ class Server:
         sent = None
         while True:
             await asyncio.sleep(LIVE_INTERVAL_S)
-            behind = None
+            behind = beside = None
             if self.session is not None and self.receiver is not None:
                 try:
                     behind = self.session.behind_ms()
+                    beside = self.session.beside()
                 except Exception:
-                    behind = None
-            if behind != sent:
-                sent = behind
-                self.emit({"type": "live", "behind_ms": behind})
+                    behind = beside = None
+            if (behind, beside) != sent:
+                sent = (behind, beside)
+                # beside: the lap to beat at the place the car is (tracking/beside.py)
+                self.emit({"type": "live", "behind_ms": behind, "beside": beside})
 
     async def tick(self) -> None:
         while True:
