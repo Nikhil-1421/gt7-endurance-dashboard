@@ -42,6 +42,8 @@ commands (fields in brackets are optional):
     {"cmd": "trace", "lap_id": ..., ["id"]}
     {"cmd": "corners", "lap_id": ..., ["id"]}
     {"cmd": "compare", "a": lap id, "b": lap id, ["id"]}
+    {"cmd": "lap_file", "lap_id": ..., ["from": who it is from], ["id"]}
+    {"cmd": "lap_import", "text": a lap file's text, ["name": its file name], ["id"]}
     {"cmd": "discover"}
     {"cmd": "console", "ip": ...}
 
@@ -118,6 +120,7 @@ settings are the game's race settings, as tracking/settings.py lists them.
 """
 
 import asyncio
+import dataclasses
 import ipaddress
 import json
 import shutil
@@ -141,7 +144,7 @@ from gt7endurance.telemetry.capture import CaptureWriter
 from gt7endurance.tracking.clock import RUNNING, wall_clock_ms
 from gt7endurance.tracking.trace import FIRST as TRACE_FIRST
 from gt7endurance import catalog
-from gt7endurance.tracking import against, corners, findings, practice, refill, review
+from gt7endurance.tracking import against, corners, findings, lapfile, practice, refill, review
 from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.session import (
     ANOTHER_CAR, ANOTHER_TRACK, CAR_CHANGED, RACE_OVER, STANDING, SessionTracker,
@@ -936,6 +939,37 @@ class Server:
 
         self.emit({"type": "comparison", "id": c.get("id"), "a": ids[0], "b": ids[1],
                    **await asyncio.to_thread(work)})
+
+    async def cmd_lap_file(self, c: dict) -> None:
+        """one lap as a file to hand on (tracking/lapfile.py): answered with its name and its
+        text. "from" is who to say the lap is from."""
+        lap_id = int(c["lap_id"])
+        found = self.store.lap(lap_id)
+        trace = None if found is None else self.store.lap_trace(lap_id)
+        if trace is None or not found[0].ticks or found[0].duration_ms is None:
+            raise ValueError(f"there is no lap {lap_id} timed and kept whole to make a file of")
+        lap, session_id = found
+        session = self.store.session(session_id)
+        on = tyre_rules.fitted(self.store.tyre_sets(session_id), lap.run, lap.lap_number)
+        text = lapfile.write(
+            lap.duration_ms, lap.ticks, lap.lap_number, trace, car=session.config.car,
+            car_code=session.car_code, track=session.config.track, track_id=session.track_id,
+            compound=None if on is None else on.compound, driver=str(c.get("from") or "")[:120],
+            written_by=f"GT7 Endurance Tracker {__version__} {__build__}".strip(),
+            recorded_wall_ms=lap.recorded_wall_ms)
+        self.emit({"type": "lap_file", "id": c.get("id"), "lap_id": lap_id, "text": text,
+                   "name": lapfile.file_name(session.config.track, session.config.car, lap.duration_ms)})
+
+    async def cmd_lap_import(self, c: dict) -> None:
+        """a lap file's text, brought in: checked, then kept in a session of its own. a lap
+        already here is not kept twice."""
+        lap = lapfile.read(str(c.get("text") or ""))
+        if lap.compound not in tyre_rules.COMPOUNDS:
+            lap = dataclasses.replace(lap, compound=None)
+        session_id, lap_id, new = self.store.import_lap(lap, str(c.get("name") or "")[:120])
+        self.emit({"type": "lap_imported", "id": c.get("id"), "session": session_id, "lap_id": lap_id,
+                   "new": new, "duration_ms": lap.duration_ms, "car": lap.car or None,
+                   "track": lap.track or None, "from": lap.driver or None})
 
     async def cmd_history(self, c: dict) -> None:
         """the sessions there are to look back at, the newest first."""

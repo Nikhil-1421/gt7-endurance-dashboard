@@ -25,7 +25,8 @@ from typing import Awaitable, Callable
 DEFAULT_PORT = 8378
 PORT_ATTEMPTS = 10
 REQUEST_LIMIT = 8192
-BODY_LIMIT = 65536
+# room for a lap file, which is a lap's trace and a little more
+BODY_LIMIT = 2 * 1024 * 1024
 REQUEST_TIMEOUT_S = 5.0
 KEEP_ALIVE_S = 15.0
 # messages a browser may fall behind by before it is dropped, to reconnect and catch up

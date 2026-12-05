@@ -637,7 +637,16 @@ the first league night, and are taken ahead of the rest (see "Next steps").
      tile says so and has **Back to the fastest lap**. The choice is one session's: a
      race started from practice, or the next race of a night, goes back to the fastest
      lap until a lap is chosen again.
-  7. A lap as a file, in and out.
+  7. A lap as a file, in and out. **Built on 2026-12-05** (`tracking/lapfile.py`): in
+     Sessions, **Save lap A as a file** and **Bring in a lap file**. A `.gt7lap` file
+     is JSON holding the lap's time, packets, car, track, tyres, who it is from and
+     its trace as the tracker packs it, about 100 kB. A lap brought in is kept in a
+     session of its own kind ("imported"), so everything that works on a lap works on
+     it: comparing, corners, findings, replay, the lap to beat by choice. It is left
+     out of the laps the live delta picks by itself. The file is checked on the way
+     in, down to how large its trace may unpack. Tried between two trackers in Chrome.
+     Not built: a lap read straight out of a `.gt7cap` recording someone sends; the
+     recording has to be played into a tracker first.
   8. A session summary: the best sectors added up, lap time through each run on a set
      of tyres, consistency, fuel a lap, and the lap table as CSV.
   9. A fuel estimate before a race from an earlier session at that track.

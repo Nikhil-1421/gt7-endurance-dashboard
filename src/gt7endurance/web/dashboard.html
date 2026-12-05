@@ -424,12 +424,13 @@ dialog.review[open] { display: flex; flex-direction: column; }
   </form>
 </dialog>
 <dialog id="review-dialog" class="review" aria-label="Sessions recorded">
-  <div class="rv-head"><h2>Sessions</h2><span class="hint">Everything recorded on this computer, newest first.</span><span class="spacer"></span><button type="button" id="review-close">Close</button></div>
+  <div class="rv-head"><h2>Sessions</h2><span class="hint">Everything recorded on this computer, newest first.</span><span class="spacer"></span><input id="rv-driver" placeholder="your name, for laps you save" autocomplete="off" style="width: 200px;" title="Written into a lap file you save, so whoever opens it sees whose lap it is. Kept on this device."><button type="button" id="rv-import" title="Open a lap file another driver sent you. It is kept beside your own sessions, marked as brought in, and can be compared with any lap at that track.">Bring in a lap file</button><input type="file" id="rv-file" accept=".gt7lap,application/json" class="hidden"><button type="button" id="review-close">Close</button></div>
   <div class="rv-body">
     <div class="rv-list" id="rv-list"></div>
     <div class="rv-main">
       <div class="rv-title" id="rv-title"></div>
       <div class="hint" id="rv-sub"></div>
+      <div class="hint" id="rv-note"></div>
       <div class="rv-laps"><table><thead id="rv-head"></thead><tbody id="rv-rows"></tbody></table></div>
       <div class="hint" id="rv-sectors-note" style="margin-top: 8px;"></div>
       <div class="rv-compare hidden" id="rv-compare">
@@ -2387,6 +2388,10 @@ function onMessage(message) {
     onTrace(message);
   } else if (message.type === "comparison") {
     onComparison(message);
+  } else if (message.type === "lap_file") {
+    onLapFile(message);
+  } else if (message.type === "lap_imported") {
+    onLapImported(message);
   } else if (message.type === "reply") {
     showAnswer(message);
   } else if (message.type === "notice") {
@@ -2397,6 +2402,8 @@ function onMessage(message) {
     if (message.cmd === "catalog") return;
     if (message.cmd === "calc") { $("c-answer").replaceChildren(el("div", "line", message.message)); $("c-answer").classList.remove("hidden"); }
     else if (message.cmd === "discover") { const asked = app.findAsked; resetFindButton(); if (asked) banner(message.message, true); }
+    // asked for from the Sessions screen, which is on top of the dashboard: said there
+    else if (REVIEW_COMMANDS.includes(message.cmd)) $("rv-note").textContent = message.cmd === "lap_import" ? `That file was not brought in: ${message.message}.` : message.message;
     else banner(message.message, true);
   }
 }
@@ -2864,12 +2871,14 @@ function channelsShown() {
 const svgEl = (tag, attrs = {}) => { const node = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value); return node; };
 // with no session being followed the page is not listening to the tracker, and the answers
 // would go unheard: it listens for these alone, for as long as the sessions are open
-const REVIEW_ANSWERS = ["history", "review", "trace", "comparison"];
+const REVIEW_ANSWERS = ["history", "review", "trace", "comparison", "lap_file", "lap_imported"];
+// commands sent from the Sessions screen, whose refusals are said on it
+const REVIEW_COMMANDS = ["lap_import", "lap_file", "compare", "trace", "review"];
 function listenForReview() {
   if (app.child || !app.desktop?.local) { stopListeningForReview(); return Promise.resolve(); }
   if (review.events) return review.listening;
   review.events = new EventSource("/events");
-  review.events.onmessage = (event) => { const message = JSON.parse(event.data); if (REVIEW_ANSWERS.includes(message.type)) onMessage(message); };
+  review.events.onmessage = (event) => { const message = JSON.parse(event.data); if (REVIEW_ANSWERS.includes(message.type) || (message.type === "error" && REVIEW_COMMANDS.includes(message.cmd))) onMessage(message); };
   review.listening = new Promise((resolve) => { review.events.onopen = resolve; review.events.onerror = resolve; });
   return review.listening;
 }
@@ -2879,7 +2888,38 @@ function stopListeningForReview() {
 }
 const ask = (command) => listenForReview().then(() => sendAlways(command)).catch((error) => banner(error.message, true));
 const when = (ms) => ms ? new Date(ms).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
-const kindOf = (session) => session.warm_up ? "Warm-up" : session.mode === "practice" ? "Practice" : session.mode === "qualifying" ? "Qualifying" : "Race";
+const kindOf = (session) => session.imported ? "Brought in" : session.warm_up ? "Warm-up" : session.mode === "practice" ? "Practice" : session.mode === "qualifying" ? "Qualifying" : "Race";
+
+// a lap as a file: one of these laps saved for another driver, and one of theirs brought in
+$("rv-driver").value = store.get("driver", "");
+$("rv-driver").onchange = () => store.set("driver", $("rv-driver").value.trim());
+$("rv-import").onclick = () => $("rv-file").click();
+$("rv-file").onchange = async () => {
+  const file = $("rv-file").files[0];
+  $("rv-file").value = "";
+  if (!file) return;
+  const note = $("rv-note");
+  if (file.size > 1_500_000) { note.textContent = `${file.name} is too large to be a lap file.`; return; }
+  try {
+    const text = await file.text();
+    await listenForReview();
+    await sendAlways({ cmd: "lap_import", text, name: file.name });
+  } catch (error) { note.textContent = `${file.name} was not brought in: ${error.message}.`; }
+};
+function onLapFile(message) {
+  const link = document.createElement("a"), url = URL.createObjectURL(new Blob([message.text], { type: "application/json" }));
+  link.href = url; link.download = message.name;
+  document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  $("rv-note").textContent = `Saved as ${message.name}, where this browser keeps its downloads.`;
+}
+function onLapImported(message) {
+  const what = `${lap(message.duration_ms)}${message.track ? ` at ${message.track}` : ""}${message.car ? ` in the ${message.car}` : ""}${message.from ? `, from ${message.from}` : ""}`;
+  // shown as the session it is kept in: its lap against the fastest of yours at that track
+  review.note = message.new ? `Brought in: ${what}. It is in the list on the left, and under the dashed line of every session at that track.` : `That lap is already here: ${what}.`;
+  ask({ cmd: "history" });
+  ask({ cmd: "review", session_id: message.session });
+}
 
 $("review-button").onclick = () => { $("review-dialog").showModal(); ask({ cmd: "history" }); };
 $("review-close").onclick = () => $("review-dialog").close();
@@ -2892,7 +2932,7 @@ function onHistory(message) {
     const row = el("button", "rv-session");
     row.type = "button";
     row.dataset.session = session.id;
-    row.append(el("div", "rv-what", `${kindOf(session)} · ${session.car || "car not known"}`),
+    row.append(el("div", "rv-what", `${kindOf(session)}${session.imported?.from ? ` from ${session.imported.from}` : ""} · ${session.car || "car not known"}`),
       el("div", "rv-where", `${session.track || "track not known"} · ${when(session.created_wall_ms)}`),
       el("div", "rv-result", [plural(session.laps, "lap"), session.best_ms ? `best ${lap(session.best_ms)}` : null, session.place ? `P${session.place} of ${session.cars}` : null].filter(Boolean).join(" · ")));
     row.onclick = () => ask({ cmd: "review", session_id: session.id });
@@ -2922,7 +2962,9 @@ function onReview(message) {
   review.allOthers = false;
   markSession();
   $("rv-title").textContent = `${session.car || "Car not known"} at ${session.track || "a track not known"}`;
-  $("rv-sub").textContent = [kindOf(session), when(session.created_wall_ms), plural(session.laps, "lap"),
+  $("rv-note").textContent = review.note || "";
+  review.note = "";
+  $("rv-sub").textContent = [session.imported ? `Brought in${session.imported.from ? ` from ${session.imported.from}` : ""}${session.imported.file ? `, from the file ${session.imported.file}` : ""}` : kindOf(session), when(session.created_wall_ms), plural(session.laps, "lap"),
     session.race_laps ? `a race of ${plural(session.race_laps, "lap")}` : session.duration_ms ? `a race of ${Math.round(session.duration_ms / 60000)} minutes` : null,
     session.place ? `finished P${session.place} of ${session.cars}, as the game reported it` : null].filter(Boolean).join(" · ");
   renderReviewLaps();
@@ -3129,6 +3171,12 @@ function drawCompare() {
       .catch((error) => banner(`That lap could not be made the lap to beat: ${error.message}`, true));
     $("rv-legend").append(pin);
   }
+  const save = el("button", "small", "Save lap A as a file");
+  save.type = "button";
+  save.id = "rv-save";
+  save.title = "A file holding this lap whole, to send to another driver: they bring it in with Bring in a lap file, and can set their laps against it.";
+  save.onclick = () => ask({ cmd: "lap_file", lap_id: review.a, from: $("rv-driver").value.trim() });
+  $("rv-legend").append(save);
   const plots = $("rv-plots");
   plots.replaceChildren();
   const width = Math.max(320, plots.clientWidth || 800);

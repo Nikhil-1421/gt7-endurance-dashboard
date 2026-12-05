@@ -21,6 +21,8 @@ MAX_RACE_LAPS = 2000
 # runs with no race clock, and a qualifying session may have a time limit of its own
 RACE, PRACTICE, QUALIFYING = "race", "practice", "qualifying"
 MODES = (RACE, PRACTICE, QUALIFYING)
+# not a session that was driven here: a lap brought in from a file, kept in one of its own
+IMPORTED = "imported"
 
 _SCHEMA = """
 create table sessions (
@@ -214,7 +216,7 @@ class SessionConfig:
     expected_fuel_per_lap: float | None = None
 
     def __post_init__(self):
-        if self.mode not in MODES:
+        if self.mode not in (*MODES, IMPORTED):
             raise ValueError(f"a session is one of {', '.join(MODES)}")
         if self.mode != RACE and self.race_laps is not None:
             raise ValueError("only a race has a number of laps")
@@ -726,6 +728,8 @@ class Store:
             "select l.*, s.id as of_session, s.created_wall_ms as created from laps l"
             " join sessions s on s.id = l.session_id join lap_traces t on t.lap_id = l.id"
             " where s.car_code = ? and s.track_id = ? and s.id != ? and l.kind = 'normal'"
+            # a lap brought in from a file is someone else's: never the lap to beat unasked
+            " and s.mode != 'imported'"
             " and l.excluded = 0 and l.duration_ms is not null and l.ticks is not null"
             " order by l.duration_ms, l.id limit ?",
             (car_code, track_id, not_session, limit * 4)).fetchall()
@@ -757,6 +761,40 @@ class Store:
                 continue
             found.append((lap, r["of_session"], r["created"], r["car"]))
         return found
+
+    def import_lap(self, lap, name: str = "") -> tuple[int, int, bool]:
+        """keep a lap read from a file (tracking/lapfile.py), in a session of its own that
+        says where it came from. returns the session, the lap, and whether it was new: a
+        lap whose trace is already here, brought in before or driven here, is not kept twice."""
+        there = self._db.execute(
+            "select t.lap_id, l.session_id from lap_traces t join laps l on l.id = t.lap_id"
+            " where t.data = ?", (lap.packed,)).fetchone()
+        if there is not None:
+            return there["session_id"], there["lap_id"], False
+        now = self._wall_ms()
+        with self._db:
+            session_id = self._db.execute(
+                "insert into sessions (created_wall_ms, track, car, duration_ms, rolling_window,"
+                " tracker_state, car_code, track_id, mode) values (?, ?, ?, 0, 5, ?, ?, ?, ?)",
+                (now, lap.track, lap.car, json.dumps(asdict(TrackerState())), lap.car_code,
+                 lap.track_id, IMPORTED)).lastrowid
+            lap_id = self._db.execute(
+                "insert into laps (session_id, run, lap_number, duration_ms, original_duration_ms,"
+                " source, kind, boundary_observed, boundary_gap_packets, recorded_wall_ms, ticks)"
+                " values (?, 1, ?, ?, ?, 'imported', 'normal', 1, 0, ?, ?)",
+                (session_id, lap.number, lap.duration_ms, lap.duration_ms, now, lap.ticks)).lastrowid
+            self._db.execute(
+                "insert into lap_traces (lap_id, samples, missed, data) values (?, ?, ?, ?)",
+                (lap_id, len(lap.trace), lap.trace.missed, lap.packed))
+            if lap.compound:
+                self._db.execute(
+                    "insert into tyre_sets (session_id, run, from_lap, compound, recorded_wall_ms)"
+                    " values (?, 1, ?, ?, ?)", (session_id, lap.number, lap.compound, now))
+            self._event(session_id, None, "lap_imported", {
+                "file": name, "from": lap.driver, "written_by": lap.written_by,
+                "lap": lap.number, "duration_ms": lap.duration_ms,
+                "recorded_wall_ms": lap.recorded_wall_ms})
+        return session_id, lap_id, True
 
     def correct_lap(self, lap_id: int, duration_ms: int, reason: str) -> None:
         if duration_ms <= 0:

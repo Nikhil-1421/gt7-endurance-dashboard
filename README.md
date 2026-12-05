@@ -429,6 +429,15 @@ in another car says so, and the lap's table says "another car".
 While a session is being followed, **Make lap A the lap to beat** sets the live delta
 on the dashboard against that lap.
 
+**Save lap A as a file** writes the lap out whole, as a `.gt7lap` file to send to
+another driver: its time, car, track, tyres, the name typed at the top of the screen,
+and its trace exactly as the tracker keeps it. **Bring in a lap file** takes one in. It
+is kept beside your own sessions as "Brought in from" whoever it says, and from then
+on is one of the laps at that track: it can be lap A or B against any of yours, and
+can be made the lap to beat. It is never taken as the lap to beat unasked, since "your
+best in this car here" means yours. A file is checked before anything of it is kept,
+and the same lap brought in twice is kept once.
+
 Pick one lap under **A** and one under **B** and they are laid over each other: the
 time B has lost or gained round the lap, then whichever of these are switched on under
 **Show**: speed, throttle, brake, gear, engine speed, steering, fuel on board and the
@@ -813,6 +822,7 @@ src/gt7endurance/tracking/
     session.py      clock + laps + storage for one session
     track.py        track recognition from position
     findings.py     what two laps did side by side, corner by corner: figures, no advice
+    lapfile.py      one lap as a file: written out, and checked on the way in
     line.py         the racing line of one lap: sector gates, distance from the line
     refill.py       laps kept before fuel, tyres and steering were, given them from recordings
     roads.py        which known road the car is on, while its first lap is being driven
@@ -858,7 +868,7 @@ src/gt7endurance/web/
     phone.html      the phone page
 calibration/        the 34 laps the sector map was built from
 packaging/          pyinstaller recipe and a check for built apps
-tests/              789 tests and an eight-hour simulated race, fixtures (including a
+tests/              807 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why

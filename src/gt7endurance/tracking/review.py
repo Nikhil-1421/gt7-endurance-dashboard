@@ -5,7 +5,9 @@ did not already hold, and nothing is changed.
 """
 
 from gt7endurance.calc import pace as pace_calc
-from gt7endurance.storage.store import RACE, Store
+from types import SimpleNamespace
+
+from gt7endurance.storage.store import IMPORTED, RACE, Store
 from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.session import SessionTracker
 
@@ -13,6 +15,10 @@ from gt7endurance.tracking.session import SessionTracker
 def _laps(store: Store, session_id: int) -> list:
     """a session's laps beside what each counts as: a normal lap, the start, a lap out, a stop."""
     laps = store.laps(session_id)
+    if store.session(session_id).config.mode == IMPORTED:
+        # a lap brought in from a file is a whole lap, whatever its number: it was not the
+        # start of anything here
+        return [(lap, SimpleNamespace(kind=pace_calc.NORMAL)) for lap in laps]
     seen = tyre_rules.pace_laps(laps, store.tyre_sets(session_id), store.pit_stops(session_id))
     return list(zip(laps, seen))
 
@@ -27,6 +33,14 @@ def _is_warm_up(store: Store, stored) -> bool:
         and taken.payload.get("what") == "warm_up"
 
 
+def _imported(store: Store, stored) -> dict | None:
+    if stored.config.mode != IMPORTED:
+        return None
+    said = store.last_event(stored.id, "lap_imported")
+    payload = {} if said is None else said.payload
+    return {"file": payload.get("file") or "", "from": payload.get("from") or ""}
+
+
 def summary(store: Store, stored) -> dict:
     laps = _laps(store, stored.id)
     counted = [lap for lap, seen in laps if _counts(lap, seen)]
@@ -35,6 +49,8 @@ def summary(store: Store, stored) -> dict:
     return {
         "id": stored.id, "created_wall_ms": stored.created_wall_ms,
         "mode": stored.config.mode, "warm_up": _is_warm_up(store, stored),
+        # for a lap brought in from a file: the file, and who it says the lap is from
+        "imported": _imported(store, stored),
         "car": stored.config.car or None, "car_code": stored.car_code,
         "track": stored.config.track or None, "track_id": stored.track_id,
         "race_laps": stored.config.race_laps, "duration_ms": stored.config.duration_ms,
