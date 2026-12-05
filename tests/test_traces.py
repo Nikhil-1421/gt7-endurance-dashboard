@@ -8,7 +8,7 @@ import sqlite3
 import pytest
 
 from builders import FakeTime, build_plain
-from gt7endurance.storage.store import Store
+from gt7endurance.storage.store import SessionConfig, Store
 from gt7endurance.telemetry.packet import decode
 from gt7endurance.tracking.delta import LOST_M, LiveDelta, ReferenceLap, began_at, same_road
 from gt7endurance.tracking.session import SessionTracker
@@ -459,3 +459,73 @@ def test_a_lap_the_recording_does_not_hold_whole_is_left_as_it_was(tmp_path):
     assert recorded("session-1-c.gt7cap", plain[:120] + [moved] + plain[121:]) == {}
     assert refill.recordings(tmp_path)[0][0] == 1 and len(refill.recordings(tmp_path)) == 3
     assert dict(refill.from_recording(tmp_path / "not-there.gt7cap", {7: trace.encode()})) == {}
+
+
+def test_the_driver_can_say_which_lap_is_the_one_to_beat(tmp_path):
+    sent, lead, lap, meta, lap_ms = race("lake_louise_short_track", 1500, 1800)
+    time, said = FakeTime(), []
+    store, session = tracker(tmp_path, time)
+    session.on_change = said.append
+    send(session, time, sent)
+    laps = store.laps(session.session_id)
+    # left alone, the fastest lap that counts is the one to beat
+    reference = session.delta()["reference"]
+    assert (reference["lap"], reference["chosen"]) == (2, False)
+
+    # the slower lap is chosen: it is the one to beat from then on, and the session says so
+    session.set_reference(laps[2].id)
+    reference = session.delta()["reference"]
+    assert (reference["lap"], reference["ms"], reference["chosen"]) == (3, lap_ms + 5000, True)
+    assert reference["session"] is None and said[-1] == f"the lap to beat is now lap 3 of session {session.session_id}"
+    assert store.last_event(session.session_id, "reference_chosen").payload["lap_id"] == laps[2].id
+    # a quicker lap driven afterwards does not take it over
+    send(session, time, sent[lead + lap:lead + 2 * lap + 1])
+    assert session.delta()["reference"]["lap"] == 3
+
+    # it is kept across the app being closed and opened again
+    again = SessionTracker.resume(store, session.session_id, time.mono_ns, time.wall_ms)
+    assert again.delta()["reference"]["lap"] == 3 and again.delta()["reference"]["chosen"]
+    # and given up when the driver says: the fastest lap is the one to beat again
+    again.set_reference(None)
+    reference = again.delta()["reference"]
+    assert (reference["lap"], reference["chosen"]) == (2, False)
+    assert store.last_event(session.session_id, "reference_chosen").payload["lap_id"] is None
+    assert not SessionTracker.resume(store, session.session_id, time.mono_ns, time.wall_ms).reference_chosen
+
+    # a lap there is not, or one with no trace, cannot be chosen
+    with pytest.raises(ValueError):
+        again.set_reference(99_999)
+    assert again.delta()["reference"]["lap"] == 2
+
+
+def test_a_lap_chosen_from_another_session_is_followed_and_one_from_another_road_is_dropped(tmp_path):
+    here, lead, lap, meta, lap_ms = race("lake_louise_short_track", 1500, 1800)
+    time = FakeTime()
+    store, first = tracker(tmp_path, time)
+    send(first, time, here)
+    first.end()
+    quick = store.laps(first.session_id)[1]
+
+    # the same road, another session: the lap from before is the one to beat from lap 1
+    said = []
+    second = SessionTracker.create(store, SessionConfig(duration_ms=3_600_000), time.mono_ns, time.wall_ms)
+    second.on_change = said.append
+    second.set_reference(quick.id)
+    send(second, time, here)
+    reference = second.delta()["reference"]
+    assert (reference["lap_id"], reference["session"], reference["chosen"]) == (quick.id, first.session_id, True)
+    assert store.last_event(second.session_id, "reference_dropped") is None
+    second.end()
+
+    # another track: once a lap here shows the road is not the same, the choice is let go
+    elsewhere = race("trial_mountain_circuit", 1500, 1800)[0]
+    third = SessionTracker.create(store, SessionConfig(duration_ms=3_600_000), time.mono_ns, time.wall_ms)
+    third.on_change = said.append
+    third.set_reference(quick.id)
+    send(third, time, elsewhere)
+    reference = third.delta()["reference"]
+    assert reference["chosen"] is False and reference["session"] is None
+    dropped = store.last_event(third.session_id, "reference_dropped").payload
+    assert (dropped["lap_id"], dropped["chosen"]) == (quick.id, True)
+    assert "not driven on this road" in said[-1]
+    assert store.last_event(third.session_id, "reference_chosen").payload["lap_id"] is None

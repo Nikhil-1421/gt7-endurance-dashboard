@@ -420,8 +420,14 @@ for a race, where you finished. It works with or without a session running.
 Choosing one shows its laps: time, the gap to the best, each sector (the game's where
 the layout is mapped, the tracker's own equal parts where not, with the best of each
 picked out and the sum they add up to), the place as each lap ended, the tyres, and
-whether it was the start, a lap out or a stop. Under a dashed line are your fastest
-laps in the same car at the same track from other sessions.
+whether it was the start, a lap out or a stop. Under a dashed line are laps at the same
+track from other sessions: the three fastest in the same car to begin with, and on
+asking every lap there is at that track, in any car, that was timed whole, counts
+towards pace and was kept packet by packet. Any of them can be lap A or lap B; a lap
+in another car says so, and the lap's table says "another car".
+
+While a session is being followed, **Make lap A the lap to beat** sets the live delta
+on the dashboard against that lap.
 
 Pick one lap under **A** and one under **B** and they are laid over each other: the
 time B has lost or gained round the lap, then whichever of these are switched on under
@@ -479,9 +485,12 @@ it, at about 120 kB for a two-and-a-half-minute lap (17 bytes a packet; 60 kB be
 fuel, tyres and steering were kept, on 5 December 2026). `{"cmd": "trace", "lap_id": ...}`
 returns one lap's trace whole.
 
-The **Live delta** tile sets the lap in progress against the lap to beat: the fastest
-lap that counts towards pace and was seen whole, in this car at this track, from this
-session or any before it. So a race that follows a warm-up, or one at a track you have
+The **Live delta** tile sets the lap in progress against the lap to beat. Left alone
+that is the fastest lap that counts towards pace and was seen whole, in this car at
+this track, from this session or any before it. A lap chosen in Sessions takes its
+place, whichever session or car it is from, until **Back to the fastest lap** is
+pressed on the tile; the choice is kept with the session, and let go, with a line
+saying so, if the first lap here shows the chosen lap was driven on another road. So a race that follows a warm-up, or one at a track you have
 driven in that car before, has a lap to beat from lap 1, and the tile says when that
 lap is from an earlier session. A lap from before is checked against the first whole
 lap of this session and dropped if the two did not go round the same road.
@@ -829,7 +838,7 @@ src/gt7endurance/web/
     phone.html      the phone page
 calibration/        the 34 laps the sector map was built from
 packaging/          pyinstaller recipe and a check for built apps
-tests/              783 tests and an eight-hour simulated race, fixtures (including a
+tests/              786 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why

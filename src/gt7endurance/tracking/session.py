@@ -241,6 +241,11 @@ class SessionTracker:
         self._prior_key = None
         self._prior = None
         self._prior_proven = False
+        # a lap the driver has said is the one to beat: the lap, its path, its session, and
+        # whether it has been seen to be on the road driven here
+        self._chosen: tuple | None = None
+        self._chosen_proven = False
+        self.reference_chosen = False
         self.reference_session = None
 
         session = store.session(session_id)
@@ -294,6 +299,13 @@ class SessionTracker:
         self._lap_origin: tuple | None = None
         self._lap_origin_of: int | None = None
         self._lap_began: tuple | None = None
+        chosen = self.store.last_event(self.session_id, "reference_chosen")
+        if chosen is not None and chosen.payload.get("lap_id") is not None:
+            try:
+                self._take_as_reference(chosen.payload["lap_id"])
+            except ValueError:
+                # the lap has gone, or cannot be read any more: the fastest lap it is
+                pass
         if clock.status == RUNNING:
             self._choose_reference()
         # the packets of the lap in progress, kept until there is a racing line
@@ -1691,6 +1703,14 @@ class SessionTracker:
                     and lap.duration_ms is not None and lap.id in traced
                     and "pit" not in sum((lap.sectors or {}).get("flags") or [], [])]
         eligible.sort(key=lambda lap: (lap.duration_ms, lap.id))
+        chosen = self._chosen_reference(eligible)
+        self.reference_chosen = chosen is not None
+        if chosen is not None:
+            if self._reference_lap is None or self._reference_lap.id != chosen[0].id or self._live is None:
+                self._reference_lap, self._live = chosen[0], LiveDelta(chosen[1])
+                self._behind_ticks = None
+            self.reference_session = chosen[2] if chosen[2] != self.session_id else None
+            return
         prior = self._prior_best()
         if prior is not None and eligible and not self._prior_proven:
             prior = self._prove_prior(eligible)
@@ -1719,6 +1739,56 @@ class SessionTracker:
             return
         self._reference_lap = self._live = self._behind_ticks = None
         self.reference_session = None
+
+    def set_reference(self, lap_id: int | None) -> None:
+        """the lap to beat, said by the driver: any lap of any session that was kept packet by
+        packet. None goes back to the fastest lap, chosen as before. kept with the session."""
+        if lap_id is None:
+            self._chosen = None
+        else:
+            self._take_as_reference(int(lap_id))
+        self.store.log_event(self.session_id, "reference_chosen", {
+            "lap_id": None if self._chosen is None else self._chosen[0].id,
+            "session": None if self._chosen is None else self._chosen[2]},
+            self.clock.real_elapsed_ms())
+        self._choose_reference()
+        if self.on_change is not None and self._chosen is not None:
+            lap = self._chosen[0]
+            self.on_change(f"the lap to beat is now lap {lap.lap_number} of session {self._chosen[2]}")
+
+    def _take_as_reference(self, lap_id: int) -> None:
+        found = self.store.lap(lap_id)
+        trace = None if found is None else self.store.lap_trace(lap_id)
+        if trace is None or not found[0].ticks or found[0].duration_ms is None:
+            raise ValueError(f"lap {lap_id} was not timed and kept whole, so it cannot be the lap to beat")
+        lap, session_id = found
+        # raises when too little of the lap was seen to follow it
+        self._chosen, self._chosen_proven = (lap, ReferenceLap.of(trace, lap.ticks), session_id), False
+
+    def _chosen_reference(self, laps: list) -> tuple | None:
+        """the lap the driver chose, unless it turns out not to be on the road driven here:
+        checked against the first lap of this session that can be, and not again."""
+        if self._chosen is None or self._chosen_proven or self._chosen[2] == self.session_id:
+            return self._chosen
+        for lap in laps:
+            try:
+                own = ReferenceLap.of(self.store.lap_trace(lap.id), lap.ticks)
+            except ValueError:
+                continue
+            self._chosen_proven = True
+            if not same_road(own, self._chosen[1]):
+                self.store.log_event(self.session_id, "reference_dropped", {
+                    "lap_id": self._chosen[0].id, "session": self._chosen[2], "chosen": True,
+                    "why": "not the road the laps here are driven on"},
+                    self.clock.real_elapsed_ms())
+                self.store.log_event(self.session_id, "reference_chosen", {"lap_id": None, "session": None},
+                                     self.clock.real_elapsed_ms())
+                self._chosen = None
+                if self.on_change is not None:
+                    self.on_change("the lap chosen as the lap to beat was not driven on this road, "
+                                   "so the fastest lap here is the one to beat")
+            break
+        return self._chosen
 
     def _prior_best(self) -> tuple | None:
         """the fastest lap in this car at this track from an earlier session: the lap, its
@@ -1805,7 +1875,9 @@ class SessionTracker:
         out = {"reference": {"lap_id": reference.id, "run": reference.run,
                              "lap": reference.lap_number, "ms": reference.duration_ms,
                              # the session it is from when that is an earlier one
-                             "session": self.reference_session},
+                             "session": self.reference_session,
+                             # whether the driver said it is the lap to beat
+                             "chosen": self.reference_chosen},
                "behind_ms": self.behind_ms(), "sectors": [], "last": None,
                # how far round the reference lap this lap began, as a share of it, when
                # that was not at the line: the time is then over the road driven since

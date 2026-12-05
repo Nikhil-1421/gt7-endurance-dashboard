@@ -37,6 +37,7 @@ commands (fields in brackets are optional):
     {"cmd": "tyre_life", "compound": ..., "laps": ... or null}
     {"cmd": "settings", "settings": {...}, ["tyre_life": {compound: laps or null}]}
     {"cmd": "track", "track_id": ...}
+    {"cmd": "reference", "lap_id": ... or null}
     {"cmd": "catalog"}
     {"cmd": "trace", "lap_id": ..., ["id"]}
     {"cmd": "corners", "lap_id": ..., ["id"]}
@@ -1057,6 +1058,12 @@ class Server:
         self.emit({"type": "catalog", "revision": catalog.revision(), "tracks": [
             {"id": t.id, "name": t.name, "venue": t.venue or t.name, "country": t.country,
              "sectors": t.sectors} for t in tracks]})
+
+    async def cmd_reference(self, c: dict) -> None:
+        """the lap to beat on the live delta: "lap_id" names any lap kept packet by packet, of
+        any session; null goes back to the fastest lap in this car at this track."""
+        self.require_session().set_reference(c.get("lap_id"))
+        self.dirty.set()
 
     async def cmd_track(self, c: dict) -> None:
         """which layout this is, when two fit what was driven equally well."""

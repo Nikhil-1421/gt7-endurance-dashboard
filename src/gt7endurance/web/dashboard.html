@@ -627,7 +627,7 @@ dialog.review[open] { display: flex; flex-direction: column; }
       </div>
 
       <div class="widget" data-w="live_delta">
-        <div class="eyebrow">Live delta<span id="ld-ref" style="text-transform: none; letter-spacing: 0; margin-left: 8px;"></span></div>
+        <div class="eyebrow">Live delta<span id="ld-ref" style="text-transform: none; letter-spacing: 0; margin-left: 8px;"></span><button class="small hidden" type="button" id="ld-unpin" style="margin-left: 10px; text-transform: none; letter-spacing: 0;" title="Go back to your fastest lap in this car at this track as the lap to beat">Back to the fastest lap</button></div>
         <div class="live-delta">
           <div class="value" id="ld-value">–</div>
           <div class="delta-bar" title="Two seconds either side of level"><i id="ld-fill"></i><b></b></div>
@@ -1301,9 +1301,12 @@ function renderLiveDelta(delta) {
   showBehind(delta.behind_ms);
   // before this session has a lap of its own, and for as long as it stays the faster, the lap
   // to beat is the best one from earlier sessions in this car at this track
-  $("ld-ref").textContent = delta.reference.session != null
+  $("ld-ref").textContent = delta.reference.chosen
+    ? `against the lap you chose, ${lap(delta.reference.ms)}, ${delta.reference.session != null ? `lap ${delta.reference.lap} of session ${delta.reference.session}` : `lap ${delta.reference.lap}`}`
+    : delta.reference.session != null
     ? `against your best in this car here, ${lap(delta.reference.ms)}, from an earlier session`
     : `against lap ${delta.reference.lap}, ${lap(delta.reference.ms)}`;
+  $("ld-unpin").classList.toggle("hidden", !delta.reference.chosen);
   $("ld-now").replaceChildren(...(delta.sectors.length ? sectorChips("this lap", delta.sectors) : []));
   const last = delta.last;
   if (!last) {
@@ -2835,8 +2838,10 @@ function onReview(message) {
   // the best lap against the next best, to begin with: both have to have been kept packet by packet
   const quick = laps.filter((row) => row.counts && row.traced).sort((one, two) => one.duration_ms - two.duration_ms);
   review.a = quick[0]?.id ?? null;
-  review.b = message.others[0]?.id ?? quick[1]?.id ?? null;
+  // against the fastest lap in this car here from another session, where there is one
+  review.b = message.others.find((other) => other.same_car)?.id ?? quick[1]?.id ?? null;
   review.zoom = null;
+  review.allOthers = false;
   markSession();
   $("rv-title").textContent = `${session.car || "Car not known"} at ${session.track || "a track not known"}`;
   $("rv-sub").textContent = [kindOf(session), when(session.created_wall_ms), plural(session.laps, "lap"),
@@ -2878,21 +2883,33 @@ function renderReviewLaps() {
     line.append(el("td", "", row.position ? `P${row.position}` : ""), el("td", "", row.compound || ""), notes);
     return line;
   });
-  for (const other of others) {
+  for (const other of others) { other.traced = true; other.label = `lap ${other.number} of session ${other.session}${other.same_car ? "" : `, ${other.car || "another car"}`}`; }
+  // the three fastest in this car to begin with, and any that is picked; the rest on asking
+  const few = others.filter((other) => other.same_car).slice(0, 3);
+  const listed = review.allOthers ? others : others.filter((other) => few.includes(other) || other.id === review.a || other.id === review.b);
+  for (const other of listed) {
     const line = el("tr", "other");
-    other.traced = true;
-    other.label = `lap ${other.number} of session ${other.session}`;
-    const what = el("td", "", `Session ${other.session}, lap ${other.number}, ${when(other.created_wall_ms)}`);
+    const what = el("td", "", `Session ${other.session}, lap ${other.number}, ${when(other.created_wall_ms)}${other.same_car ? "" : ` · ${other.car || "another car"}`}`);
     what.colSpan = count + 3;
     line.append(pick("a", other), pick("b", other), el("td", "", ""), el("td", "time", lap(other.duration_ms)),
       el("td", "", session.best_ms != null ? `${other.duration_ms < session.best_ms ? "−" : "+"}${(Math.abs(other.duration_ms - session.best_ms) / 1000).toFixed(3)}` : ""), what);
+    rows.push(line);
+  }
+  if (others.length > few.length) {
+    const line = el("tr", "other"), cell = el("td", ""), more = el("button", "small", review.allOthers ? "Show only the fastest in this car" : `Show all ${others.length} laps at this track from other sessions`);
+    more.type = "button";
+    more.id = "rv-more";
+    more.onclick = () => { review.allOthers = !review.allOthers; renderReviewLaps(); };
+    cell.colSpan = count + 8;
+    cell.append(more);
+    line.append(cell);
     rows.push(line);
   }
   $("rv-rows").replaceChildren(...rows);
   $("rv-sectors-note").textContent = [
     !sectors ? "No sector times: no lap of this session was seen whole to set the sector lines by." : sectors.game ? "Sectors are the game's own for this layout." : "Sectors are the tracker's own equal parts of the lap: this layout has no map of the game's sectors yet.",
     sectors && sectors.theoretical_best_ms ? `The best of each sector add up to ${lap(sectors.theoretical_best_ms)}.` : null,
-    others.length ? "Below the dashed line: your fastest laps in this car at this track from other sessions." : null,
+    others.length ? "Below the dashed line: laps at this track from other sessions, the fastest in this car first; any of them, in any car, can be lap A or B." : null,
     "Pick a lap under A and one under B to lay them over each other.",
   ].filter(Boolean).join(" ");
 }
@@ -3022,6 +3039,18 @@ function drawCompare() {
   const key = (which, row) => { const item = el("span", "rv-key"); const mark = el("i"); mark.style.borderColor = SERIES[which]; item.append(mark, el("b", "", which.toUpperCase()), document.createTextNode(`${row ? row.label : "lap"}, ${row ? lap(row.duration_ms) : ""}`)); return item; };
   $("rv-legend").replaceChildren(key("a", named(review.a)), key("b", named(review.b)),
     el("span", "hint", begins >= 0 && whole[begins] > 30 ? "B is set against A by where the car was. One of the two began part-way round, so the time between them is over the road both drove." : "B is set against A by where the car was on the track, not by distance driven."));
+  // while a session is being followed, lap a can be made the lap its live delta is against
+  if (app.state && app.state.session.status !== "ended") {
+    const pin = el("button", "small", review.pinned === review.a ? "Lap A is the lap to beat" : "Make lap A the lap to beat");
+    pin.type = "button";
+    pin.id = "rv-pin";
+    pin.disabled = review.pinned === review.a;
+    pin.title = "The live delta on the dashboard is then against this lap, until you choose another or go back to the fastest. If it turns out not to be on the road being driven, it is let go.";
+    pin.onclick = () => sendAlways({ cmd: "reference", lap_id: review.a })
+      .then(() => { review.pinned = review.a; drawCompare(); })
+      .catch((error) => banner(`That lap could not be made the lap to beat: ${error.message}`, true));
+    $("rv-legend").append(pin);
+  }
   const plots = $("rv-plots");
   plots.replaceChildren();
   const width = Math.max(320, plots.clientWidth || 800);
@@ -3087,6 +3116,7 @@ function replayPlay(on) {
   };
   replay.frame = requestAnimationFrame(step);
 }
+$("ld-unpin").onclick = () => { review.pinned = null; sendAlways({ cmd: "reference", lap_id: null }).catch((error) => banner(error.message, true)); };
 $("rv-play").onclick = () => replayPlay(!replay.playing);
 $("rv-scrub").oninput = (event) => { replayPlay(false); replaySet(Number(event.target.value)); };
 // both cars at one moment: a dot each on the map, a line each on every chart, and what each

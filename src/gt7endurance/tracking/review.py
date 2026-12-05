@@ -75,12 +75,19 @@ def session(store: Store, session_id: int) -> dict:
             "sectors_ms": None if timed is None else list(timed["ms"]),
             "sectors_clean": None if timed is None else list(timed["clean"]),
         })
+    # every lap at this track from other sessions that could be set against one of these:
+    # the laps in the same car first, each fastest first, then the other cars'
     others = []
-    if stored.car_code is not None and stored.track_id is not None:
-        others = [{"id": lap.id, "session": of_session, "created_wall_ms": created,
-                   "run": lap.run, "number": lap.lap_number, "duration_ms": lap.duration_ms}
-                  for lap, of_session, created in store.best_laps(
-                      stored.car_code, stored.track_id, session_id, limit=3)]
+    if stored.track_id is not None:
+        cars = {}
+        for lap, of_session, created, car_code in store.laps_at(stored.track_id, session_id):
+            if of_session not in cars:
+                cars[of_session] = store.session(of_session).config.car or None
+            others.append({"id": lap.id, "session": of_session, "created_wall_ms": created,
+                           "run": lap.run, "number": lap.lap_number, "duration_ms": lap.duration_ms,
+                           "car": cars[of_session],
+                           "same_car": stored.car_code is not None and car_code == stored.car_code})
+        others.sort(key=lambda other: (not other["same_car"], other["duration_ms"], other["id"]))
     return {
         "session": summary(store, stored),
         "laps": rows,
@@ -88,6 +95,6 @@ def session(store: Store, session_id: int) -> dict:
             "game": sectors["game"], "count": len(sectors["best_ms"]),
             "best_ms": sectors["best_ms"],
             "theoretical_best_ms": sectors["theoretical_best_ms"]},
-        # the fastest laps in this car at this track from other sessions
+        # laps at this track from other sessions, this car's first
         "others": others,
     }

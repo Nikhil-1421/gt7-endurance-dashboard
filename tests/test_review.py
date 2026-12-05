@@ -94,4 +94,29 @@ def test_the_best_laps_in_the_same_car_at_the_same_track_are_offered_from_other_
 
     review = asyncio.run(scenario())
     assert [(o["session"], o["duration_ms"]) for o in review["others"]] == [(1, 10_010)] * 2
+    assert all(o["same_car"] and o["car"] == review["session"]["car"] for o in review["others"])
     assert review["session"]["best_ms"] == 11_011
+
+
+def test_laps_in_other_cars_at_the_track_are_offered_after_this_cars(tmp_path):
+    from gt7endurance import catalog
+    track = next(iter(catalog.tracks()))
+
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+        # a quick session in another car, a slow one in this car, then the session looked at
+        for first_id, per_lap, car in ((1000, 540, 3352), (20_000, 660, 3221), (40_000, 600, 3221)):
+            await server.cmd_new({"cmd": "new", "ip": "192.0.2.1", "minutes": 10})
+            await send(packets([(0, None, 5)], first_id=first_id, car_code=car))
+            await server.cmd_track({"cmd": "track", "track_id": track})
+            await send(circuit(1, None, per_lap, first_id + 1000, laps=3, part=1.01, car_code=car))
+            await server.cmd_end({"cmd": "end"})
+        await server.cmd_review({"cmd": "review", "session_id": 3})
+        return said_of(said, "review")[-1]
+
+    review = asyncio.run(scenario())
+    others = review["others"]
+    # this car's laps first though they are the slower, then the other car's
+    assert [(o["session"], o["same_car"]) for o in others] == [(2, True)] * 2 + [(1, False)] * 2
+    assert others[0]["duration_ms"] > others[2]["duration_ms"]
+    assert others[2]["car"] != review["session"]["car"] and others[2]["car"]

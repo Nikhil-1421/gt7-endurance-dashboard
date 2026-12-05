@@ -629,7 +629,14 @@ the first league night, and are taken ahead of the rest (see "Next steps").
      for each on every chart, each lap's figures at that moment and the metres of road
      between them. Both laps run from their own starts. It plays two laps: one lap
      alone, and a lap of another driver's, come with items 6 and 7.
-  6. The lap to compare against, and the lap to beat live, picked by hand.
+  6. The lap to compare against, and the lap to beat live, picked by hand. **Built on
+     2026-12-05.** Sessions offers every lap at the track from other sessions, in any
+     car, as lap A or B (the three fastest in this car first, the rest on asking; the
+     laps that are timed whole, count towards pace and have a trace). **Make lap A the
+     lap to beat** sets the live delta of the session being followed against it; the
+     tile says so and has **Back to the fastest lap**. The choice is one session's: a
+     race started from practice, or the next race of a night, goes back to the fastest
+     lap until a lap is chosen again.
   7. A lap as a file, in and out.
   8. A session summary: the best sectors added up, lap time through each run on a set
      of tyres, consistency, fuel a lap, and the lap table as CSV.

@@ -738,6 +738,26 @@ class Store:
             found.append((lap, r["of_session"], r["created"]))
         return found[:limit]
 
+    def laps_at(self, track_id: int, not_session: int) -> list[tuple[StoredLap, int, int, int | None]]:
+        """every lap at this track from other sessions that could be a lap to compare with or
+        to beat, in any car, fastest first: each with its session, when that was created and
+        its car. the same laps as best_laps takes from: timed whole, counted, kept packet by
+        packet, and not through the pits."""
+        rows = self._db.execute(
+            "select l.*, s.id as of_session, s.created_wall_ms as created, s.car_code as car"
+            " from laps l join sessions s on s.id = l.session_id"
+            " join lap_traces t on t.lap_id = l.id"
+            " where s.track_id = ? and s.id != ? and l.kind = 'normal' and l.excluded = 0"
+            " and l.duration_ms is not null and l.ticks is not null order by l.duration_ms, l.id",
+            (track_id, not_session)).fetchall()
+        found = []
+        for r in rows:
+            lap = self._lap(r)
+            if "pit" in sum((lap.sectors or {}).get("flags") or [], []):
+                continue
+            found.append((lap, r["of_session"], r["created"], r["car"]))
+        return found
+
     def correct_lap(self, lap_id: int, duration_ms: int, reason: str) -> None:
         if duration_ms <= 0:
             raise ValueError("lap time must be positive")
