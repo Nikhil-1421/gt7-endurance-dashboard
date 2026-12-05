@@ -322,6 +322,12 @@ dialog.review[open] { display: flex; flex-direction: column; }
 .rv-show button em { font-style: normal; font-size: 10px; margin-left: 6px; color: var(--ink); border: 1px solid var(--dim); border-radius: 3px; padding: 0 3px; }
 .rv-show > .hint { flex-basis: 100%; }
 .rv-show > .hint:first-child { flex-basis: auto; }
+.rv-facts { margin: 4px 0 6px; max-width: 760px; }
+.rv-facts table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.rv-facts th, .rv-facts td { text-align: left; padding: 3px 14px 3px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.rv-facts th { color: var(--dim); font-weight: 500; font-size: 12px; background: none; }
+.rv-facts td:first-child { color: var(--dim); }
+.rv-facts td:last-child { font-weight: 600; }
 .rv-map text { fill: var(--ink); font-size: 10px; font-weight: 600; paint-order: stroke; stroke: var(--panel); stroke-width: 3px; }
 .rv-plot tspan.a { fill: #338ced; } .rv-plot tspan.b { fill: #e76624; }
 .rv-plot tspan { font-weight: 600; }
@@ -415,6 +421,7 @@ dialog.review[open] { display: flex; flex-direction: column; }
       <div class="rv-compare hidden" id="rv-compare">
         <div class="rv-legend" id="rv-legend"></div>
         <div class="rv-show" id="rv-corners"></div>
+        <div class="rv-facts" id="rv-findings"></div>
         <div class="rv-show" id="rv-show"></div>
         <div class="rv-readout" id="rv-readout"></div>
         <div class="rv-charts">
@@ -2262,8 +2269,8 @@ function onMessage(message) {
     onReview(message);
   } else if (message.type === "trace") {
     onTrace(message);
-  } else if (message.type === "corners") {
-    onCorners(message);
+  } else if (message.type === "comparison") {
+    onComparison(message);
   } else if (message.type === "reply") {
     showAnswer(message);
   } else if (message.type === "notice") {
@@ -2683,8 +2690,9 @@ function sendAlways(command) {
 // over each other. the two series colours were checked against the panel for contrast and
 // for staying apart under colour blindness; text stays in the page's own inks
 const review = { open: null, a: null, b: null, traces: new Map(), wanted: new Set(), shown: null,
-  // each lap's corners as the tracker cuts them, and the corner being looked at
-  corners: new Map(), cornersWanted: new Set(), zoom: null };
+  // lap b set against lap a by the tracker, by "a:b": lap a's corners, the time lost in
+  // each and both laps' figures; and the corner being looked at
+  compared: new Map(), comparedWanted: new Set(), zoom: null };
 const SERIES = { a: "#338ced", b: "#e76624" };
 const GRID_POINTS = 800;
 // what can be drawn of a lap under the time between the two. a lap has gear and engine
@@ -2711,7 +2719,7 @@ function channelsShown() {
 const svgEl = (tag, attrs = {}) => { const node = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value); return node; };
 // with no session being followed the page is not listening to the tracker, and the answers
 // would go unheard: it listens for these alone, for as long as the sessions are open
-const REVIEW_ANSWERS = ["history", "review", "trace", "corners"];
+const REVIEW_ANSWERS = ["history", "review", "trace", "comparison"];
 function listenForReview() {
   if (app.child || !app.desktop?.local) { stopListeningForReview(); return Promise.resolve(); }
   if (review.events) return review.listening;
@@ -2830,16 +2838,18 @@ function wantTraces() {
     review.wanted.add(id);
     ask({ cmd: "trace", lap_id: id, columns: ["ticks", "x", "z", "speed", "throttle", "brake", "gear", "rpm", "steering", "fuel", "tyre_fl", "tyre_fr", "tyre_rl", "tyre_rr"] });
   }
-  // the lap is cut into corners by lap a, the one the other is set against
-  if (review.a != null && !review.corners.has(review.a) && !review.cornersWanted.has(review.a)) {
-    review.cornersWanted.add(review.a);
-    ask({ cmd: "corners", lap_id: review.a });
+  // the tracker cuts lap a into its corners and sets lap b against it in each
+  const pair = `${review.a}:${review.b}`;
+  if (review.a != null && review.b != null && review.a !== review.b && !review.compared.has(pair) && !review.comparedWanted.has(pair)) {
+    review.comparedWanted.add(pair);
+    ask({ cmd: "compare", a: review.a, b: review.b });
   }
   drawCompare();
 }
-function onCorners(message) {
-  review.cornersWanted.delete(message.lap_id);
-  review.corners.set(message.lap_id, message.corners);
+function onComparison(message) {
+  const pair = `${message.a}:${message.b}`;
+  review.comparedWanted.delete(pair);
+  review.compared.set(pair, message);
   drawCompare();
 }
 function onTrace(message) {
@@ -2933,13 +2943,15 @@ function drawCompare() {
   const base = begins < 0 ? 0 : wholeTwo.t[begins] - wholeOne.t[begins];
   // one corner looked at closely is the same charts over that stretch of road, the time
   // between the laps still counted from the start of the lap
-  const cut = review.corners.get(review.a);
+  const compared = review.compared.get(`${review.a}:${review.b}`);
+  const cut = compared ? compared.pieces.filter((piece) => piece.number) : null;
   const zoom = review.zoom && review.zoom.lap === review.a ? review.zoom : null;
   const grid = zoom ? whole.map((_, k) => zoom.from + (zoom.to - zoom.from) * k / GRID_POINTS) : whole;
   const one = zoom ? readAlong(a, a.d, grid) : wholeOne, two = zoom ? readAlong(b, placed, grid) : wholeTwo;
   const delta = one.t.map((t, k) => t == null || two.t[k] == null ? null : two.t[k] - t - base);
   review.shown = { a, grid, one, two, delta, crosshairs: [], dot: null, plots: [], marks: (cut || []).map((corner) => ({ metre: corner.begins_m, text: String(corner.number) })) };
-  drawCorners(cut ? cornerPieces(a, b, placed, base, cut) : null, zoom);
+  drawCorners(compared ? compared.pieces : null, zoom);
+  drawFindings(compared, zoom);
   const key = (which, row) => { const item = el("span", "rv-key"); const mark = el("i"); mark.style.borderColor = SERIES[which]; item.append(mark, el("b", "", which.toUpperCase()), document.createTextNode(`${row ? row.label : "lap"}, ${row ? lap(row.duration_ms) : ""}`)); return item; };
   $("rv-legend").replaceChildren(key("a", named(review.a)), key("b", named(review.b)),
     el("span", "hint", begins >= 0 && whole[begins] > 30 ? "B is set against A by where the car was. One of the two began part-way round, so the time between them is over the road both drove." : "B is set against A by where the car was on the track, not by distance driven."));
@@ -2977,27 +2989,6 @@ function drawCompare() {
   readOut(null);
 }
 
-// the lap as lap a's corners cut it: the run to the first corner, then each corner with the
-// straight after it, and the seconds lap b lost to lap a in each
-function cornerPieces(a, b, placed, base, cut) {
-  if (!cut.length) return [];
-  // the road both laps drove: lap b is a metre or two short of each end of lap a's
-  let lo = 0, hi = placed.length - 1;
-  while (lo < placed.length && Number.isNaN(placed[lo])) lo++;
-  while (hi >= 0 && Number.isNaN(placed[hi])) hi--;
-  const from = lo < placed.length && placed[lo] < 30 ? Math.max(0, placed[lo]) : 0;
-  const to = hi >= 0 && a.total - placed[hi] < 30 ? Math.min(a.total, placed[hi]) : a.total;
-  const pieces = [];
-  if (cut[0].begins_m - from > 30) pieces.push({ number: 0, from, to: cut[0].begins_m });
-  cut.forEach((corner, index) => pieces.push({ ...corner, from: Math.max(from, corner.begins_m), to: index === cut.length - 1 ? to : corner.ends_m }));
-  const bounds = [...pieces.map((piece) => piece.from), to];
-  const ta = readAlong(a, a.d, bounds).t, tb = readAlong(b, placed, bounds).t;
-  const gap = bounds.map((_, k) => ta[k] == null || tb[k] == null ? null : tb[k] - ta[k] - base);
-  pieces.forEach((piece, k) => { piece.lost = gap[k] == null || gap[k + 1] == null ? null : gap[k + 1] - gap[k]; });
-  // the three in which lap b lost most, where it lost anything to speak of
-  pieces.filter((piece) => piece.lost > 0.02).sort((x, y) => y.lost - x.lost).slice(0, 3).forEach((piece, rank) => { piece.rank = rank + 1; });
-  return pieces;
-}
 function drawCorners(pieces, zoom) {
   const host = $("rv-corners"), metres = (m) => `${Math.round(m).toLocaleString()} m`;
   if (!pieces) { host.replaceChildren(); return; }
@@ -3012,21 +3003,39 @@ function drawCorners(pieces, zoom) {
     chip.type = "button";
     chip.dataset.corner = piece.number;
     chip.setAttribute("aria-pressed", String(Boolean(looked)));
-    const figure = piece.lost == null ? "–" : `${piece.lost > 0 ? "+" : piece.lost < 0 ? "−" : ""}${Math.abs(piece.lost).toFixed(3)}`;
-    chip.append(document.createTextNode(piece.number ? `${piece.number} ` : "to 1 "), el("b", piece.lost == null || Math.abs(piece.lost) < 0.02 ? "" : piece.lost > 0 ? "bad-text" : "good-text", figure));
+    const lost = piece.lost_s;
+    const figure = lost == null ? "–" : `${lost > 0 ? "+" : lost < 0 ? "−" : ""}${Math.abs(lost).toFixed(3)}`;
+    chip.append(document.createTextNode(piece.number ? `${piece.number} ` : "to 1 "), el("b", lost == null || Math.abs(lost) < 0.02 ? "" : lost > 0 ? "bad-text" : "good-text", figure));
     if (piece.rank) chip.append(el("em", "", `#${piece.rank}`));
     chip.title = piece.number
-      ? `Corner ${piece.number}. Lap A begins to slow at ${metres(piece.begins_m)} from ${Math.round(piece.begins_kmh)} km/h, is slowest at ${metres(piece.slowest_m)} at ${Math.round(piece.slowest_kmh)} km/h, and is back on full throttle at ${metres(piece.exit_m)}. The time is counted to ${metres(piece.to)}, where it slows for the next.`
-      : `From the start of the lap to ${metres(piece.to)}, where lap A begins to slow for corner 1.`;
+      ? `Corner ${piece.number}. Lap A begins to slow at ${metres(piece.begins_m)} from ${Math.round(piece.begins_kmh)} km/h, is slowest at ${metres(piece.slowest_m)} at ${Math.round(piece.slowest_kmh)} km/h, and is back on full throttle at ${metres(piece.exit_m)}. The time is counted to ${metres(piece.to_m)}, where it slows for the next.`
+      : `From the start of the lap to ${metres(piece.to_m)}, where lap A begins to slow for corner 1.`;
     chip.onclick = () => {
-      // the corner itself and the run out of it, not the whole of a long straight after
-      const to = piece.number ? Math.min(piece.to, piece.exit_m + 0.5 * (piece.exit_m - piece.begins_m) + 100) : piece.to;
-      review.zoom = looked ? null : { lap: review.a, number: piece.number, from: Math.max(0, piece.from - (piece.number ? 50 : 0)), to };
+      // the whole of what the figure on the button counts, straight and all, with a little before
+      review.zoom = looked ? null : { lap: review.a, number: piece.number, from: Math.max(0, piece.from_m - (piece.number ? 50 : 0)), to: piece.to_m };
       drawCompare();
     };
     host.append(chip);
   }
   host.append(el("span", "hint", "Seconds B lost (+) or gained (−) to A in each: counted from where lap A begins to slow for a corner to where it slows for the next, so the straight after a corner is counted with it. #1 to #3 are where B lost most. Click one to look at it."));
+}
+// what each lap did, side by side: for the corner being looked at, or for the whole lap
+function drawFindings(compared, zoom) {
+  const host = $("rv-findings");
+  if (!compared) { host.replaceChildren(); return; }
+  const piece = zoom ? compared.pieces.find((one) => one.number === zoom.number) : null;
+  const rows = piece ? piece.rows || [] : compared.lap;
+  if (!rows.length) { host.replaceChildren(el("div", "hint", "Lap B was not on this stretch of lap A's road, so there is nothing of it to set beside lap A here.")); return; }
+  const table = el("table"), head = el("tr"), body = el("tbody");
+  for (const title of [piece ? (piece.number ? `Corner ${piece.number}` : "To the first corner") : "The whole lap", "A", "B", "B against A"]) head.append(el("th", "", title));
+  for (const row of rows) {
+    const line = el("tr");
+    line.append(el("td", "", row.what), el("td", "", row.a), el("td", "", row.b), el("td", "", row.against));
+    body.append(line);
+  }
+  const top = el("thead"); top.append(head);
+  table.append(top, body);
+  host.replaceChildren(table, el("div", "hint", `Read from the two laps' packets and nothing else. ${piece ? "Places are metres along lap A's road, so earlier is nearer the start of the lap. " : ""}"The same" means closer than the packets can tell apart.`));
 }
 
 // the highs and lows of a line: each is at least `swing` away from the turn before it

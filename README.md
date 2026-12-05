@@ -421,6 +421,17 @@ between the laps is still counted from the start of the lap. The figures are cou
 over the road both laps' packets cover, so they can add up to a packet or two (about
 0.03 s) away from the difference between the two lap times.
 
+Under the corners is a table of **what each lap did**, lap A's figure, lap B's, and B
+against A: for the whole lap (lap time, share at full throttle, seconds on the brakes
+and on neither pedal, fastest and slowest speed), and for the corner being looked at:
+the time through it, where the brakes went on and came off, the slowest speed and
+where, the gear there, where the throttle was held full from, seconds on neither
+pedal, where the wheel passed 15°, how far to one side of lap A's line lap B was where
+A is slowest, and the fastest speed before the next corner. Every row is read from the
+two laps' packets. It gives no cause and no advice, and where two figures are closer
+than the packets can tell apart (two packets' travel, a tenth of a second, half a
+metre of line) it says "the same".
+
 Steering is the angle at the wheel as the game sends it, to the left above the line.
 It is in laps recorded with the long packet, which the tracker has asked for since
 4 December 2026; a lap without it has that choice greyed, and says why.
@@ -734,11 +745,13 @@ src/gt7endurance/telemetry/
     discover.py     find the console on the network
     capture.py      record and replay raw datagrams
 src/gt7endurance/tracking/
+    against.py      one lap put on another's road, packet by packet, and the time between them
     corners.py      a lap cut into corners, from where its own trace slows
     clock.py        session clock, with recovery after a restart
     laps.py         lap detection
     session.py      clock + laps + storage for one session
     track.py        track recognition from position
+    findings.py     what two laps did side by side, corner by corner: figures, no advice
     line.py         the racing line of one lap: sector gates, distance from the line
     refill.py       laps kept before fuel, tyres and steering were, given them from recordings
     roads.py        which known road the car is on, while its first lap is being driven
@@ -784,7 +797,7 @@ src/gt7endurance/web/
     phone.html      the phone page
 calibration/        the 34 laps the sector map was built from
 packaging/          pyinstaller recipe and a check for built apps
-tests/              768 tests and an eight-hour simulated race, fixtures (including a
+tests/              775 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why

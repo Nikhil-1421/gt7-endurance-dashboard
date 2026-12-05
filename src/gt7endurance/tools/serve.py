@@ -40,6 +40,7 @@ commands (fields in brackets are optional):
     {"cmd": "catalog"}
     {"cmd": "trace", "lap_id": ..., ["id"]}
     {"cmd": "corners", "lap_id": ..., ["id"]}
+    {"cmd": "compare", "a": lap id, "b": lap id, ["id"]}
     {"cmd": "discover"}
     {"cmd": "console", "ip": ...}
 
@@ -52,7 +53,11 @@ brake (0 to 255) and gear; and, for a lap that has them, fuel, the four tyre
 temperatures (tyre_fl, tyre_fr, tyre_rl, tyre_rr) and steering in radians at the
 wheel. corners answers with a "corners" message: that lap cut into corners, each
 with where it begins, its slowest point, its exit and its end in metres driven
-from the lap's first packet, and the speed at the first two. between states a "live" message carries the delta to
+from the lap's first packet, and the speed at the first two. compare answers with a
+"comparison" message: lap b set against lap a, as "lap" (rows of what, a, b and
+against, for the whole lap) and "pieces" (the run to the first corner, number 0,
+then each of lap a's corners with the seconds lap b lost in it and its own
+rows). between states a "live" message carries the delta to
 the reference lap whenever it has moved.
 
 discover looks for consoles on the network (telemetry/discover.py) and answers
@@ -129,7 +134,7 @@ from gt7endurance.telemetry.capture import CaptureWriter
 from gt7endurance.tracking.clock import RUNNING, wall_clock_ms
 from gt7endurance.tracking.trace import FIRST as TRACE_FIRST
 from gt7endurance import catalog
-from gt7endurance.tracking import corners, practice, refill, review
+from gt7endurance.tracking import against, corners, findings, practice, refill, review
 from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.session import (
     ANOTHER_CAR, ANOTHER_TRACK, CAR_CHANGED, RACE_OVER, STANDING, SessionTracker,
@@ -849,6 +854,31 @@ class Server:
                                 "begins_kmh": trace.speed[one.begins] * 3.6,
                                 "slowest_kmh": trace.speed[one.slowest] * 3.6}
                                for one in corners.corners(trace)]})
+
+    async def cmd_compare(self, c: dict) -> None:
+        """lap b set against lap a (tracking/findings.py): lap a's corners, the seconds lap b
+        lost in each, and both laps' figures side by side for each corner and for the lap.
+        worked out off to one side, so a session being followed is not held up."""
+        ids = int(c["a"]), int(c["b"])
+        laps = []
+        for lap_id in ids:
+            found = self.store.lap(lap_id)
+            trace = None if found is None else self.store.lap_trace(lap_id)
+            if trace is None:
+                raise ValueError(f"there is no lap {lap_id} with a trace to compare")
+            lap = found[0]
+            # each lap on its own clock: its packets share out the time the game gave it
+            tick_s = lap.duration_ms / 1000 / lap.ticks if lap.duration_ms and lap.ticks else 1 / 60
+            laps.append((trace, tick_s, lap.duration_ms))
+
+        def work():
+            (one, one_tick, one_ms), (two, two_tick, two_ms) = laps
+            a = against.Along.own(one, one_tick)
+            b = against.Along(two, against.place(one, two, a.metres), two_tick)
+            return findings.compare(a, b, corners.corners(one), one_ms, two_ms)
+
+        self.emit({"type": "comparison", "id": c.get("id"), "a": ids[0], "b": ids[1],
+                   **await asyncio.to_thread(work)})
 
     async def cmd_history(self, c: dict) -> None:
         """the sessions there are to look back at, the newest first."""

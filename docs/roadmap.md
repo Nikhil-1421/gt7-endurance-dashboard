@@ -594,8 +594,7 @@ the first league night, and are taken ahead of the rest (see "Next steps").
      a corner is where the lap slows by 10 km/h or more, from the last packet at full
      speed to where it slows for the next. Laguna Seca comes out as nine (its first
      turn is taken flat), an oval lapped flat as none. On Nikhil's copy of 2026-12-04
-     all eighteen sessions with two laps to compare are cut and timed, and the pieces
-     add up to the difference in lap times within 0.02 s. Found on the way and fixed:
+     all sixteen sessions with two laps to compare are cut and timed. Found on the way and fixed:
      lap B was wiped from the comparison when its last packet lay past the end of lap
      A's road. The setting of one lap against another is done in the page and has no
      test of its own; item 3 moves it into the tracker, where it can have one.
@@ -608,6 +607,16 @@ the first league night, and are taken ahead of the rest (see "Next steps").
      advice, no judgement of the driving, and nothing said about a difference smaller
      than the packets can resolve. Corners are ranked by the time lost in them, which
      is itself a measurement; the page does not say what to do about it.
+     **Built on 2026-12-05** (`tracking/against.py`, `tracking/findings.py`): a table
+     for the lap and one for each corner, lap A's figure, lap B's, and B against A.
+     The rows: time through the corner, brakes on, brakes off, slowest speed and where,
+     gear there, full throttle from, seconds on neither pedal, wheel past 15°, line
+     where A is slowest, fastest before the next corner. "The same" where the two are
+     closer than two packets' travel, a tenth of a second or half a metre of line. A
+     test holds the wording to figures and differences. Setting one lap against another
+     is now done in the tracker, with tests, and each lap is timed on its own clock, so
+     the corners add up to the difference in lap times within a hundredth. The page
+     still places lap B itself to draw the charts; the figures no longer depend on it.
   4. Whether the reference is a fair one: its top speed, fuel on board, car and tyres
      against the lap's own.
   5. Replay (below), with the map and the charts moving together.
