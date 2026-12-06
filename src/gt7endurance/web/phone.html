@@ -287,7 +287,11 @@ function renderPad(tyres, session) {
       const rule = required.get(code);
       button.append(ring(code), el("span", "name", NAMES[code]));
       if (rule) button.append(el("span", rule === "due" ? "rule due" : "rule", rule === "due" ? "must use" : rule === "used" ? "✓ used" : "required"));
-      button.onclick = () => { if (familyOf(code)) saved.set("family", familyOf(code)); act({ cmd: "tyres", compound: code }); };
+      button.onclick = () => {
+        if (familyOf(code)) saved.set("family", familyOf(code));
+        const asked = pad.asked;
+        act(asked ? { cmd: "tyres", compound: code, from_lap: asked.from_lap } : { cmd: "tyres", compound: code });
+      };
       return button;
     });
     const more = el("button", "more", pad.all ? "Fewer" : "All tyres");
@@ -301,13 +305,17 @@ function renderPad(tyres, session) {
 
   const lapNow = tyres ? tyres.lap_in_progress : null, fresh = Boolean(latest) && latest.from_lap >= lapNow;
   const unentered = tyres ? tyres.unassigned_change_lap : null;
-  $("pad-status").textContent = waiting ? `${waiting.name} for the next run` : unentered != null ? `New tyres went on at the stop, from lap ${unentered}. Tap which.` : fresh ? `${latest.name} from lap ${latest.from_lap}, ${latest.from_lap > lapNow ? "the next lap" : "this lap"}`
-    : current ? `${current.name}, ${plural(current.laps, "lap")} done since lap ${current.from_lap}` : "Not set";
-  const actionKey = fresh ? `${latest.id}:${latest.from_lap}:${lapNow}:${session.status}` : "";
+  const asked = tyres ? tyres.asked_about : null;
+  pad.asked = asked || null;
+  $("pad-status").textContent = waiting ? `${waiting.name} for the next run` : asked && asked.compound ? `New tyres went on for lap ${asked.from_lap}, taken to be ${asked.name} again. Tap which they are.` : unentered != null ? `New tyres went on at the stop, from lap ${unentered}. Tap which.` : fresh ? `${latest.name} from lap ${latest.from_lap}, ${latest.from_lap > lapNow ? "the next lap" : "this lap"}`
+    : current ? `${current.name}, ${plural(current.laps, "lap")} done since lap ${current.from_lap}${current.assumed ? ` (${{ only: "by the rules", other: "assumed", same: "not confirmed", left: "not confirmed" }[current.assumed]})` : ""}` : "Not set";
+  const actionKey = asked && asked.compound ? `asked:${asked.tyre_set_id}` : fresh ? `${latest.id}:${latest.from_lap}:${lapNow}:${session.status}` : "";
   if (actionKey !== pad.actionKey) {
     pad.actionKey = actionKey;
     const actions = [];
-    if (actionKey) {
+    if (asked && asked.compound) {
+      actions.push(smallButton("Leave it unconfirmed", () => act({ cmd: "tyres_leave" })));
+    } else if (actionKey) {
       const other = latest.from_lap > lapNow ? lapNow : lapNow + 1;
       if (session.status === "running") actions.push(smallButton(`Lap ${other} instead`, () => act({ cmd: "tyres_move", tyre_set_id: latest.id, from_lap: other })));
       actions.push(smallButton("Undo", () => act({ cmd: "tyres_remove", tyre_set_id: latest.id })));

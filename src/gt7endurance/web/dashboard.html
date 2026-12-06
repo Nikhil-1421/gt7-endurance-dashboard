@@ -152,6 +152,17 @@ main { flex: 1 0 auto; padding: 16px 18px 18px; display: flex; flex-direction: c
 #headline-chips .chip { display: block; border: 0; padding: 0; line-height: 1.5; background: none; font-weight: 400; }
 #headline-chips button { margin-top: 4px; }
 
+/* a tyre change nobody has named: asked once, in large buttons, above everything */
+#tyre-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin-bottom: 12px; padding: 12px 14px; border: 2px solid var(--projection); border-radius: 8px; background: color-mix(in srgb, var(--projection) 8%, var(--panel)); }
+#tyre-ask.hidden { display: none; }
+#tyre-ask .say { flex: 1 1 280px; font-size: 14px; color: var(--ink); }
+#tyre-ask .say b { display: block; font-size: 18px; }
+#tyre-ask .picks { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
+#tyre-ask .picks button { min-height: 60px; min-width: 104px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); color: var(--ink); cursor: pointer; }
+#tyre-ask .picks button.taken { border-color: var(--tyre); background: color-mix(in srgb, var(--tyre) 14%, var(--ground)); }
+#tyre-ask .picks button small { font-size: 11px; color: var(--dim); }
+#tyre-ask .picks button.leave { font-size: 13px; color: var(--dim); min-width: 0; }
+
 /* the race as one line, start to flag, in laps */
 .race-line { position: relative; height: 56px; }
 .rl-rail { position: absolute; left: 0; right: 0; top: 22px; height: 12px; border-radius: 3px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
@@ -578,6 +589,10 @@ dialog.review[open] { display: flex; flex-direction: column; }
   </div>
 
   <section id="dash" class="hidden">
+    <div id="tyre-ask" class="hidden" role="alert">
+      <div class="say"><b id="ta-what"></b><span id="ta-taken"></span></div>
+      <div class="picks" id="ta-picks"></div>
+    </div>
     <div class="grid" id="grid">
       <div class="widget" data-w="practice">
         <div class="eyebrow">Practice: how long each compound lasts<span id="pr-ring"></span></div>
@@ -1223,6 +1238,43 @@ function fillCompounds(select, blank) {
 }
 const FAMILIES = { R: ["RH", "RM", "RS"], S: ["SH", "SM", "SS"], C: ["CH", "CM", "CS"] };
 function familyOf(code) { return Object.keys(FAMILIES).find((key) => FAMILIES[key].includes(code)); }
+// tyres nobody entered: why the tracker took them to be what it shows, in a word and in full
+const ASSUMED_TAG = { only: "by the rules", other: "assumed", same: "not confirmed", left: "not confirmed" };
+const ASSUMED_WHY = {
+  only: "the only compound this race allows",
+  other: "assumed: the other of the two this race allows. Tap the tyres if not",
+  same: "not confirmed: taken to be the same as came off",
+  left: "not confirmed: taken to be the same as came off",
+};
+// a tyre change the rules do not settle is asked about once, above the dashboard: the tyres
+// are taken to be what came off until one of these is pressed
+function renderTyreAsk(tyres) {
+  const asked = app.sample ? null : tyres?.asked_about, host = $("tyre-ask");
+  host.classList.toggle("hidden", !asked);
+  if (!asked) { app.askKey = ""; return; }
+  $("ta-what").textContent = `New tyres went on for lap ${asked.from_lap}. Which are they?`;
+  $("ta-taken").textContent = asked.compound ? `Taken to be ${asked.name} again until you say.` : "Nothing is known of what came off, so they are not taken to be anything yet.";
+  const family = (asked.compound && familyOf(asked.compound)) || store.get("family", "R");
+  const codes = asked.usable.length ? asked.usable : [...FAMILIES[family], "IM", "W"];
+  // rebuilt only when what is asked changes, so a press is never lost to a refresh
+  const key = `${asked.from_lap}:${asked.compound}:${codes.join()}`;
+  if (key === app.askKey) return;
+  app.askKey = key;
+  const picks = codes.map((code) => {
+    const button = el("button", code === asked.compound ? "taken" : "");
+    button.type = "button";
+    button.dataset.tyre = tyreKind(code);
+    button.append(ring(code), el("small", "", code === asked.compound ? `${NAMES[code]}, the same again` : NAMES[code]));
+    button.onclick = () => { if (familyOf(code)) store.set("family", familyOf(code)); send({ cmd: "tyres", compound: code, from_lap: asked.from_lap }); };
+    return button;
+  });
+  if (asked.compound) {
+    const leave = actionButton("Leave it unconfirmed", () => send({ cmd: "tyres_leave" }), "leave");
+    leave.title = `Keep ${asked.name} for these tyres, marked as not confirmed, and stop asking`;
+    picks.push(leave);
+  }
+  $("ta-picks").replaceChildren(...picks);
+}
 function latestSet(tyres) {
   return (tyres?.sets || []).filter((s) => s.run === tyres.run).sort((a, b) => b.from_lap - a.from_lap)[0];
 }
@@ -1272,7 +1324,7 @@ function renderPad(tyres, session) {
   const lapNow = tyres?.lap_in_progress, fresh = latest && latest.from_lap >= lapNow;
   const unentered = tyres?.unassigned_change_lap;
   $("pad-status").textContent = waiting ? `${waiting.name} for the next run` : unentered != null ? `New tyres went on at the stop, from lap ${unentered}. Tap which.` : fresh ? `${latest.name} from lap ${latest.from_lap}, ${latest.from_lap > lapNow ? "the next lap" : "this lap"}`
-    : current ? `${current.name}, ${plural(current.laps, "lap")} done since lap ${current.from_lap}` : "Not set";
+    : current ? `${current.name}, ${plural(current.laps, "lap")} done since lap ${current.from_lap}${current.assumed ? ` (${ASSUMED_TAG[current.assumed]})` : ""}` : "Not set";
   const actionKey = app.sample ? "" : waiting ? `next:${waiting.id}` : fresh ? `${latest.id}:${latest.from_lap}:${lapNow}:${session.status}` : "";
   if (actionKey !== app.padActionKey) {
     app.padActionKey = actionKey;
@@ -1637,7 +1689,7 @@ function renderRaceLine(state) {
   piece(0, first, null, sets.length ? `Laps 1 to ${sets[0].from_lap - 1}: tyres not entered` : "Tyres not entered");
   sets.forEach((set, index) => {
     const to = index + 1 < sets.length ? at(sets[index + 1].from_lap - 1) : now;
-    piece(Math.min(now, at(set.from_lap - 1)), Math.min(now, to), set.compound, `${set.name}, from lap ${set.from_lap}: ${plural(set.laps, "lap")} done`);
+    piece(Math.min(now, at(set.from_lap - 1)), Math.min(now, to), set.compound, `${set.name}, from lap ${set.from_lap}: ${plural(set.laps, "lap")} done${set.assumed ? ` (${ASSUMED_TAG[set.assumed]})` : ""}`);
   });
   // a hairline every ten laps: every fifty in a long race, every five or every lap in a short one
   const every = total > 150 ? 50 : total > 30 ? 10 : total > 12 ? 5 : 1, step = 100 * every / total;
@@ -1731,7 +1783,7 @@ function renderTyreStints(state) {
   const tyres = state.tyres, sets = tyres?.sets || [];
   const fades = new Map((state.stints || []).map((s) => [s.tyre_set_id, s]));
   // rebuilt only when something other than the running time changes, so a press is never lost
-  const key = JSON.stringify([sets.map((set) => [set.id, set.run, set.from_lap, set.compound, set.laps, set.average_ms, set.time_ms == null, set.time_ms > 0]), [...fades.values()].map((f) => [f.fading_since, f.laps > 3]), tyres?.current_set_id, tyres?.run, app.sample]);
+  const key = JSON.stringify([sets.map((set) => [set.id, set.run, set.from_lap, set.compound, set.assumed, set.laps, set.average_ms, set.time_ms == null, set.time_ms > 0]), [...fades.values()].map((f) => [f.fading_since, f.laps > 3]), tyres?.current_set_id, tyres?.run, app.sample]);
   if (key === app.stintsKey) {
     for (const set of sets) {
       const [cell, part] = app.stintNodes.get(set.id) || [];
@@ -1757,6 +1809,7 @@ function renderTyreStints(state) {
     const name = el("td");
     name.append(ring(set.compound, "small"));
     if (set.id === tyres.current_set_id) name.append(el("span", "tag", "on now"));
+    if (set.assumed) { const tag = el("span", "tag", ASSUMED_TAG[set.assumed]); tag.title = ASSUMED_WHY[set.assumed]; name.append(document.createTextNode(" "), tag); }
     const last = set.from_lap + Math.max(set.laps, 1) - 1;
     const span = set.laps ? (last > set.from_lap ? `${set.from_lap}–${last}` : String(set.from_lap)) : `from ${set.from_lap}`;
     row.append(name, el("td", "num", set.run > 1 ? `${span} (run ${set.run})` : span));
@@ -1977,7 +2030,7 @@ function renderFitted(tyres) {
     $("ty-ring").replaceChildren(ring(current?.compound, "large"));
   }
   $("ty-name").textContent = current ? current.name : "Compound not set";
-  $("ty-age").textContent = current ? `${plural(current.laps, "lap")} done, on since lap ${current.from_lap}` : "the game does not report it";
+  $("ty-age").textContent = current ? `${plural(current.laps, "lap")} done, on since lap ${current.from_lap}${current.assumed ? `; ${ASSUMED_WHY[current.assumed]}` : ""}` : "the game does not report it";
 }
 function renderSets(tyres) {
   const rows = (tyres?.sets || []).map((set) => {
@@ -1985,6 +2038,7 @@ function renderSets(tyres) {
     const name = el("td");
     name.append(ring(set.compound, "small"), document.createTextNode(set.name));
     if (set.id === tyres.current_set_id) name.append(document.createTextNode(" "), el("span", "tag", "on now"));
+    if (set.assumed) { const tag = el("span", "tag", ASSUMED_TAG[set.assumed]); tag.title = ASSUMED_WHY[set.assumed]; name.append(document.createTextNode(" "), tag); }
     row.append(name, el("td", "num", set.run > 1 ? `${set.from_lap} (run ${set.run})` : String(set.from_lap)), el("td", "num", String(set.laps)));
     const average = el("td", "num", lap(set.average_ms));
     if (set.average_ms != null) average.title = `${plural(set.counted_laps, "lap")} counted for pace`;
@@ -2371,6 +2425,7 @@ function render() {
   showTyres(live?.tyre_temps, state);
   renderFitted(state.tyres);
   renderPad(state.tyres, session);
+  renderTyreAsk(state.tyres);
   renderStint(state);
   renderStops(state);
   renderRules(state);

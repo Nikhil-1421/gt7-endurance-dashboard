@@ -235,10 +235,29 @@ over. The short-race, practice and qualifying pages keep theirs.
 Tyres are coloured as the game marks them: soft red, medium yellow, hard white,
 intermediate green, heavy wet blue, the same for racing, sports and comfort tyres.
 
-Tyre compound is the one thing entered by hand, because the game does not report it.
+The game does not report the tyre compound, so it is the one thing that may have to be
+said by hand. The tracker asks only when it cannot tell:
+
+- **One compound allowed** (the usable tyres in Race settings): the tyres are that
+  compound from the start and after every stop. Nothing is tapped and nothing is asked.
+- **Two allowed**, with the car on one of them: new tyres at a stop are taken to be the
+  other, and shown as assumed. Tap the tyres if it was the same again.
+- **Anything else**: when new tyres are seen to go on, a bar across the top of the
+  dashboard asks **Which are they?** with one large button per compound. Until one is
+  pressed the tyres are taken to be what came off, so tyre life and the rest carry on.
+  **Leave it unconfirmed** keeps that and stops asking. If nothing is known of what
+  came off either, the tyres are taken to be nothing and the bar stays for that lap and
+  the next. The phone page asks the same in its tyre row.
+
+The tracker sees that tyres were changed, at a stop, from the game's data; it never
+reads which. Tyres it took to be a compound are marked wherever they are named: "by the
+rules", "assumed" or "not confirmed". A press over an assumption settles it from the
+lap the tyres went on.
+
 The **Tyres on the car** row has one large button per compound: tap the one going on
-while you are in the pits. Five are shown, the hard, medium and soft of the family you
-last used plus intermediate and wet; **All tyres** shows the rest.
+while you are in the pits, or the one on the car at the start. Five are shown, the
+hard, medium and soft of the family you last used plus intermediate and wet; **All
+tyres** shows the rest.
 
 A tap needs no lap number. The tracker adds up speed over the lap to tell how far round
 the car is: past halfway, the lap in progress is the one coming into the pits and the
@@ -932,7 +951,7 @@ src/gt7endurance/web/
     phone.html      the phone page
 calibration/        the 34 laps the sector map was built from
 packaging/          pyinstaller recipe and a check for built apps
-tests/              813 tests and an eight-hour simulated race, fixtures (including a
+tests/              820 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why

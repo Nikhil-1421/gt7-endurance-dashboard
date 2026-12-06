@@ -3,6 +3,7 @@ from fractions import Fraction
 
 import pytest
 
+from gt7endurance.tracking import tyres
 from gt7endurance.tracking.tyres import (
     COMPOUNDS, POSITIONS, TyreAccumulator, change_laps, check_change, fitted, lap_for_new_tyres,
     pace_laps, spoiled_laps, stop_first_laps, summarise_sets,
@@ -187,3 +188,19 @@ def test_stops_seen_in_telemetry_spoil_their_laps_like_tyre_changes():
     laps = [Lap(1, 53, 84_000), Lap(1, 54, 99_000), Lap(1, 55, 95_000), Lap(1, 56, 83_000)]
     assert [l.kind for l in pace_laps(laps, sets, stops)] == ["normal", "pit", "pit", "normal"]
     assert [l.kind for l in pace_laps(laps, sets)] == ["normal"] * 4
+
+
+def test_what_a_tyre_change_with_nothing_said_is_taken_to_be():
+    # one compound allowed: that one, whatever came off
+    assert tyres.assumed(("RH",), None) == ("RH", tyres.ONLY)
+    assert tyres.assumed(("RH",), "RM") == ("RH", tyres.ONLY)
+    # two allowed and the car on one of them: the other
+    assert tyres.assumed(("RH", "RM"), "RH") == ("RM", tyres.OTHER)
+    assert tyres.assumed(("RH", "RM"), "RM") == ("RH", tyres.OTHER)
+    # two allowed and the car on neither, three allowed, or none given: what came off, to be asked about
+    assert tyres.assumed(("RH", "RM"), "RS") == ("RS", tyres.SAME)
+    assert tyres.assumed(("RH", "RM", "RS"), "RM") == ("RM", tyres.SAME)
+    assert tyres.assumed((), "RM") == ("RM", tyres.SAME)
+    # nothing known of what came off, and more than one it could be: nothing is taken
+    assert tyres.assumed((), None) is None
+    assert tyres.assumed(("RH", "RM"), None) is None

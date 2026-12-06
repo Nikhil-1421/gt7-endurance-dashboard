@@ -88,7 +88,7 @@ def test_a_database_from_before_lap_races_gains_the_column(tmp_path):
     session_id = store.create_session(SessionConfig(duration_ms=600_000))
     store.close()
     raw = sqlite3.connect(path)
-    raw.executescript("alter table laps drop column position; alter table laps drop column cars; drop table conditions; alter table sessions drop column race_laps;"
+    raw.executescript("alter table tyre_sets drop column assumed; alter table laps drop column position; alter table laps drop column cars; drop table conditions; alter table sessions drop column race_laps;"
                       " alter table sessions drop column mode;"
                       " alter table sessions drop column expected_fuel_per_lap; pragma user_version = 10;")
     raw.close()

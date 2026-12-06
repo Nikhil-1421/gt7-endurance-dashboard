@@ -39,7 +39,7 @@ download, sign in to, and share laps through.
 | 3 | Sector maps per track | built and run on the PS5; 34 layouts calibrated; the long packet still to be seen arriving |
 | 4 | Lap traces saved for every lap | built, with the live delta, and run on the PS5; a view to compare two laps comes with step 7 |
 | 5 | Session types: lap races, every game mode, practice and qualifying | built and used for a league night in a lobby (2026-12-04); that night's recording read and what it showed fixed (2026-12-05); the lobby hand-over from qualifying to the race and the modes not yet driven still wait on recordings |
-| 6 | Tyres without typing | not started |
+| 6 | Tyres without typing | built on 2026-12-06 as he chose it: assumed from the rules, asked at a stop where they do not settle it; not yet driven |
 | 7 | Home page, history and replay, traces, and the clean race dashboard | built but for other drivers' laps online (with step 8), penalties, and the rest of the home page; not yet driven on the PS5 |
 | 8 | Accounts and shared laps | not started |
 | 9 | Phone, tablet and desktop apps | not started |
@@ -552,11 +552,36 @@ unnecessary to enter in most cases.
 
 1. **Race plan.** The strategy is entered once before the race. Tyre changes are
    already detected, so the tracker moves to the next compound at each stop. One tap
-   corrects it.
+   corrects it. **Not built: Nikhil did not want a plan entered before the race**
+   (2026-12-05).
 2. **Deduction from the rules.** One usable compound: nothing is asked. Two: each
    change is taken as a swap to the other.
 3. **Inference from grip**, once shared laps exist to compare against (after step 8).
    A suggestion with a confidence, not a decision.
+
+**Built on 2026-12-06**, the two he chose from six put to him: assume what the rules
+make obvious, and ask only at a stop where they do not.
+
+- `tyres.assumed(usable, before)` is the rule: one compound allowed is that compound
+  (`only`); two allowed with the car on one is the other (`other`); otherwise what came
+  off (`same`), which is a guess and is asked about; nothing known of what came off,
+  nothing taken.
+- It is applied when a stop's tyre change is seen with no compound entered for it
+  (`SessionTracker._assume_tyres`, from `_record_stop`), and at the start of a session
+  when one compound is allowed. A set so made is stored with why (`tyre_sets.assumed`,
+  storage schema 15); an entry by the driver over it clears that.
+- The question is a bar above the dashboard with one large button per compound, and
+  the phone page's tyre row. Until answered the tyres are what came off, so tyre life,
+  the next stop and the stint delta carry on. **Leave it unconfirmed** stops the
+  asking and keeps the mark (`left`).
+- A pick from the tyre buttons within a lap of the change says what those tyres are;
+  it does not add another change a lap later.
+- Tried on the recorded Le Mans stop (tests) and by playing his Interlagos race, which
+  has a stop with new tyres, into the app under each of the three kinds of rules. Not
+  driven.
+- Not done: practice and qualifying still take a new run to be on the last run's
+  compound without marking it or asking; a stop the tracker did not see whole, where
+  the tyres may or may not have changed, is not asked about.
 
 ### 7. Home page, history and replay, traces, and the clean race dashboard
 

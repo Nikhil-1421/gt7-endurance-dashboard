@@ -290,7 +290,7 @@ def test_a_database_from_before_traces_gains_the_table(tmp_path):
     path = tmp_path / "old.db"
     Store(path).close()
     raw = sqlite3.connect(path)
-    raw.executescript("drop table lap_traces; alter table laps drop column position; alter table laps drop column cars; drop table conditions;"
+    raw.executescript("alter table tyre_sets drop column assumed; drop table lap_traces; alter table laps drop column position; alter table laps drop column cars; drop table conditions;"
                       " alter table sessions drop column race_laps;"
                       " alter table sessions drop column mode;"
                       " alter table sessions drop column expected_fuel_per_lap;"

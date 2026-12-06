@@ -14,7 +14,7 @@ from gt7endurance.tracking.clock import ClockState, wall_clock_ms
 from gt7endurance.tracking.laps import LapEvent, TrackerState
 from gt7endurance.tracking.trace import FIRST as TRACE_FIRST, LapTrace
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 MAX_DURATION_MS = 24 * 60 * 60 * 1000
 MAX_RACE_LAPS = 2000
 # what a session is for. a race has a flag to reach; practice and qualifying are made of
@@ -148,6 +148,11 @@ _POSITION = """
     alter table laps add column cars integer;
 """
 
+# a set of tyres nobody entered: why the tracker took it to be the compound it holds
+_ASSUMED = """
+    alter table tyre_sets add column assumed text;
+"""
+
 _MIGRATIONS = {
     1: """
         alter table sessions add column car_code integer;
@@ -192,6 +197,7 @@ _MIGRATIONS = {
     11: _MODE,
     12: _CONDITIONS,
     13: _POSITION,
+    14: _ASSUMED,
 }
 
 
@@ -304,6 +310,8 @@ class StoredTyreSet:
     compound: str
     set_elapsed_ms: int | None
     recorded_wall_ms: int
+    # None for tyres the driver entered; otherwise why the tracker took them to be these
+    assumed: str | None = None
 
 
 @dataclass(frozen=True)
@@ -337,7 +345,7 @@ class Store:
         version = self._db.execute("pragma user_version").fetchone()[0]
         if version == 0:
             self._db.executescript(_SCHEMA + _TRACES + _RACE_LAPS + _MODE + _CONDITIONS
-                                   + _POSITION)
+                                   + _POSITION + _ASSUMED)
             version = SCHEMA_VERSION
         while version in _MIGRATIONS:
             self._db.executescript(_MIGRATIONS[version])
@@ -887,8 +895,13 @@ class Store:
 
     # tyre sets
 
-    def set_tyres(self, session_id, run, from_lap, compound, elapsed_ms=None) -> int:
-        """record that a compound was fitted from a lap, replacing an entry for the same lap."""
+    def set_tyres(self, session_id, run, from_lap, compound, elapsed_ms=None,
+                  assumed: str | None = None) -> int:
+        """record that a compound was fitted from a lap, replacing an entry for the same lap.
+
+        assumed is why the tracker took the tyres to be these with nothing said. an
+        entry by the driver has none, and one made over an assumption settles it.
+        """
         if from_lap < 1:
             raise ValueError("tyres are fitted from lap 1 or later")
         if not compound:
@@ -901,18 +914,33 @@ class Store:
             if row is None:
                 tyre_set_id = self._db.execute(
                     "insert into tyre_sets (session_id, run, from_lap, compound, set_elapsed_ms,"
-                    " recorded_wall_ms) values (?, ?, ?, ?, ?, ?)",
-                    (session_id, run, from_lap, compound, elapsed_ms, self._wall_ms()),
+                    " recorded_wall_ms, assumed) values (?, ?, ?, ?, ?, ?, ?)",
+                    (session_id, run, from_lap, compound, elapsed_ms, self._wall_ms(), assumed),
                 ).lastrowid
             else:
                 tyre_set_id = row["id"]
-                self._db.execute("update tyre_sets set compound = ? where id = ?",
-                                 (compound, tyre_set_id))
+                self._db.execute("update tyre_sets set compound = ?, assumed = ? where id = ?",
+                                 (compound, assumed, tyre_set_id))
             self._event(session_id, elapsed_ms, "tyres_set", {
                 "tyre_set_id": tyre_set_id, "run": run, "from_lap": from_lap,
                 "compound": compound, "replaced": None if row is None else row["compound"],
+                "assumed": assumed,
+                "was_assumed": None if row is None else row["assumed"],
             })
         return tyre_set_id
+
+    def leave_tyres_assumed(self, tyre_set_id: int, why: str, elapsed_ms=None) -> None:
+        """tyres taken to be a compound stay so, unconfirmed, and are asked about no more."""
+        row = self._db.execute("select * from tyre_sets where id = ?", (tyre_set_id,)).fetchone()
+        if row is None:
+            raise ValueError(f"tyre set {tyre_set_id} does not exist")
+        if row["assumed"] is None:
+            raise ValueError("those tyres were entered, not assumed")
+        with self._db:
+            self._db.execute("update tyre_sets set assumed = ? where id = ?", (why, tyre_set_id))
+            self._event(row["session_id"], elapsed_ms, "tyres_left_assumed", {
+                "tyre_set_id": tyre_set_id, "run": row["run"], "from_lap": row["from_lap"],
+                "compound": row["compound"], "was_assumed": row["assumed"]})
 
     def move_tyre_set(self, tyre_set_id: int, from_lap: int, elapsed_ms=None,
                       reason: str | None = None) -> None:
@@ -952,7 +980,7 @@ class Store:
         ).fetchall()
         return [
             StoredTyreSet(r["id"], r["run"], r["from_lap"], r["compound"], r["set_elapsed_ms"],
-                          r["recorded_wall_ms"])
+                          r["recorded_wall_ms"], r["assumed"])
             for r in rows
         ]
 

@@ -32,6 +32,7 @@ commands (fields in brackets are optional):
     {"cmd": "mark", "lap_id": ..., ["kind"], ["excluded"], ["reason"]}
     {"cmd": "pit", "duration_ms": ...}
     {"cmd": "tyres", "compound": ..., ["from_lap"]}
+    {"cmd": "tyres_leave"}
     {"cmd": "tyres_move", "tyre_set_id": ..., "from_lap": ...}
     {"cmd": "tyres_remove", "tyre_set_id": ...}
     {"cmd": "tyre_life", "compound": ..., "laps": ... or null}
@@ -212,7 +213,7 @@ def findings_dict(found, entered: dict) -> dict:
              "conditions": describe(c.conditions), "current": c.current}
             for c in found.compounds],
     }
-PHONE_COMMANDS = ("tyres", "tyres_move", "tyres_remove")
+PHONE_COMMANDS = ("tyres", "tyres_leave", "tyres_move", "tyres_remove")
 
 
 def emit(message: dict) -> None:
@@ -1024,6 +1025,10 @@ class Server:
         from_lap = int(c["from_lap"]) if c.get("from_lap") is not None else None
         self.require_session().set_tyres(str(c["compound"]), from_lap)
 
+    async def cmd_tyres_leave(self, c: dict) -> None:
+        """let tyres stand as the tracker took them to be, and stop asking about them."""
+        self.require_session().leave_tyres()
+
     async def cmd_tyres_move(self, c: dict) -> None:
         self.require_session().move_tyres(int(c["tyre_set_id"]), int(c["from_lap"]))
 
@@ -1215,6 +1220,12 @@ class Server:
         stints = session.stints()
         shown = next((s for s in stints if s.current), stints[-1] if stints else None)
         suggestion = session.suggested_tyre_life()
+        asked = session.tyres_asked_about()
+        if asked is not None:
+            asked = {**asked,
+                     "name": tyre_rules.COMPOUNDS.get(asked["compound"], asked["compound"]),
+                     # what the race allows, for the buttons; empty when nothing was given
+                     "usable": list(settings.usable_tyres)}
         tracks = catalog.tracks()
 
         def share(value):
@@ -1384,6 +1395,9 @@ class Server:
                     {"id": s.tyre_set.id, "run": s.tyre_set.run, "from_lap": s.tyre_set.from_lap,
                      "compound": s.tyre_set.compound,
                      "name": tyre_rules.COMPOUNDS.get(s.tyre_set.compound, s.tyre_set.compound),
+                     # None when the driver entered them; else why they were taken to be these:
+                     # only, other, same (asked about) or left (asked about and left so)
+                     "assumed": s.tyre_set.assumed,
                      "laps": s.laps, "counted_laps": s.counted_laps,
                      "average_ms": ms(s.average_ms), "fastest_ms": s.fastest_ms,
                      "average_temps": None if s.average_temps is None
@@ -1398,6 +1412,9 @@ class Server:
                 ],
                 # tyres seen to go on at a stop, with no compound entered for them yet
                 "unassigned_change_lap": session.unassigned_tyre_change(),
+                # the change the driver is asked about: its first lap, and the compound the
+                # tyres are taken to be meanwhile, if any
+                "asked_about": asked,
                 # a stint length the pace recorded on these tyres points to, for one tap
                 "suggested_life": None if suggestion is None else {
                     "laps": suggestion[0], "why": suggestion[1]},

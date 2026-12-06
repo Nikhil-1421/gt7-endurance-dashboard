@@ -453,9 +453,101 @@ def test_tyres_seen_to_change_wait_for_a_compound_and_give_it_their_lap(tmp_path
 
     assert session.unassigned_tyre_change() == 4
     assert session.lap_for_new_tyres() == 4
+    # nothing is known of what came off, so the tyres are taken to be nothing and asked about
+    assert session.tyres_asked_about() == {"from_lap": 4, "tyre_set_id": None, "compound": None}
+    with pytest.raises(ValueError, match="no tyres are waiting"):
+        session.leave_tyres()
     session.set_tyres("RM")
     assert [(s.from_lap, s.compound) for s in store.tyre_sets(session.session_id)] == [(4, "RM")]
     assert session.unassigned_tyre_change() is None
+
+
+def test_new_tyres_with_nothing_said_are_taken_to_be_what_came_off_and_asked_about(tmp_path, le_mans_stop):
+    time, store, session = joined_before_the_stop(tmp_path, le_mans_stop)
+    session.set_tyres("RS", 1)
+    notices = []
+    session.on_change = notices.append
+    replay(session, time, le_mans_stop)
+
+    # no rules were given, so nothing settles it: the same again, until the driver says
+    assert [(s.from_lap, s.compound, s.assumed) for s in store.tyre_sets(session.session_id)] == [
+        (1, "RS", None), (4, "RS", "same")]
+    assert "new tyres taken to be Racing Soft again until you say" in notices
+    asked = session.tyres_asked_about()
+    assert (asked["from_lap"], asked["compound"]) == (4, "RS")
+    # a pick now says what those tyres are: it is not another change a lap later
+    assert session.lap_for_new_tyres() == 4
+    session.set_tyres("RM")
+    assert [(s.from_lap, s.compound, s.assumed) for s in store.tyre_sets(session.session_id)] == [
+        (1, "RS", None), (4, "RM", None)]
+    assert session.tyres_asked_about() is None
+    said = [e.payload for e in store.events(session.session_id) if e.type == "tyres_set"][-1]
+    assert (said["replaced"], said["was_assumed"], said["assumed"]) == ("RS", "same", None)
+
+
+def test_tyres_taken_to_be_the_same_can_be_left_so_and_stay_unconfirmed(tmp_path, le_mans_stop):
+    time, store, session = joined_before_the_stop(tmp_path, le_mans_stop)
+    session.set_tyres("RS", 1)
+    replay(session, time, le_mans_stop)
+
+    session.leave_tyres()
+    assert [(s.from_lap, s.compound, s.assumed) for s in store.tyre_sets(session.session_id)] == [
+        (1, "RS", None), (4, "RS", "left")]
+    assert session.tyres_asked_about() is None
+    assert [e.payload["was_assumed"] for e in store.events(session.session_id)
+            if e.type == "tyres_left_assumed"] == ["same"]
+    # nothing is waiting any more
+    with pytest.raises(ValueError, match="no tyres are waiting"):
+        session.leave_tyres()
+
+
+def test_with_two_compounds_allowed_new_tyres_are_taken_to_be_the_other_one(tmp_path, le_mans_stop):
+    time = FakeTime(mono_ns=le_mans_stop[0][0])
+    store, session = new_session(tmp_path, time, config=THREE_HOURS)
+    session.set_settings({"usable_tyres": ["RM", "RS"]})
+    session.start()
+    # two are allowed and nothing says which the race began on: nothing is taken at the start
+    assert store.tyre_sets(session.session_id) == []
+    session.set_tyres("RS", 1)
+    notices = []
+    session.on_change = notices.append
+    replay(session, time, le_mans_stop)
+
+    assert [(s.from_lap, s.compound, s.assumed) for s in store.tyre_sets(session.session_id)] == [
+        (1, "RS", None), (4, "RM", "other")]
+    assert any(note.startswith("new tyres taken to be Racing Medium, the other of the two") for note in notices)
+    # likely enough not to be asked about; a tap puts it right if it was the same again
+    assert session.tyres_asked_about() is None
+    session.set_tyres("RS")
+    assert [(s.from_lap, s.compound, s.assumed) for s in store.tyre_sets(session.session_id)] == [
+        (1, "RS", None), (4, "RS", None)]
+
+
+def test_with_one_compound_allowed_the_tyres_are_never_asked_about(tmp_path, le_mans_stop):
+    time = FakeTime(mono_ns=le_mans_stop[0][0])
+    store, session = new_session(tmp_path, time, config=THREE_HOURS)
+    session.set_settings({"usable_tyres": ["RH"]})
+    notices = []
+    session.on_change = notices.append
+    session.start()
+    assert [(s.from_lap, s.compound, s.assumed) for s in store.tyre_sets(session.session_id)] == [
+        (1, "RH", "only")]
+    assert "tyres: Racing Hard, the only compound this race allows" in notices
+    replay(session, time, le_mans_stop)
+
+    assert [(s.from_lap, s.compound, s.assumed) for s in store.tyre_sets(session.session_id)] == [
+        (1, "RH", "only"), (4, "RH", "only")]
+    assert session.tyres_asked_about() is None and session.unassigned_tyre_change() is None
+
+
+def test_tyres_entered_for_the_start_are_not_overridden_by_the_rules(tmp_path):
+    time = FakeTime()
+    store, session = new_session(tmp_path, time, config=THREE_HOURS)
+    session.set_settings({"usable_tyres": ["RH"]})
+    session.set_tyres("RH", 1)
+    session.start()
+    assert [(s.from_lap, s.compound, s.assumed) for s in store.tyre_sets(session.session_id)] == [
+        (1, "RH", None)]
 
 
 def test_a_pick_one_lap_out_is_moved_to_the_lap_the_tyres_changed_on(tmp_path, le_mans_stop):

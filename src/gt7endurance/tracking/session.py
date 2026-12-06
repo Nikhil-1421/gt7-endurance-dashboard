@@ -432,6 +432,12 @@ class SessionTracker:
             # the tyres were seen to change, so the lap is known and not estimated
             return seen
         run, current = lap_in_progress(self.store, self.session_id)
+        taken = tyre_rules.fitted(self.store.tyre_sets(self.session_id), run, current)
+        if taken is not None and taken.assumed is not None and taken.from_lap >= current - 1 \
+                and taken.from_lap > 1:
+            # tyres seen to go on a lap ago at most and taken to be a compound: a pick now
+            # says what they are, and is not another change
+            return taken.from_lap
         lap = tyre_rules.lap_for_new_tyres(current, self.lap_fraction())
         waiting = [s.from_lap for s in self.store.tyre_sets(self.session_id)
                    if s.run == run and s.from_lap > lap]
@@ -461,6 +467,28 @@ class SessionTracker:
             from_lap = self.lap_for_new_tyres()
         return set_tyres(self.store, self.session_id, compound, from_lap,
                          self.clock.real_elapsed_ms())
+
+    def tyres_asked_about(self) -> dict | None:
+        """the tyre change the driver is being asked about, if there is one.
+
+        tyres seen to go on that the rules do not settle: taken to be what came
+        off until the driver says, or, with nothing known of what came off, taken
+        to be nothing for the lap of the change and the one after.
+        """
+        run, current = lap_in_progress(self.store, self.session_id)
+        on = tyre_rules.fitted(self.store.tyre_sets(self.session_id), run, current)
+        if on is not None and on.assumed == tyre_rules.SAME:
+            return {"from_lap": on.from_lap, "tyre_set_id": on.id, "compound": on.compound}
+        seen = self.unassigned_tyre_change()
+        return None if seen is None else {"from_lap": seen, "tyre_set_id": None, "compound": None}
+
+    def leave_tyres(self) -> None:
+        """the driver lets the tyres stand as they were taken to be, unconfirmed."""
+        asked = self.tyres_asked_about()
+        if asked is None or asked["tyre_set_id"] is None:
+            raise ValueError("no tyres are waiting to be confirmed")
+        self.store.leave_tyres_assumed(asked["tyre_set_id"], tyre_rules.LEFT,
+                                       self.clock.real_elapsed_ms())
 
     def move_tyres(self, tyre_set_id: int, from_lap: int) -> None:
         mine = {s.id: s for s in self.store.tyre_sets(self.session_id)}
@@ -495,6 +523,7 @@ class SessionTracker:
             "trigger": trigger, "packet_id": packet_id, "transition_observed": observed,
             **(extra or {})})
         self._notify("session clock started")
+        self._assume_tyres(self.laps.state.run, 1, 0)
 
     # telemetry
 
@@ -850,6 +879,7 @@ class SessionTracker:
             detail=detail)
         if service.tyres_changed:
             self._align_tyres(run, first_lap, elapsed_ms)
+            self._assume_tyres(run, first_lap, elapsed_ms)
         if service.partly_seen:
             self._notify(f"pit stop, not all of it seen: at least {service.fuel_added:.1f} l "
                          f"of fuel went in" + (" and new tyres" if service.tyres_changed else ""))
@@ -872,6 +902,31 @@ class SessionTracker:
                 and latest.from_lap not in seen:
             self.store.move_tyre_set(latest.id, first_lap, elapsed_ms,
                                      "matched to the tyre change seen in telemetry")
+
+    def _assume_tyres(self, run: int, first_lap: int, elapsed_ms: int) -> None:
+        """tyres are on from this lap and nobody has said which: enter what the race's
+        rules make of it, marked as taken and not entered.
+
+        at the start that is only ever the one compound the race allows. at a stop
+        it may be a guess, which the driver is then asked about.
+        """
+        sets = [s for s in self.store.tyre_sets(self.session_id) if s.run == run]
+        if any(s.from_lap >= first_lap for s in sets):
+            return
+        before = tyre_rules.fitted(sets, run, first_lap - 1)
+        taken = tyre_rules.assumed(self.settings.usable_tyres,
+                                   None if before is None else before.compound)
+        if taken is None or (first_lap == 1 and taken[1] != tyre_rules.ONLY):
+            return
+        compound, why = taken
+        self.store.set_tyres(self.session_id, run, first_lap, compound, elapsed_ms, assumed=why)
+        name = tyre_rules.COMPOUNDS.get(compound, compound)
+        self._notify({
+            tyre_rules.ONLY: f"tyres: {name}, the only compound this race allows",
+            tyre_rules.OTHER: f"new tyres taken to be {name}, the other of the two this race "
+                              f"allows; tap the tyres if not",
+            tyre_rules.SAME: f"new tyres taken to be {name} again until you say",
+        }[why])
 
     def unassigned_tyre_change(self) -> int | None:
         """the first lap on tyres that were seen to go on but have not been entered; else None."""

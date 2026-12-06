@@ -114,6 +114,32 @@ def lap_for_new_tyres(lap_in_progress: int, lap_fraction: float | None) -> int:
     return lap_in_progress
 
 
+# why a set nobody entered holds the compound it does
+ONLY = "only"       # the one compound the race allows
+OTHER = "other"     # two are allowed and the car was on the other one
+SAME = "same"       # nothing settles it: taken to be what came off, and asked about
+LEFT = "left"       # asked about and left as it was taken to be
+
+
+def assumed(usable: tuple, before: str | None) -> tuple[str, str] | None:
+    """what a tyre change with nothing said about it is taken to be, and why.
+
+    usable is the compounds the race allows, empty when none were given; before is
+    what came off, when that is known. with one compound allowed it is that one.
+    with two, and the car on one of them, a change is taken to be to the other,
+    since a stop for the same again is the rarer thing. otherwise it is taken to
+    be what came off, which is a guess to be asked about. with nothing known of
+    what came off there is nothing to take it to be.
+    """
+    if len(usable) == 1:
+        return usable[0], ONLY
+    if len(usable) == 2 and before in usable:
+        return next(code for code in usable if code != before), OTHER
+    if before is not None:
+        return before, SAME
+    return None
+
+
 def fitted(sets, run: int, lap_number: int):
     """the set a lap was run on: the latest one fitted at or before it in the same run.
 

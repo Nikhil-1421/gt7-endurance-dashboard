@@ -696,3 +696,34 @@ def test_the_place_in_the_race_is_passed_on_as_the_game_gives_it(tmp_path):
     placed, unplaced = asyncio.run(scenario())
     assert (placed["position"], placed["cars"]) == (7, 20)
     assert (unplaced["position"], unplaced["cars"]) == (None, None)
+
+
+def test_the_page_is_told_which_tyre_change_is_asked_about_and_can_leave_it(tmp_path):
+    from pathlib import Path
+    from gt7endurance.telemetry.capture import CaptureReader
+    stop = [datagram for _, datagram in CaptureReader(
+        Path(__file__).parent / "fixtures" / "captures" / "ps5-lemans-pitstop-20261127.gt7cap")]
+
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1", "minutes": 180})
+        # the race is joined part-way, on soft tyres, as the recording begins
+        server.session.start()
+        await server.cmd_tyres({"cmd": "tyres", "compound": "RS", "from_lap": 1})
+        await send(stop)
+        asked = server.state()["tyres"]
+        await server.cmd_tyres_leave({"cmd": "tyres_leave"})
+        left = server.state()["tyres"]
+        with pytest.raises(ValueError, match="no tyres are waiting"):
+            await server.cmd_tyres_leave({"cmd": "tyres_leave"})
+        return asked, left
+
+    asked, left = asyncio.run(scenario())
+    # new tyres at the stop and no rules given: the same again, and the driver is asked
+    assert [(s["from_lap"], s["compound"], s["assumed"]) for s in asked["sets"]] == [
+        (1, "RS", None), (4, "RS", "same")]
+    about = asked["asked_about"]
+    assert (about["from_lap"], about["compound"], about["name"], about["usable"]) == (4, "RS", "Racing Soft", [])
+    assert about["tyre_set_id"] == asked["sets"][1]["id"]
+    # left as it was taken to be: still marked, no longer asked
+    assert left["asked_about"] is None and left["sets"][1]["assumed"] == "left"
