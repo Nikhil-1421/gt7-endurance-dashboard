@@ -87,7 +87,7 @@ header button, header .pill { app-region: no-drag; }
 
 main { flex: 1 0 auto; padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 14px; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
-.eyebrow { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); }
+.eyebrow { font-size: 12px; font-weight: 500; color: var(--dim); }
 
 /* setup */
 #front { display: flex; flex-wrap: wrap; gap: 22px 36px; align-items: flex-start; }
@@ -141,6 +141,33 @@ main { flex: 1 0 auto; padding: 16px 18px 18px; display: flex; flex-direction: c
 .chip.amber { border-color: #6b5215; color: var(--projection); }
 .value { font-family: var(--display); font-size: clamp(24px, 15cqi, 34px); font-weight: 600; line-height: 1.1; }
 .note { font-size: 11px; color: var(--dim); }
+/* how a figure is worked out is kept to two lines until it is asked for: a click opens the widget's notes */
+.widget .note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.widget.open .note { display: block; }
+.widget .note.cut { cursor: pointer; }
+/* the figures a race is run by are set larger than the rest */
+[data-w="next_stop"] .value, [data-w="pace"] .value, [data-w="tyre_life"] .value { font-size: clamp(28px, 16cqi, 46px); }
+[data-w="fuel_to_flag"] .value { font-size: clamp(24px, 12.5cqi, 40px); }
+#headline-chips { display: block; margin-top: 2px; }
+#headline-chips .chip { display: block; border: 0; padding: 0; line-height: 1.5; background: none; font-weight: 400; }
+#headline-chips button { margin-top: 4px; }
+
+/* the race as one line, start to flag, in laps */
+.race-line { position: relative; height: 56px; }
+.rl-rail { position: absolute; left: 0; right: 0; top: 22px; height: 12px; border-radius: 3px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
+.rl-rail i { position: absolute; top: 0; bottom: 0; background: var(--tyre); }
+.rl-rail i.bare { background: #6a6f79; }
+.rl-rail i.pit { width: 3px; margin-left: -1.5px; background: var(--ground); }
+.rl-rail b { position: absolute; inset: 0; }
+.rl-mark { position: absolute; top: 15px; height: 26px; width: 0; }
+.rl-mark.now { border-left: 2px solid var(--ink); margin-left: -1px; }
+.rl-mark.stop { border-left: 2px dashed var(--projection); margin-left: -1px; }
+.rl-mark.flag { border-left: 3px solid var(--ink); margin-left: -3px; }
+.rl-mark.flag.projected { border-left-color: var(--projection); }
+.rl-label { position: absolute; font-size: 12px; line-height: 14px; white-space: nowrap; color: var(--dim); }
+.rl-label.above { top: 0; } .rl-label.below { top: 42px; }
+.rl-label.now { color: var(--ink); font-weight: 600; }
+.rl-label.projected { color: var(--projection); }
 
 /* tyre colours, as on the game's own tyre markings */
 [data-tyre="soft"] { --tyre: #f0514b; }
@@ -159,10 +186,11 @@ main { flex: 1 0 auto; padding: 16px 18px 18px; display: flex; flex-direction: c
 .ring.large { min-width: 46px; height: 46px; border-width: 4px; font-size: 20px; }
 
 .tyres { gap: 8px; }
-.tyre-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: 1; }
-.tyre { display: flex; flex-direction: column; justify-content: center; border-radius: 8px; padding: 6px 12px; background: var(--ground); min-height: 64px; }
-.tyre span { font-size: 11px; letter-spacing: 0.1em; color: var(--ink); opacity: 0.75; }
-.tyre b { font-family: var(--display); font-size: clamp(36px, 14cqi, 68px); font-weight: 600; line-height: 1; }
+.tyre-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tyre { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; border-radius: 6px; padding: 4px 12px; background: var(--ground); min-height: 50px; }
+.tyre span { font-size: 12px; color: var(--ink); opacity: 0.75; }
+.tyre b { font-family: var(--display); font-size: clamp(30px, 11cqi, 56px); font-weight: 600; line-height: 1; }
+@container (max-width: 270px) { .tyre { justify-content: center; } .tyre span { display: none; } }
 .fitted { display: flex; align-items: center; gap: 10px; }
 .fitted-text { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.25; }
 .fitted-text b { font-weight: 600; }
@@ -243,6 +271,9 @@ main { flex: 1 0 auto; padding: 16px 18px 18px; display: flex; flex-direction: c
 .kv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; font-size: 13px; }
 .kv dt { color: var(--dim); }
 .kv dd { margin: 0; text-align: right; font-family: var(--display); font-size: 16px; font-weight: 600; }
+.kv dd.fastest { color: var(--fastest); }
+/* in a narrow tile what qualifies a figure goes under it, so the labels keep their width */
+@container (max-width: 280px) { .kv dd small { display: block; margin-left: 0; line-height: 1.2; } }
 .kv dd small { font-family: var(--body); font-size: 11px; font-weight: 400; color: var(--dim); margin-left: 4px; }
 .stint-bar { display: flex; height: 12px; gap: 2px; border-radius: 4px; overflow: hidden; }
 .stint-bar > div { background: var(--tyre); min-width: 3px; }
@@ -286,7 +317,7 @@ tr.best td.time { color: var(--fastest); }
 .widget.compact .scroll { max-height: 236px; }
 .widget.compact .extra { display: none; }
 table { width: 100%; border-collapse: collapse; }
-th { text-align: left; font-weight: 500; color: var(--dim); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; padding: 0 8px 6px 0; position: sticky; top: 0; background: var(--panel); z-index: 1; }
+th { text-align: left; font-weight: 500; color: var(--dim); font-size: 12px; padding: 0 8px 6px 0; position: sticky; top: 0; background: var(--panel); z-index: 1; }
 td { padding: 5px 8px 5px 0; border-top: 1px solid var(--line); white-space: nowrap; }
 td.time { font-family: var(--display); font-size: 19px; font-weight: 600; }
 tr.uncounted td.time, tr.uncounted td.num { color: var(--dim); }
@@ -603,6 +634,12 @@ dialog.review[open] { display: flex; flex-direction: column; }
         </div>
       </div>
 
+      <div class="widget" data-w="race_line">
+        <div class="eyebrow">The race, start to flag<span id="rl-done"></span></div>
+        <div class="race-line" id="rl"></div>
+        <div class="note" id="rl-note"></div>
+      </div>
+
       <div class="widget" data-w="laps_to_go">
         <div class="eyebrow" id="headline-label">Laps to go</div>
         <div class="big" id="laps-to-go">–</div>
@@ -619,10 +656,10 @@ dialog.review[open] { display: flex; flex-direction: column; }
       <div class="widget tyres" data-w="tyre_surface">
         <div class="eyebrow">Tyre surface, °C</div>
         <div class="tyre-grid">
-          <div class="tyre" id="ty-fl"><span>FRONT LEFT</span><b>–</b></div>
-          <div class="tyre" id="ty-fr"><span>FRONT RIGHT</span><b>–</b></div>
-          <div class="tyre" id="ty-rl"><span>REAR LEFT</span><b>–</b></div>
-          <div class="tyre" id="ty-rr"><span>REAR RIGHT</span><b>–</b></div>
+          <div class="tyre" id="ty-fl"><span>Front left</span><b>–</b></div>
+          <div class="tyre" id="ty-fr"><span>Front right</span><b>–</b></div>
+          <div class="tyre" id="ty-rl"><span>Rear left</span><b>–</b></div>
+          <div class="tyre" id="ty-rr"><span>Rear right</span><b>–</b></div>
         </div>
         <div class="fitted">
           <span id="ty-ring"></span>
@@ -707,7 +744,9 @@ dialog.review[open] { display: flex; flex-direction: column; }
         <div class="note" id="bs-note">Starts once there is a lap to beat: a lap that counts, driven from start to finish, or one you choose in Sessions.</div>
       </div>
 
-      <div class="widget" data-w="next_stop"><div class="eyebrow">Next stop</div><div class="value projection-text" id="s-stop">–</div><div class="note" id="s-stop-note"></div></div>
+      <div class="widget" data-w="next_stop"><div class="eyebrow">Next stop</div><div class="value projection-text" id="s-stop">–</div><div class="note" id="s-stop-note"></div><dl class="kv" id="ns-rows"></dl></div>
+
+      <div class="widget" data-w="pace"><div class="eyebrow">Last lap</div><div class="value" id="pc-last">–</div><div class="note" id="pc-against"></div><dl class="kv" id="pc-rows"></dl></div>
 
       <div class="widget" data-w="fuel_to_flag">
         <div class="eyebrow">Fuel to the flag</div>
@@ -717,7 +756,7 @@ dialog.review[open] { display: flex; flex-direction: column; }
       </div>
 
       <div class="widget" data-w="tyre_life">
-        <div class="eyebrow">Tyre life</div><div class="value" id="s-tyres">–</div><div class="note" id="s-tyres-note"></div>
+        <div class="eyebrow">Tyre life</div><div class="value" id="s-tyres">–</div><div class="note" id="s-tyres-note"></div><dl class="kv" id="tl-rows"></dl>
         <div class="life-row hidden" id="life-row">
           <span>A set lasts</span>
           <button class="small" type="button" id="life-down" aria-label="One lap fewer">−</button>
@@ -918,6 +957,7 @@ const WIDGETS = [
   { id: "practice", name: "Practice: stint length by compound", span: 12, modes: ["practice"] },
   { id: "qualifying", name: "Qualifying: best lap and runs", span: 7, modes: ["qualifying"] },
   { id: "beside", name: "Against the lap to beat, at this place", span: 12, modes: ["practice"] },
+  { id: "race_line", name: "The race, start to flag", span: 12, modes: ["race"] },
   { id: "laps_to_go", name: "Laps to go", span: 4, modes: ["race", "qualifying"] },
   { id: "tyre_surface", name: "Tyre surface", span: 5 },
   { id: "time_remaining", name: "Time remaining", span: 3, modes: ["race", "qualifying"] },
@@ -926,6 +966,7 @@ const WIDGETS = [
   { id: "stint_delta", name: "Stint delta", span: 7 },
   { id: "live_delta", name: "Live delta", span: 12 },
   { id: "next_stop", name: "Next stop", span: 3, modes: ["race"] },
+  { id: "pace", name: "Last lap and pace", span: 3, modes: ["race"] },
   { id: "fuel_to_flag", name: "Fuel to the flag", span: 3, modes: ["race"] },
   { id: "tyre_life", name: "Tyre life", span: 3, modes: ["race"] },
   { id: "stops_to_flag", name: "Stops to the flag", span: 3, modes: ["race"] },
@@ -946,13 +987,20 @@ const WIDGETS = [
 ];
 // each kind of session has its own arrangement, kept apart: what leads the page in practice is
 // not what leads it in a race. a race keeps the key it always had
-const LAYOUT_KEYS = { race: "layout.1", sprint: "layout.sprint.1", practice: "layout.practice.1", qualifying: "layout.qualifying.1" };
+// the race page was laid out afresh on 2026-12-06 and took a new key with it: an arrangement
+// saved before then was of another set of widgets
+const LAYOUT_KEYS = { race: "layout.2", sprint: "layout.sprint.1", practice: "layout.practice.1", qualifying: "layout.qualifying.1" };
 // a short race is its own kind of page: the place, the laps left and the delta, and none of
 // the fuel and tyre planning a long one needs. short is this many laps or minutes, or fewer
 const SPRINT_LAPS = 15, SPRINT_MS = 20 * 60000;
 // what leads on each kind of page, with widths; the rest follow in the usual order. on the
-// short-race page the rest start out hidden
+// race pages, long and short, the rest start out hidden
+const ONLY_FIRST = ["race", "sprint"];
 const MODE_FIRST = {
+  // the race drawn as a line; then what a race is run by, in the order it is asked: how far
+  // to go, how long, when to stop, how the last lap went; fuel and tyres; then the detail
+  race: [["race_line", 12], ["laps_to_go", 3], ["time_remaining", 3], ["next_stop", 3], ["pace", 3], ["fuel_to_flag", 3], ["tyre_life", 3], ["tyre_surface", 3], ["tyre_pad", 3],
+    ["live_delta", 12], ["stint_delta", 7], ["laps", 5], ["tyre_stints", 5], ["pit_stops", 7]],
   sprint: [["laps_to_go", 4], ["position", 4], ["time_remaining", 4], ["live_delta", 12], ["stint_delta", 7], ["laps", 5], ["last_lap", 3], ["fastest_lap", 3], ["current_lap", 3], ["fuel_level", 3], ["tyre_surface", 6], ["overall_average", 3], ["laps_completed", 3]],
   practice: [["practice", 12], ["beside", 12], ["tyre_pad", 5], ["tyre_surface", 7], ["stint_delta", 7], ["laps", 5], ["live_delta", 12]],
   qualifying: [["qualifying", 7], ["time_remaining", 5], ["laps_to_go", 4], ["tyre_pad", 4], ["tyre_surface", 4], ["live_delta", 12], ["stint_delta", 7], ["laps", 5]],
@@ -972,7 +1020,7 @@ function defaultLayout(mode = layoutMode()) {
   const first = new Map(MODE_FIRST[mode] || []);
   const mine = WIDGETS.filter((w) => allowed(w, mode));
   const ordered = [...[...first.keys()].map((id) => mine.find((w) => w.id === id)).filter(Boolean), ...mine.filter((w) => !first.has(w.id))];
-  return ordered.map((w) => ({ id: w.id, show: mode === "sprint" ? first.has(w.id) : w.show !== false, span: first.get(w.id) ?? w.span, compact: w.compact ?? null }));
+  return ordered.map((w) => ({ id: w.id, show: ONLY_FIRST.includes(mode) ? first.has(w.id) : w.show !== false, span: first.get(w.id) ?? w.span, compact: w.compact ?? null }));
 }
 function loadLayout(mode = layoutMode()) {
   let saved = [];
@@ -993,6 +1041,8 @@ function loadLayout(mode = layoutMode()) {
   });
   return layout;
 }
+// on a phone a tile of rows needs the whole width; a single figure does with half of it
+const PHONE_HALF = ["laps_to_go", "time_remaining", "position", "stops_to_flag"];
 function gridMode() {
   const width = $("grid").clientWidth || window.innerWidth;
   return width < 620 ? "narrow" : width < 980 ? "mid" : "wide";
@@ -1016,7 +1066,7 @@ function applyLayout() {
     if (reorder) grid.append(node);
     node.classList.toggle("hidden", !item.show);
     node.classList.toggle("compact", Boolean(item.compact));
-    const span = mode === "wide" ? item.span : mode === "mid" ? (item.span <= 2 ? 2 : item.span <= 6 ? 3 : 6) : (item.span <= 3 ? 1 : 2);
+    const span = mode === "wide" ? item.span : mode === "mid" ? (item.span <= 2 ? 2 : item.span <= 6 ? 3 : 6) : (item.span <= 2 || (item.span <= 3 && PHONE_HALF.includes(item.id)) ? 1 : 2);
     if (item.show) shown.push({ node, span: Math.min(span, columns) });
   }
   // rows are filled: whatever a row has to spare is shared out among its widgets, so hiding
@@ -1269,6 +1319,16 @@ function renderStint(state) {
   $("s-stop-note").textContent = !racing || !stint ? "" : stop ? `for ${stop.reason}: in at the end of lap ${stop.by_lap} at the latest, ${afterThis(stop.by_lap)}`
     : known && stint.final_lap != null ? `${[fuel?.last_lap != null ? "fuel" : "", tyres?.last_lap != null ? "tyres" : ""].filter(Boolean).join(" and ")} will reach the flag as things stand${tyres?.last_lap == null ? "; no tyre life entered" : ""}`
     : "needs a measured fuel use or a tyre life";
+  const stopRows = [], stopRow = (label, value, small) => { const dd = el("dd", "", value); if (small) dd.append(el("small", "", small)); stopRows.push(el("dt", "", label), dd); };
+  if (racing && stint) {
+    const to = (last) => stint.final_lap != null && last >= stint.final_lap ? "the flag" : `lap ${last}`;
+    if (fuel?.last_lap != null) stopRow("Fuel lasts to", to(fuel.last_lap));
+    stopRow("Tyres last to", tyres?.last_lap != null ? to(tyres.last_lap) : !set ? "not entered" : "no life given");
+    if (stint.stops_needed != null) stopRow("Stops to the flag", String(stint.stops_needed), "at least");
+    const model = state.stop_model || {};
+    if (model.base_ms != null) stopRow("A stop costs", `${(model.base_ms / 1000).toFixed(1)} s`, model.measured ? "measured" : "entered");
+  }
+  $("ns-rows").replaceChildren(...stopRows);
 
   // fuel
   setText("s-fuel", racing && fuel?.laps_in_tank != null ? `${fuel.laps_in_tank.toFixed(1)} laps` : "–", true);
@@ -1288,6 +1348,14 @@ function renderStint(state) {
   else if (tyres.last_lap != null) tyreNotes.push(`after this lap, of the ${life} you gave ${set.name}: change at the end of lap ${tyres.last_lap}`);
   if (set?.drop_ms != null) tyreNotes.push(`last 3 laps on this set ${seconds(set.drop_ms)} against its best 3${set.trend_ms_per_lap != null ? `, ${seconds(set.trend_ms_per_lap)} a lap over the set` : ""}`);
   $("s-tyres-note").textContent = tyreNotes.join("; ");
+  const lifeRows = [], lifeRow = (label, value, small) => { const dd = el("dd", "", value); if (small) dd.append(el("small", "", small)); lifeRows.push(el("dt", "", label), dd); };
+  if (set) {
+    lifeRow("Laps on this set", String(set.laps));
+    if (life != null) lifeRow("A set lasts", plural(life, "lap"));
+    if (racing && tyres.last_lap != null) lifeRow("Change by", `lap ${tyres.last_lap}`);
+    if (set.drop_ms != null) lifeRow("Last 3 to its best 3", seconds(set.drop_ms));
+  }
+  $("tl-rows").replaceChildren(...lifeRows);
   $("life-row").classList.toggle("hidden", !set || app.sample);
   if (document.activeElement !== $("life-input")) $("life-input").value = life ?? "";
   // a length the pace on these tyres points to, or failing that what earlier sets did. one tap, never applied unasked
@@ -1520,6 +1588,98 @@ function renderDelta(state) {
   $("sd-note").textContent = note;
 }
 
+// the last lap, and what it is set against
+function renderPace(state) {
+  const { pace, live, laps } = state, rows = [];
+  const row = (label, value, cls = "") => rows.push(el("dt", "", label), el("dd", cls, value));
+  setText("pc-last", lap(pace.last_ms));
+  $("pc-against").textContent = pace.last_ms == null ? "no lap that counts yet"
+    : pace.fastest_ms == null || pace.last_ms === pace.fastest_ms ? "the best of the laps recorded here" : `${signed(pace.last_ms - pace.fastest_ms)} s to the best here`;
+  if (pace.fastest_ms != null) row("Best", lap(pace.fastest_ms), "fastest");
+  if (pace.rolling_ms != null) row(`Average of the last ${pace.rolling_laps}`, lap(pace.rolling_ms));
+  if (pace.overall_ms != null) row(`Average of all ${pace.eligible_laps}`, lap(pace.overall_ms));
+  if (live?.current_lap_ms != null) row(`This lap, ${live.lap_count}`, lap(live.current_lap_ms, 1), "estimate");
+  row("Laps done", String(laps.length));
+  $("pc-rows").replaceChildren(...rows);
+}
+
+// the race as one line from the start to the flag, in laps: what was driven on which tyres,
+// the stops made, where the car is, the next stop and the flag. a timed race's flag is
+// where the projection puts it, and is amber like every projection
+function renderRaceLine(state) {
+  const { session, live, tyres, projection, stint } = state, host = $("rl"), note = $("rl-note");
+  const say = (text) => { host.replaceChildren(); host.classList.add("hidden"); note.textContent = text; $("rl-done").textContent = ""; };
+  const lapNow = live?.lap_count ?? tyres?.lap_in_progress ?? state.laps.length + 1;
+  const over = session.finished || session.status === "ended";
+  if (session.status === "not_started") return say("Drawn from the start of the race.");
+  if (session.warm_up) return say("A warm-up has no flag to be drawn towards.");
+  const projected = !over && !session.race_laps;
+  const total = over ? Math.max(state.laps.length, 1) : session.race_laps || projection?.at_pace?.total_at_flag;
+  if (!total) return say(session.duration_ms == null ? "No race length is known, so there is no flag to draw towards." : "Drawn once a lap has been timed and the flag's lap is projected.");
+  host.classList.remove("hidden");
+  note.textContent = "";
+  const at = (laps) => Math.min(1, Math.max(0, laps / total));
+  const part = tyres?.lap_fraction ?? (live?.current_lap_ms != null && projection?.pace_ms ? Math.min(0.99, live.current_lap_ms / projection.pace_ms) : 0);
+  const now = over ? 1 : at(lapNow - 1 + part);
+  $("rl-done").textContent = over ? "" : `${plural(Math.max(lapNow - 1, 0), "lap")} done of ${projected ? "about " : ""}${total}`;
+  const rail = el("div", "rl-rail"), pieces = [rail], labels = [];
+  const piece = (from, to, compound, title) => {
+    if (to <= from) return;
+    const node = el("i", compound ? "" : "bare");
+    if (compound) node.dataset.tyre = tyreKind(compound);
+    node.style.left = `${100 * from}%`;
+    node.style.width = `${100 * (to - from)}%`;
+    node.title = title;
+    rail.append(node);
+  };
+  const sets = (tyres?.sets || []).filter((set) => (set.run ?? 1) === (tyres.run ?? 1)).sort((a, b) => a.from_lap - b.from_lap);
+  const first = sets.length ? Math.min(now, at(sets[0].from_lap - 1)) : now;
+  piece(0, first, null, sets.length ? `Laps 1 to ${sets[0].from_lap - 1}: tyres not entered` : "Tyres not entered");
+  sets.forEach((set, index) => {
+    const to = index + 1 < sets.length ? at(sets[index + 1].from_lap - 1) : now;
+    piece(Math.min(now, at(set.from_lap - 1)), Math.min(now, to), set.compound, `${set.name}, from lap ${set.from_lap}: ${plural(set.laps, "lap")} done`);
+  });
+  // a hairline every ten laps: every fifty in a long race, every five or every lap in a short one
+  const every = total > 150 ? 50 : total > 30 ? 10 : total > 12 ? 5 : 1, step = 100 * every / total;
+  const lines = el("b");
+  lines.style.backgroundImage = `repeating-linear-gradient(to right, transparent 0, transparent calc(${step}% - 1px), rgba(20, 22, 26, 0.55) calc(${step}% - 1px), rgba(20, 22, 26, 0.55) ${step}%)`;
+  rail.append(lines);
+  const mark = (x, cls, title) => { const node = el("div", `rl-mark ${cls}`); node.style.left = `${100 * x}%`; if (title) node.title = title; pieces.push(node); };
+  for (const stop of state.stops || []) {
+    if ((stop.run ?? 1) !== (tyres?.run ?? 1) || stop.lap == null) continue;
+    const x = at(stop.lap - 1), node = el("i", "pit");
+    node.style.left = `${100 * x}%`;
+    node.title = `Stop at the end of lap ${stop.lap - 1}${stop.loss_ms != null ? `: ${(stop.loss_ms / 1000).toFixed(1)} s lost` : ""}`;
+    rail.append(node);
+    labels.push({ x, text: "stop", row: "below", rank: 1 });
+  }
+  const next = !over ? stint?.next_stop : null;
+  if (next) {
+    mark(at(next.by_lap), "stop", `In at the end of lap ${next.by_lap} at the latest, for ${next.reason}`);
+    labels.push({ x: at(next.by_lap), text: `Stop by lap ${next.by_lap}, ${next.reason}`, row: "below", cls: "projected", rank: 3 });
+  }
+  mark(1, projected ? "flag projected" : "flag", projected ? "Where the projection puts the flag" : "");
+  labels.push({ x: 1, text: over ? `Flag, ${plural(total, "lap")}` : projected ? `Flag, end of lap ${total}` : `Flag, lap ${total}`, row: "above", cls: projected ? "projected" : "", rank: 3 });
+  if (!over) {
+    mark(now, "now", "");
+    labels.push({ x: now, text: `Lap ${lapNow}`, row: "above", cls: "now", rank: 2 });
+  }
+  // a label begins at its mark in the first half of the line and ends at it in the second; where two
+  // would run into each other on one row, the one that matters less is left out
+  const width = host.clientWidth || 600, placed = [];
+  for (const label of labels.sort((a, b) => b.rank - a.rank)) {
+    const size = label.text.length * 6.6 + 8, px = label.x * width;
+    const box = label.x < 0.5 ? [px, px + size] : [px - size, px];
+    if (placed.some((other) => other.row === label.row && box[0] < other.box[1] && other.box[0] < box[1])) continue;
+    placed.push({ ...label, box });
+    const node = el("span", `rl-label ${label.row} ${label.cls || ""}`.trim(), label.text);
+    if (label.x < 0.5) { node.style.left = `${100 * label.x}%`; node.style.paddingLeft = "5px"; }
+    else { node.style.right = `${100 * (1 - label.x)}%`; node.style.paddingRight = "5px"; }
+    pieces.push(node);
+  }
+  host.replaceChildren(...pieces);
+}
+
 // fuel to the flag: what the rest of the race needs against what is in the tank
 
 function renderFuelFlag(state) {
@@ -1547,6 +1707,7 @@ function renderFuelFlag(state) {
     : `of reaching the flag${stint?.final_lap != null ? `, the end of lap ${stint.final_lap}` : ""}, on what is in the tank`;
   row("Needed to the flag", `${need.toFixed(1)} l`);
   row("In the tank", `${tank.toFixed(1)} l`);
+  if (fuel.laps_in_tank != null) row("Lasts", `${fuel.laps_in_tank.toFixed(1)} laps`);
   row("Using", `${fuel.per_lap.toFixed(2)} l`, "a lap");
   // the use per lap that would just reach the flag: worth showing when short, or with under two laps in hand
   if (fuel.target_per_lap != null && spare < 2 * fuel.per_lap) {
@@ -1559,7 +1720,7 @@ function renderFuelFlag(state) {
   }
   if (fuel.needed_one_more != null) {
     const more = tank - fuel.needed_one_more;
-    row("If the race runs a lap longer", more >= 0 ? `+${more.toFixed(1)} l` : `${(-more).toFixed(1)} l short`);
+    row("With a lap more", more >= 0 ? `+${more.toFixed(1)} l` : `${(-more).toFixed(1)} l short`);
   }
   $("ff-rows").replaceChildren(...rows);
 }
@@ -2125,7 +2286,7 @@ function render() {
     label.textContent = mode === "qualifying" ? "Laps you can still begin" : "Laps to go";
     big.textContent = String(at.laps_to_go);
     sub.replaceChildren(el("strong", "", mode === "qualifying" ? "this lap included" : `${at.total_at_flag} at the flag`), document.createTextNode(` ${paceText}`));
-    if (at.lap_in_progress_at_expiry) chips.push([`${at.laps_before_time_runs_out} before the time runs out, plus the lap in progress then`, true]);
+    if (at.lap_in_progress_at_expiry) chips.push([`${at.laps_before_time_runs_out} before time is up, then the lap under way`, true]);
     if (at.overrun_ms != null) chips.push([`last lap ends about ${Math.round(at.overrun_ms / 1000)} s after time is up`, true]);
     if (projection.fewest.laps_to_go !== projection.most.laps_to_go) chips.push([`${projection.fewest.laps_to_go} to ${projection.most.laps_to_go} across recent lap times`, true]);
     if (projection.stops_included) chips.push([`includes ${plural(projection.stops_included, "stop")} still to make, ${(at.pit_loss_ms / 1000).toFixed(0)} s in all`, true]);
@@ -2198,6 +2359,8 @@ function render() {
   setText("t-current", live?.current_lap_ms != null ? lap(live.current_lap_ms, 1) : "–", true);
   $("t-current-note").textContent = live ? `on lap ${live.lap_count}, estimate from packets` : "estimate from packets";
   setText("t-last", lap(pace.last_ms));
+  renderPace(state);
+  renderRaceLine(state);
   setText("t-rolling", lap(pace.rolling_ms));
   $("t-rolling-note").textContent = pace.rolling_laps ? `last ${plural(pace.rolling_laps, "lap")} of ${pace.rolling_window}` : "no counted laps yet";
   setText("t-overall", lap(pace.overall_ms));
@@ -2837,7 +3000,16 @@ app.layout = loadLayout();
 applyLayout();
 $("layout-button").onclick = () => { drawLayoutList(); $("layout-dialog").showModal(); };
 $("layout-reset").onclick = () => { app.layout = defaultLayout(); saveLayout(); };
-new ResizeObserver(() => applyLayout()).observe($("grid"));
+new ResizeObserver(() => { applyLayout(); if (app.state) renderRaceLine(app.state); }).observe($("grid"));
+// a note cut short at two lines says the rest when pointed at, and a click opens the widget's notes
+$("grid").addEventListener("pointerover", (event) => {
+  const note = event.target.closest?.(".note");
+  if (!note || note.closest(".widget.open")) return;
+  const cut = note.scrollHeight > note.clientHeight + 1;
+  note.classList.toggle("cut", cut);
+  if (cut) note.title = note.textContent; else note.removeAttribute("title");
+});
+$("grid").addEventListener("click", (event) => { const note = event.target.closest?.(".note"); if (note && (note.classList.contains("cut") || note.closest(".widget.open"))) note.closest(".widget").classList.toggle("open"); });
 watchForDrags();
 $("settings-open").onclick = openSettings;
 $("settings-button").onclick = openSettings;

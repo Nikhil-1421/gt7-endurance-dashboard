@@ -40,7 +40,7 @@ download, sign in to, and share laps through.
 | 4 | Lap traces saved for every lap | built, with the live delta, and run on the PS5; a view to compare two laps comes with step 7 |
 | 5 | Session types: lap races, every game mode, practice and qualifying | built and used for a league night in a lobby (2026-12-04); that night's recording read and what it showed fixed (2026-12-05); the lobby hand-over from qualifying to the race and the modes not yet driven still wait on recordings |
 | 6 | Tyres without typing | not started |
-| 7 | Home page, history and replay, traces, and the clean race dashboard | begun: the Sessions screen and a first two-lap comparison are built |
+| 7 | Home page, history and replay, traces, and the clean race dashboard | built but for other drivers' laps online (with step 8), penalties, and the rest of the home page; not yet driven on the PS5 |
 | 8 | Accounts and shared laps | not started |
 | 9 | Phone, tablet and desktop apps | not started |
 
@@ -69,7 +69,9 @@ Nikhil's notes of that night; it is his to change.
 5. The two items left in step 5: knowing the track before the first lap is over, and a
    warm-up split when the room moves to another track. Both built on 2026-12-05 (see
    step 5).
-6. Step 6, tyres without typing. Then the rest of step 7, then 8 and 9.
+6. Step 6, tyres without typing. Then the rest of step 7, then 8 and 9. He asked for
+   the race dashboard ahead of step 6 on 2026-12-05, and it was built the next day
+   (see step 7).
 
 More feedback from the night is still to come from testers, and may change this order.
 
@@ -735,7 +737,32 @@ the first league night, and are taken ahead of the rest (see "Next steps").
   The tracker means the laps on one set of tyres. Each row of the Stint delta table was
   labelled "stint 1", "stint 2", meaning the first and second lap on those tyres, which
   read as every lap being a stint; the label now says "tyre lap 1". Choosing the
-  reference lap by hand also belongs here.
+  reference lap by hand also belongs here. **Built on 2026-12-06**, for the page of a
+  race longer than 15 laps or 20 minutes:
+  - **The race, start to flag**, a new widget across the top: the race as one line in
+    laps, filled in the colour of the tyres driven on, a notch at each stop, a mark
+    where the car is, the next stop's lap and reason, and the flag (amber where it is
+    a projection). Laps and not time, so that the stop and the flag sit on one scale.
+  - Under it two rows of four: laps to go, time remaining, next stop, last lap; fuel
+    to the flag, tyre life, tyre surface, the tyre buttons. On a 1440 by 900 screen
+    those are all in view with the live delta beginning under them; before, the next
+    stop and the fuel were below the fold.
+  - **Last lap and pace** is a new tile (the last lap against the best, the rolling and
+    overall averages, the lap in progress, laps done). **Next stop** now also says how
+    far the fuel and the tyres each go, the stops still to make and what a stop
+    costs. **Tyre life** has its laps on the set, the life entered and the lap to
+    change by as rows. The six single tiles these replace are hidden to begin with.
+  - Every page: labels in sentence case; a note under a figure is kept to two lines,
+    said in full when pointed at and opened by a click; the tyre temperatures are
+    shorter tiles; on a phone a tile of rows takes the whole width.
+  - The race page's arrangement is kept under a new key, so everyone begins on the new
+    one; an arrangement of the race page saved earlier is not carried over.
+  - "Stint" is left meaning the laps on one set of tyres, as the Stint delta and Tyre
+    stints widgets use it. The project's first brief used it for a driver's time in
+    the car; that sense comes back with driver changes, which are not built.
+  - Tried in Chrome at 1440, 1024, 820 and 390 wide, on the sample race and by playing
+    his Interlagos and Nürburgring GP races and his practice session into the app.
+    Not seen in Safari, and not driven.
 - **Penalties and flags.** The game sends neither. The packet's flag field holds twelve
   known bits, all about the car (on track, paused, loading, in gear, turbo, rev limiter,
   handbrake, lights, ASM, TCS), and in the 144,771 packets of 2026-12-04 no other bit

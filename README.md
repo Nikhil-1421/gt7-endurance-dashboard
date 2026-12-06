@@ -176,6 +176,31 @@ says that something other than the game's telemetry is arriving. Neither has bee
 with SimHub itself yet: the tests and a trial run used a stand-in that holds the port
 and forwards.
 
+### The race page
+
+A race longer than 15 laps or 20 minutes opens on a page laid out for running it, with
+what a driver asks during a race above the fold of a laptop screen:
+
+- **The race, start to flag**: the whole race as one line, measured in laps. What has
+  been driven is filled in, in the colour of the tyres it was driven on (grey where
+  none were entered), with a notch at each stop made. A mark shows where the car is, a
+  dashed amber mark the lap the next stop is due by and what for, and the right-hand
+  end is the flag. In a timed race the flag's lap is where the projection puts it, and
+  is amber like every projection; in a race of a set number of laps it is the game's
+  and is plain. Nothing is drawn before the start, in a warm-up, or until a lap has
+  been timed.
+- Then four figures: **laps to go**, **time remaining**, the **next stop** (the lap,
+  what for, how far fuel and tyres each go, the stops still to make and what a stop
+  costs) and the **last lap** (against the best, with the averages, the lap in
+  progress and the laps done).
+- Then fuel and tyres: **fuel to the flag**, **tyre life**, the **tyre surface**
+  temperatures and the **tyres on the car** buttons.
+- Below those: the live delta, the stint delta beside the lap list, tyre stints and
+  pit stops.
+
+How a figure is worked out is still said under it, kept to two lines: point at a note
+to read all of it, or click it to open that widget's notes in full.
+
 ### Arranging the dashboard
 
 The dashboard is a grid of widgets, 12 columns across. **A widget is moved by
@@ -198,11 +223,14 @@ average on the set now fitted: no colour within 5 °C, blue when colder, red whe
 hotter, full colour 20 °C away. A fixed scale put every tyre in the same reddish part
 of it for a whole race. There is no colour until a lap has been seen whole.
 
-The default puts laps to go, the tyre surface temperatures and the time remaining on
-the first row, the tyre buttons beside the stint delta on the second, and everything
-else below. Hidden by default: current lap, rolling average, the pace calculator, the
-tyre sets table and the race rules tile. Whatever is hidden is still worked out and is
-one tick away.
+On the race page the single tiles for laps completed, last lap, overall average,
+fastest lap, fuel and fuel in the tank start out hidden, since the last lap, next
+stop and fuel tiles carry those figures; so do the place (it is in the header), stops
+to the flag, current lap, rolling average, the pace calculator, the tyre sets table
+and the race rules tile. Whatever is hidden is still worked out and is one tick away.
+The race page was laid out afresh on 2026-12-06 and starts everyone on the new
+arrangement once: an arrangement of the race page saved before then is not carried
+over. The short-race, practice and qualifying pages keep theirs.
 
 Tyres are coloured as the game marks them: soft red, medium yellow, hard white,
 intermediate green, heavy wet blue, the same for racing, sports and comfort tyres.
