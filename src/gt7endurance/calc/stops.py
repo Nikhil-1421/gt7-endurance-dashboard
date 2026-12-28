@@ -104,6 +104,47 @@ def fuel_range(fuel_now: float, capacity: float, per_lap: float | None, lap_in_p
 
 
 @dataclass(frozen=True)
+class StopFuel:
+    """what a stop is for, as far as fuel goes."""
+
+    # litres to leave the pits with: what the rest of the race takes, or a full tank
+    leave_with: float
+    # litres to put in to have that; 0 with enough on board
+    add: float
+    # what is on board at the stop
+    tank: float
+    reaches_flag: bool
+    # refuelling stops still to come after this one, each taken as a full tank
+    stops_after: int
+    # litres to leave with for one lap more than projected; None when no tank holds it
+    one_more: float | None
+
+
+def stop_fuel(fuel_now: float, capacity: float, per_lap: float | None, laps_to_go: int | None,
+              lap_fraction: float | None, in_pits: bool) -> StopFuel | None:
+    """the fuel to leave the pits with, stopping now or at the end of this lap.
+
+    laps_to_go counts the lap in progress. in the pits the stop is where the car
+    is. on the track it is a lap's end away, with the fuel this lap will still
+    burn gone. None when there is no lap to drive after the stop, or nothing to
+    work it out from.
+    """
+    if per_lap is None or per_lap <= 0 or laps_to_go is None or capacity <= 0:
+        return None
+    done = 0.0 if lap_fraction is None else min(max(lap_fraction, 0.0), 1.0)
+    laps = laps_to_go - (done if in_pits else 1)
+    tank = fuel_now if in_pits else max(0.0, fuel_now - per_lap * (1 - done))
+    if laps <= 0:
+        return None
+    needed = per_lap * laps
+    leave = min(needed, capacity)
+    more = needed + per_lap
+    return StopFuel(leave, max(0.0, leave - tank), tank, needed <= capacity,
+                    math.ceil(max(0.0, needed - capacity) / capacity),
+                    more if more <= capacity else None)
+
+
+@dataclass(frozen=True)
 class SetPace:
     # best average of DROP_WINDOW counted laps in a row on the set
     best_ms: Fraction | None

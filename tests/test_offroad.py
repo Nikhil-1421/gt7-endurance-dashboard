@@ -179,6 +179,7 @@ def test_a_database_from_before_opens_with_nothing_said_of_its_laps(tmp_path):
     raw = sqlite3.connect(path)
     raw.execute("alter table laps drop column off_road_ms")
     raw.execute("alter table laps drop column off_road_allowed")
+    raw.execute("alter table sessions drop column fuel_capacity")
     raw.execute("pragma user_version = 15")
     raw.commit()
     raw.close()

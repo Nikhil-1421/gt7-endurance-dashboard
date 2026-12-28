@@ -29,8 +29,8 @@ from gt7endurance.calc.pace import PaceChoice, PaceLap, PaceSummary
 from gt7endurance.calc.prediction import Prediction, RaceState, predict, predict_laps
 from gt7endurance.calc.scenarios import pace_range
 from gt7endurance.calc.stops import (
-    FuelLap, FuelRange, FuelUse, NextStop, TyreRange, fuel_range, fuel_use, next_stop, stop_loss,
-    tyre_range,
+    FuelLap, FuelRange, FuelUse, NextStop, StopFuel, TyreRange, fuel_range, fuel_use, next_stop,
+    stop_fuel, stop_loss, tyre_range,
 )
 from gt7endurance.sectors.map import SectorMap, slugify
 from gt7endurance.storage.store import PRACTICE, QUALIFYING, RACE, SessionConfig, Store
@@ -188,6 +188,25 @@ class StintOutlook:
     min_stops_left: int = 0
 
 
+@dataclass(frozen=True)
+class StopNow:
+    """what to do at the stop being made, or at one made at the end of this lap."""
+
+    # the car is in the pits for it: the panel is up unasked
+    open: bool
+    fuel: StopFuel | None
+    # what the fuel rests on, held from the way in so that it stands still in the pits
+    per_lap: float | None
+    # compounds to fit and why, by tracking/tyres.py
+    fit: tuple[str, ...]
+    why: str
+    # the tyres entered, or taken to have gone on, for this stop; and the lap they count from
+    chosen: object | None
+    from_lap: int
+    # what new tyres will be taken to be with nothing said, and why
+    taken: tuple[str, str] | None
+
+
 def lap_in_progress(store: Store, session_id: int) -> tuple[int, int]:
     """the run and the number of the lap being driven, by the last lap counter seen."""
     session = store.session(session_id)
@@ -264,6 +283,7 @@ class SessionTracker:
         self.config = session.config
         self.car_code = session.car_code
         self.track_id = session.track_id
+        self._fuel_capacity = session.fuel_capacity
         self.clock_mode = session.clock_mode
         self.clock.rate = clockrate.rate(session.clock_mode)
         self._track_detector = TrackDetector() if session.track_id is None else None
@@ -293,6 +313,9 @@ class SessionTracker:
             # picked up partway through: fuel above the last level stored means a stop was missed
             self._pits.resumed(self._fuel_last_known(session), session.tracker.lap_count)
         self._lane = PitLane()
+        # this visit to the pits: the car has stood in its box, and has then driven off
+        self._stood_in_pits = self._driven_off = False
+        self._stop_per_lap: float | None = None
         self.sector_map = calibrated_layouts()
         self._line = RacingLine.from_dict(session.racing_line) if session.racing_line else None
         self._sectors = None
@@ -687,6 +710,21 @@ class SessionTracker:
         """true from where the car leaves the track for the pits to where it rejoins."""
         return self._lane.in_pit
 
+    def _watch_the_box(self, speed_mps: float, in_pit: bool) -> None:
+        if not in_pit:
+            self._stood_in_pits = self._driven_off = False
+        elif speed_mps < 0.5:
+            self._stood_in_pits = True
+        elif self._stood_in_pits and speed_mps > OUT_OF_THE_PITS_MPS:
+            self._driven_off = True
+
+    @property
+    def at_a_stop(self) -> bool:
+        """in the pits, from the way in until the car is driven off at speed. the pit lane is
+        left later than that: only back on the racing line is it known to be behind."""
+        return self.in_pit and not self._driven_off and self.clock.status == RUNNING \
+            and self.config.mode == RACE and not self.warm_up
+
     @property
     def racing_line(self) -> RacingLine | None:
         return self._line
@@ -781,6 +819,7 @@ class SessionTracker:
             offset, index = self._line.locate(x, z, self._line_index)
             self._line_index = index
         was_in_pit = self._lane.in_pit
+        self._watch_the_box(p.speed_mps, was_in_pit)
         visit = self._lane.process(sample, offset, index)
         if self._gone_elsewhere(sample, offset):
             return
@@ -1249,6 +1288,9 @@ class SessionTracker:
             self.store.set_car(self.session_id, code, name, elapsed_ms)
             self.config = self.store.session(self.session_id).config
             self._notify(f"car: {name or f'unknown (code {code})'}")
+        if code > 0 and sample.packet.fuel_capacity != self._fuel_capacity:
+            self._fuel_capacity = sample.packet.fuel_capacity
+            self.store.set_fuel_capacity(self.session_id, self._fuel_capacity)
 
         if self._track_detector is None:
             return
@@ -2213,6 +2255,44 @@ class SessionTracker:
         if racing and outlook.prediction is not None:
             laps_to_go = outlook.prediction.race_additional_laps
         return self._stint(racing, laps_to_go, fuel_level, fuel_capacity)
+
+    def stop_now(self, outlook: Outlook, stint: StintOutlook, fuel_level: float | None,
+                 fuel_capacity: float | None) -> StopNow | None:
+        """the fuel to leave the pits with and the tyres to fit; None outside a race."""
+        if outlook.status != RUNNING or outlook.finished or self.config.mode != RACE \
+                or self.warm_up:
+            self._stop_per_lap = None
+            return None
+        at_it = self.at_a_stop
+        per_lap = stint.fuel_use.per_lap
+        if at_it:
+            # the line is often crossed in the pit lane, and the lap that ends there would
+            # move the figure while it is being read
+            if self._stop_per_lap is None:
+                self._stop_per_lap = per_lap
+            per_lap = self._stop_per_lap
+        else:
+            self._stop_per_lap = None
+        laps_to_go = None if outlook.prediction is None \
+            else outlook.prediction.race_additional_laps
+        fuel = None if fuel_level is None else stop_fuel(
+            fuel_level, fuel_capacity or 0.0, per_lap, laps_to_go, self.lap_fraction(), at_it)
+
+        run, current = lap_in_progress(self.store, self.session_id)
+        sets = [s for s in self.store.tyre_sets(self.session_id) if s.run == run]
+        # on the track the stop spoken of is at the end of this lap, whatever part of it is left
+        from_lap = self.lap_for_new_tyres() if at_it else current + 1
+        later = [s for s in sets if s.from_lap >= from_lap and s.from_lap > 1]
+        chosen = max(later, key=lambda s: s.from_lap, default=None)
+        before = tyre_rules.fitted([s for s in sets if s is not chosen], run, from_lap)
+        usable = self.settings.usable_tyres
+        left = stint.required_left
+        if left and chosen is not None:
+            left = tuple(code for code in left if code != chosen.compound)
+        last_lap = None if stint.tyres is None else stint.tyres.last_lap
+        fit, why = tyre_rules.to_fit(left, last_lap, stint.final_lap, usable)
+        return StopNow(at_it, fuel, per_lap, fit, why, chosen, from_lap,
+                       tyre_rules.assumed(usable, None if before is None else before.compound))
 
     def _stint(self, racing: bool, laps_to_go: int | None, fuel_level: float | None,
                fuel_capacity: float | None) -> StintOutlook:

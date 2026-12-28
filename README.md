@@ -538,7 +538,9 @@ in the pits can only make it fewer laps. For a timed race it also says the avera
 that would fit one lap more in, and the fuel that would take. The length typed is kept
 from one session to the next, so two sessions at a track can be set side by side. It
 is worked out by the tracker (`race_fuel` in `calc/stops.py`), with the same sum that
-counts the laps of a race in progress.
+counts the laps of a race in progress. For a session
+recorded since the size of the tank was kept, it also says how many fuel stops that is at
+least, from a full tank.
 
 While a session is being followed, **Make lap A the lap to beat** sets the live delta
 on the dashboard against that lap.
@@ -655,6 +657,28 @@ lap chosen in Sessions. Its corners are cut as in Sessions. Everything shown is 
 figure read from that lap's packets or from the game this instant; nothing says what
 to do. There is nothing to show off that lap's road or in the pit lane. Steering needs
 the long packet, on both laps.
+
+### What to do at a stop
+
+In a race, a panel comes up over the dashboard and on the phone page when the car leaves
+the track for the pits, and goes when it is driven off at speed. It says two things:
+
+- **Leave the pits with** so many litres: what the rest of the race takes at the fuel
+  used a lap, rounded up to a whole litre and with no other margin. Under it are how much
+  that is to add, how long it takes at the refuelling speed, and the figure if the race
+  runs a lap longer. It turns green once that much is on board. Where a full tank does not
+  reach the flag it says a full tank and how many fuel stops are still to come. The use a
+  lap is held from the way in, so the figure does not jump as the car crosses the line.
+- **The tyres to fit**: a compound the race requires and that has not been used. Failing
+  that, whether the set on the car lasts to the flag by the laps you gave it. With no rule
+  and no life given it says the choice is yours. The buttons are the compounds the race
+  allows; tap what goes on.
+
+**What to do at a stop**, in the next stop tile, opens the same panel on the track, for a
+stop at the end of the lap in progress. **Hide** puts it away for that stop.
+
+On the 40-minute race of 2026-12-07 it says 57 litres on the way in. The car left with
+65.2 and finished with 8.3, so the race took 56.9.
 
 ### Fuel to the flag
 
@@ -953,7 +977,7 @@ src/gt7endurance/tracking/
 src/gt7endurance/calc/
     pace.py         averages, fastest, which laps count
     prediction.py   remaining laps, required pace
-    stops.py        fuel range, tyre life, next stop
+    stops.py        fuel range, tyre life, next stop, the fuel to leave a stop with
     stint.py        stint delta: sectors against earlier in the stint, fade, stint length,
                     and the length practice points to
     scenarios.py    comparisons and what-ifs

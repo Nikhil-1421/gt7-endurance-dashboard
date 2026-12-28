@@ -4,6 +4,7 @@ everything here is read from storage. nothing is worked out that the session
 did not already hold, and nothing is changed.
 """
 
+import math
 import statistics
 from types import SimpleNamespace
 
@@ -265,7 +266,11 @@ def race_estimate(store: Store, session_id: int, race_ms: int | None = None,
         raise ValueError("this session has no lap whose fuel was measured")
     worked = race_fuel(found["average_ms"], found["fuel_per_lap"], race_ms, race_laps)
     under = worked.one_more_under_ms
+    tank = store.session(session_id).fuel_capacity
     return {
+        # refuelling stops at least, from a full tank; None where the tank's size was not kept
+        "tank": tank or None,
+        "stops": max(0, math.ceil(worked.fuel / tank) - 1) if tank else None,
         "session_id": session_id, "race_ms": race_ms, "race_laps": race_laps,
         "pace_ms": found["average_ms"], "counted": found["counted"],
         "per_lap": found["fuel_per_lap"], "fuel_laps": found["fuel_laps"],

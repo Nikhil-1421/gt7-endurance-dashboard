@@ -1278,6 +1278,8 @@ class Server:
         stint = session.stint(outlook, None if packet is None else packet.fuel_level,
                               None if packet is None else packet.fuel_capacity)
         names = tyre_rules.COMPOUNDS
+        stop_now = session.stop_now(outlook, stint, None if packet is None else packet.fuel_level,
+                                    None if packet is None else packet.fuel_capacity)
 
         def compound(lap) -> str | None:
             tyre_set = tyre_rules.fitted(tyre_sets, lap.run, lap.lap_number)
@@ -1555,6 +1557,29 @@ class Server:
                 "stops_needed": stint.stops_needed,
                 "fuel_stops": None if stint.fuel is None else stint.fuel.stops,
                 "tyre_stops": None if stint.tyres is None else stint.tyres.stops,
+            },
+            # what to do at a stop: the one being made, or one at the end of this lap
+            "stop_now": None if stop_now is None else {
+                "open": stop_now.open,
+                "per_lap": None if stop_now.per_lap is None else round(stop_now.per_lap, 3),
+                "fuel": None if stop_now.fuel is None else {
+                    "leave_with": round(stop_now.fuel.leave_with, 2),
+                    "add": round(stop_now.fuel.add, 2),
+                    "tank": round(stop_now.fuel.tank, 2),
+                    "reaches_flag": stop_now.fuel.reaches_flag,
+                    "stops_after": stop_now.fuel.stops_after,
+                    "one_more": None if stop_now.fuel.one_more is None
+                    else round(stop_now.fuel.one_more, 2)},
+                "fit": [{"compound": code, "name": names[code]} for code in stop_now.fit],
+                "why": stop_now.why,
+                "from_lap": stop_now.from_lap,
+                "chosen": None if stop_now.chosen is None else {
+                    "id": stop_now.chosen.id, "compound": stop_now.chosen.compound,
+                    "name": names[stop_now.chosen.compound],
+                    "from_lap": stop_now.chosen.from_lap, "assumed": stop_now.chosen.assumed},
+                "taken": None if stop_now.taken is None else {
+                    "compound": stop_now.taken[0], "name": names[stop_now.taken[0]],
+                    "why": stop_now.taken[1]},
             },
             # the game's race settings as entered, and where the race stands against them
             "settings": settings.as_dict(),

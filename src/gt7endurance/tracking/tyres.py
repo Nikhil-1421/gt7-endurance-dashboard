@@ -140,6 +140,31 @@ def assumed(usable: tuple, before: str | None) -> tuple[str, str] | None:
     return None
 
 
+# why a stop is, or is not, for tyres
+REQUIRED = "required"   # the race's rules have a compound still to be used
+WORN = "worn"           # the set on the car is not meant to last to the flag
+REACHES = "reaches"     # it is
+NOT_SAID = "not said"   # nobody has said how long a set lasts, or what is on the car
+
+
+def to_fit(required_left: tuple | None, last_lap: int | None, final_lap: int | None,
+           usable: tuple = ()) -> tuple[tuple, str]:
+    """what to fit at a stop, as compounds, and why; no compounds where none can be named.
+
+    a compound the rules still want comes first. otherwise it is the laps the
+    driver gave the set on the car against the laps to the flag. a worn set names a
+    compound only where the race allows a single one: which of several is the
+    driver's to say.
+    """
+    if required_left:
+        return tuple(required_left), REQUIRED
+    if last_lap is None or final_lap is None:
+        return (), NOT_SAID
+    if last_lap >= final_lap:
+        return (), REACHES
+    return (usable if len(usable) == 1 else ()), WORN
+
+
 def fitted(sets, run: int, lap_number: int):
     """the set a lap was run on: the latest one fitted at or before it in the same run.
 

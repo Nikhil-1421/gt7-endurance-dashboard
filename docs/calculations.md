@@ -410,6 +410,26 @@ lap 49 and there is no tyre limit, so the stop is at the end of lap 49, for fuel
 Stops to the flag is the larger of the refuelling stops and the tyre changes, since one
 stop can do both. It is a floor, not a plan.
 
+## Fuel to leave a stop with
+
+`stop_fuel` in `calc/stops.py`. With `u` litres a lap, `L` laps to go counting the one in
+progress, and `f` of that lap done:
+
+- in the pits the laps still to drive are `L - f`, and what is on board is the level now;
+- on the track the stop is at the end of this lap: `L - 1` laps, and the level less
+  `u × (1 - f)`.
+
+The litres to leave with are `u ×` those laps, or a full tank if that is less. The litres
+to add are that less what is on board, never below nothing. Past a full tank, the fuel
+stops still to come are the litres left over divided by the tank, rounded up. The panel
+rounds the figure up to a whole litre; nothing else is added to it.
+
+### Example M: Interlagos, 2026-12-07
+
+In on lap 14 of 28 with 97.3% of it driven, 4.062 l a lap and 43.0 l on board: 14.027 laps
+take 56.98 l, so 13.98 l to add. Shown as 57 litres. The car left with 65.17 l and crossed
+the line at the end with 8.3 l: 56.9 l used.
+
 ## Time lost at a pit stop
 
 A stop is spread over two laps. Its cost is their two times, less a normal lap each:

@@ -94,6 +94,27 @@ button { font: inherit; color: inherit; background: var(--ground); border: 1px s
 .pad-buttons button .rule { position: absolute; top: -7px; right: -2px; font-size: 9px; border-radius: 999px; padding: 0 5px; line-height: 1.5; background: var(--panel); border: 1px solid var(--line); color: var(--dim); }
 .pad-buttons button .rule.due { background: var(--ink); border-color: var(--ink); color: #14161a; font-weight: 600; }
 .pad-buttons button.on { border-color: var(--tyre); background: color-mix(in srgb, var(--tyre) 16%, var(--ground)); }
+.stop-now { border: 2px solid var(--projection); border-radius: 10px; background: var(--panel); padding: 12px 16px 14px; }
+.stop-now.hidden { display: none; }
+.stop-head { display: flex; align-items: center; gap: 12px; }
+.stop-head b { font-size: 13px; color: var(--projection); flex: 1; }
+.stop-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 12px 32px; margin-top: 4px; }
+.stop-cols h3 { margin: 0; font-size: 13px; font-weight: 500; color: var(--dim); }
+.stop-fuel { font-family: var(--display); font-weight: 700; font-size: 76px; line-height: 1; }
+.stop-fuel small { font-size: 0.32em; font-weight: 600; margin-left: 8px; }
+.stop-fuel.enough { color: var(--good); }
+.stop-tyres { font-family: var(--display); font-weight: 600; font-size: 32px; line-height: 1.1; margin: 4px 0; }
+.stop-cols p { margin: 4px 0 0; font-size: 14px; }
+.stop-rows { margin: 8px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; font-size: 13px; }
+.stop-rows dt { color: var(--dim); }
+.stop-rows dd { margin: 0; }
+.stop-picks { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.stop-picks button { min-height: 72px; min-width: 96px; flex: 1 1 96px; max-width: 150px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); color: var(--ink); cursor: pointer; }
+.stop-picks button.want { border: 2px solid var(--tyre); }
+.stop-picks button.on { border: 2px solid var(--tyre); background: color-mix(in srgb, var(--tyre) 22%, var(--ground)); }
+.stop-picks small { font-size: 11px; color: var(--dim); }
+.stop-picks small.tag-due { color: var(--ink); font-weight: 600; }
+.stop-picks button.undo { min-width: 0; flex: 0 1 auto; color: var(--dim); font-size: 13px; }
 /* tyre colours, as on the game's own tyre markings */
 [data-tyre="soft"] { --tyre: #f0514b; }
 [data-tyre="medium"] { --tyre: #ffd60a; }
@@ -136,6 +157,13 @@ button.small { padding: 8px 12px; font-size: 13px; }
 <div id="notice" class="hidden"></div>
 
 <div id="view" class="hidden" style="display: flex; flex-direction: column; gap: 12px;">
+  <section id="stop-now" class="stop-now hidden" aria-label="What to do at the pit stop">
+      <div class="stop-head"><b id="sn-title"></b><button class="small" type="button" id="sn-close">Hide</button></div>
+      <div class="stop-cols">
+        <div><h3>Leave the pits with</h3><div class="stop-fuel" id="sn-fuel">–</div><p id="sn-fuel-note"></p><dl class="stop-rows" id="sn-rows"></dl></div>
+        <div><h3>Tyres</h3><div class="stop-tyres" id="sn-tyres">–</div><p id="sn-tyres-note"></p><div class="stop-picks" id="sn-picks"></div></div>
+      </div>
+    </section>
   <div class="panel">
     <div class="eyebrow" id="headline-label">Laps to go</div>
     <div class="big" id="laps-to-go">–</div>
@@ -164,7 +192,7 @@ button.small { padding: 8px 12px; font-size: 13px; }
     <div class="note" style="font-size: 11px; color: var(--dim); margin-top: 4px;">Each sector against the same sector earlier on these tyres, in seconds. Green gained, yellow the same, red lost.</div>
   </div>
   <div class="tiles">
-    <div class="tile" data-race><div class="eyebrow">Next stop</div><div class="value amber-value" id="s-stop">–</div><div class="note" id="s-stop-note"></div></div>
+    <div class="tile" data-race><div class="eyebrow">Next stop</div><div class="value amber-value" id="s-stop">–</div><div class="note" id="s-stop-note"></div><button class="small" type="button" id="s-stop-open" style="margin-top: 6px;">What to do at a stop</button></div>
     <div class="tile" data-race><div class="eyebrow">Fuel to the flag</div><div class="value" id="ff-margin">–</div><div class="note" id="ff-note"></div></div>
     <div class="tile"><div class="eyebrow">Fuel in the tank</div><div class="value" id="s-fuel">–</div><div class="note" id="s-fuel-note"></div></div>
     <div class="tile" data-race><div class="eyebrow">Tyre life</div><div class="value" id="s-tyres">–</div><div class="note" id="s-tyres-note"></div></div>
@@ -264,6 +292,108 @@ async function act(command) {
   pad.errorUntil = Date.now() + 8000;
   refresh().catch(() => {});
 }
+// what the pit stop panel says. the same on the dashboard and the phone, held so by a test
+function stopWords(state) {
+  const stop = state.stop_now, fuel = stop.fuel, tyres = state.tyres, stint = state.stint, rules = state.rules;
+  const tankSize = state.live?.fuel_capacity || 100, l = (value) => `${value.toFixed(1)} l`;
+  // rounded up, so that the figure dialled in is never short of what was worked out
+  const dial = (value) => tankSize < 20 ? `${(Math.ceil(value * 10) / 10).toFixed(1)} l` : `${Math.ceil(value)} l`;
+  const on = tyres?.sets.find((set) => set.id === tyres.current_set_id), either = (list) => list.map((one) => one.name).join(" or ");
+  const flag = stint?.final_lap != null ? `the end of lap ${stint.final_lap}` : "the flag";
+  const said = { title: stop.open ? "In the pits" : "If you stop at the end of this lap", rows: [], enough: false };
+
+  if (!fuel) {
+    said.fuel = "–";
+    said.fuelNote = stop.per_lap == null ? "Fuel use is not measured yet: it takes two normal laps in a row."
+      : stint?.final_lap == null ? "Needs the length of the race and a lap time to work from." : "No lap is left to drive after this one.";
+  } else {
+    said.enough = fuel.add <= 0;
+    said.fuel = fuel.reaches_flag ? dial(fuel.leave_with) : `${fuel.leave_with.toFixed(0)} l`;
+    const rate = state.stop_model?.refuel_lps, over = fuel.tank - fuel.leave_with;
+    said.fuelNote = said.enough ? `${l(fuel.tank)} ${stop.open ? "on board" : "will be left"}: enough, with ${l(over)} to spare. Nothing to add.`
+      : `Add ${l(fuel.add)} to the ${l(fuel.tank)} ${stop.open ? "on board" : "that will be left"}${rate ? `, about ${(fuel.add / rate).toFixed(1)} s at ${rate} l/s` : ""}.`;
+    if (!fuel.reaches_flag) said.fuelNote += ` A full tank does not reach the flag: ${fuel.stops_after} more fuel ${fuel.stops_after === 1 ? "stop" : "stops"} after this one.`;
+    said.rows.push(["For", fuel.reaches_flag ? `${flag}, at ${stop.per_lap.toFixed(2)} l a lap` : `${(fuel.leave_with / stop.per_lap).toFixed(1)} laps at ${stop.per_lap.toFixed(2)} l a lap`]);
+    if (fuel.reaches_flag) said.rows.push(["If the race runs a lap longer", fuel.one_more == null ? "more than the tank holds" : dial(fuel.one_more)]);
+  }
+
+  const chosen = stop.chosen, guessed = chosen?.assumed === "same" || chosen?.assumed === "left";
+  if (chosen && !guessed) {
+    said.tyres = chosen.name;
+    said.tyresNote = `${chosen.assumed ? "Taken to be these by the race's rules" : "Entered"}, from lap ${chosen.from_lap}.${stop.why === "required" ? ` ${either(stop.fit)} still to be used in this race.` : ""}`;
+  } else if (stop.why === "required") {
+    said.tyres = `Fit ${either(stop.fit)}`;
+    said.tyresNote = "Required in this race and not used yet.";
+  } else if (rules?.required.length && rules.required_left == null) {
+    said.tyres = "Say what is on the car";
+    said.tyresNote = `${either(rules.required)} required in this race: whether it has been used is not known until the tyres are entered.`;
+  } else if (stop.why === "worn") {
+    said.tyres = stop.fit.length ? `Fit new ${either(stop.fit)}` : "New tyres";
+    said.tyresNote = `The set on the car is good to lap ${tyres.last_lap} by the ${tyres.life_laps} laps you gave it. The race goes to lap ${stint.final_lap}.`;
+  } else if (stop.why === "reaches") {
+    said.tyres = "No change needed";
+    said.tyresNote = `The set on the car is good to lap ${tyres.last_lap} by the ${tyres.life_laps} laps you gave it, and the race ends on lap ${stint.final_lap}.`;
+  } else {
+    said.tyres = "Your choice";
+    said.tyresNote = on ? `No rule asks for a change, and no life has been given for ${on.name}.` : "No rule asks for a change, and the tyres on the car have not been entered.";
+  }
+  if (guessed) said.tyresNote += ` New tyres went on and are taken to be ${chosen.name} again: tap which they are.`;
+  else if (!chosen && stop.taken) said.tyresNote += stop.taken.why === "same" ? " Tap what goes on if you change them." : ` With nothing tapped, new tyres are taken to be ${stop.taken.name}.`;
+  return said;
+}
+// the compounds to offer: what the race allows, or what is on the car's own kind, and any still required
+function stopCodes(state, family) {
+  const usable = state.settings?.usable_tyres || [], base = usable.length ? usable : [...FAMILIES[family], "IM", "W"];
+  return [...base, ...state.stop_now.fit.map((one) => one.compound).filter((code) => !base.includes(code))];
+}
+const stopView = { was: false, asked: false, hidden: false, key: "" };
+// the panel comes up by itself in the pits and goes when the car is driven off; on the track it
+// is opened by hand. hidden by hand, it stays hidden for that stop
+function renderStopNow(state) {
+  const stop = state.stop_now, host = $("stop-now");
+  if (stopView.was && !stop?.open) stopView.asked = stopView.hidden = false;
+  if (stop?.open && !stopView.was) stopView.hidden = false;
+  stopView.was = Boolean(stop?.open);
+  const shown = Boolean(stop) && !stopView.hidden && (stop.open || stopView.asked);
+  host.classList.toggle("hidden", !shown);
+  if (!shown) return false;
+  const said = stopWords(state);
+  $("sn-title").textContent = said.title;
+  // the unit in words: a figure and an l side by side read as another figure
+  const [figure, unit] = said.fuel.split(" ");
+  $("sn-fuel").replaceChildren(document.createTextNode(figure), ...(unit ? [el("small", "", "litres")] : []));
+  $("sn-fuel").classList.toggle("enough", said.enough);
+  $("sn-fuel-note").textContent = said.fuelNote;
+  $("sn-rows").replaceChildren(...said.rows.flatMap(([label, value]) => [el("dt", "", label), el("dd", "", value)]));
+  $("sn-tyres").textContent = said.tyres;
+  $("sn-tyres-note").textContent = said.tyresNote;
+  const on = state.tyres.sets.find((set) => set.id === state.tyres.current_set_id), { chosen, taken } = stop;
+  const codes = stopCodes(state, familyOf(chosen?.compound || on?.compound) || saved.get("family", "R")), wanted = new Set(stop.fit.map((one) => one.compound));
+  // rebuilt only when something on them changes, so a press is never lost to a refresh
+  const key = JSON.stringify([codes, [...wanted], stop.why, chosen, taken, stop.open, stop.from_lap]);
+  if (key === stopView.key) return true;
+  stopView.key = key;
+  const picks = codes.map((code) => {
+    const button = el("button", chosen?.compound === code ? "on" : !chosen && wanted.has(code) ? "want" : "");
+    button.type = "button";
+    button.dataset.tyre = tyreKind(code);
+    button.append(ring(code), el("small", "", NAMES[code]));
+    if (stop.why === "required" && wanted.has(code)) button.append(el("small", "tag-due", "must use"));
+    else if (!chosen && taken && taken.why !== "same" && taken.compound === code) button.append(el("small", "", "if not tapped"));
+    button.onclick = () => { if (familyOf(code)) saved.set("family", familyOf(code)); act(stop.open ? { cmd: "tyres", compound: code } : { cmd: "tyres", compound: code, from_lap: stop.from_lap }); };
+    return button;
+  });
+  if (chosen && !chosen.assumed) {
+    const undo = el("button", "undo", "Undo");
+    undo.type = "button";
+    undo.onclick = () => act({ cmd: "tyres_remove", tyre_set_id: chosen.id });
+    picks.push(undo);
+  }
+  $("sn-picks").replaceChildren(...picks);
+  return true;
+}
+$("sn-close").onclick = () => { stopView.hidden = stopView.was; stopView.asked = false; refresh().catch(() => {}); };
+$("s-stop-open").onclick = () => { stopView.asked = !stopView.asked; stopView.hidden = false; refresh().catch(() => {}); };
 function renderPad(tyres, session) {
   pad.tyres = tyres;
   pad.session = session;
@@ -527,10 +657,12 @@ function render(state) {
     $("ff-note").textContent = racing && fuel && fuel.per_lap == null ? "needs two normal laps in a row" : "";
   } else {
     const spare = live.fuel_level - need;
-    margin.textContent = spare >= 0 ? `+${spare.toFixed(1)} l` : `${(-spare).toFixed(1)} l short`;
+    margin.textContent = spare >= 0 ? `${spare.toFixed(1)} l spare` : `${(-spare).toFixed(1)} l short`;
     margin.classList.add("estimate", spare >= 0 ? "good-text" : "bad-text");
     $("ff-note").textContent = `needs ${need.toFixed(1)} l${spare < 0 && fuel.target_per_lap != null ? `; no stop if under ${fuel.target_per_lap.toFixed(2)} l a lap` : ""}`;
   }
+  renderStopNow(state);
+  $("s-stop-open").classList.toggle("hidden", !state.stop_now);
   renderPad(state.tyres, session);
   renderDelta(state.stint_delta);
 

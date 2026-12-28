@@ -14,7 +14,7 @@ from gt7endurance.tracking.clock import ClockState, wall_clock_ms
 from gt7endurance.tracking.laps import LapEvent, TrackerState
 from gt7endurance.tracking.trace import FIRST as TRACE_FIRST, LapTrace
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 MAX_DURATION_MS = 24 * 60 * 60 * 1000
 MAX_RACE_LAPS = 2000
 # what a session is for. a race has a flag to reach; practice and qualifying are made of
@@ -160,6 +160,11 @@ _OFF_ROAD = """
     alter table laps add column off_road_allowed integer not null default 0;
 """
 
+# how much the car's tank holds, as the game says; null until a packet has said it
+_TANK = """
+    alter table sessions add column fuel_capacity real;
+"""
+
 _MIGRATIONS = {
     1: """
         alter table sessions add column car_code integer;
@@ -206,6 +211,7 @@ _MIGRATIONS = {
     13: _POSITION,
     14: _ASSUMED,
     15: _OFF_ROAD,
+    16: _TANK,
 }
 
 
@@ -267,6 +273,8 @@ class StoredSession:
     # the lap that sectors and distance from the line are measured against
     racing_line: dict | None = None
     created_wall_ms: int | None = None
+    # litres the car's tank holds; 0 for a car that has none
+    fuel_capacity: float | None = None
 
 
 @dataclass(frozen=True)
@@ -361,7 +369,7 @@ class Store:
         version = self._db.execute("pragma user_version").fetchone()[0]
         if version == 0:
             self._db.executescript(_SCHEMA + _TRACES + _RACE_LAPS + _MODE + _CONDITIONS
-                                   + _POSITION + _ASSUMED + _OFF_ROAD)
+                                   + _POSITION + _ASSUMED + _OFF_ROAD + _TANK)
             version = SCHEMA_VERSION
         while version in _MIGRATIONS:
             self._db.executescript(_MIGRATIONS[version])
@@ -457,6 +465,11 @@ class Store:
             )
             self._event(session_id, elapsed_ms, "car_identified",
                         {"car_code": car_code, "name": name})
+
+    def set_fuel_capacity(self, session_id: int, litres: float) -> None:
+        with self._db:
+            self._db.execute("update sessions set fuel_capacity = ? where id = ?",
+                             (litres, session_id))
 
     def set_track(self, session_id: int, track_id: int, name: str | None, payload: dict,
                   elapsed_ms=None) -> None:
@@ -1105,5 +1118,5 @@ class Store:
             tyre_life=json.loads(row["tyre_life"]),
             race_settings=json.loads(row["race_settings"]),
             racing_line=json.loads(row["racing_line"]) if row["racing_line"] else None,
-            created_wall_ms=row["created_wall_ms"],
+            created_wall_ms=row["created_wall_ms"], fuel_capacity=row["fuel_capacity"],
         )
