@@ -62,7 +62,10 @@ def main() -> None:
         assert b'name="gt7-local"' in get("/"), "the dashboard page is not being served"
 
         stream = urllib.request.urlopen(URL + "/events", timeout=30)
-        assert next_message(stream, "hello")["running_session"] is None
+        hello = next_message(stream, "hello")
+        assert hello["running_session"] is None and hello["by_itself"], hello
+        # opened and left alone it looks for a console, and says so
+        assert next_message(stream, "watching")["console"] is None
         post("/command", {"cmd": "new", "ip": "127.0.0.1", "minutes": 1})
         state = next_message(stream, "state")
         assert state["session"]["status"] == "not_started", state["session"]

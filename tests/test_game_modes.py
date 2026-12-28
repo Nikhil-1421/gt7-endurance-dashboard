@@ -164,7 +164,8 @@ def test_a_session_begun_on_lap_2_joins_the_race_at_lap_3(tmp_path):
 
     (started,) = events(store, session.session_id, "session_started")
     assert started == {"trigger": "joined_under_way", "packet_id": 99670,
-                       "transition_observed": True, "lap_count": 2}
+                       "transition_observed": True, "lap_count": 2,
+                       "laps_before": 2, "last_lap_ms": 98908}
     assert session.joined_on_lap == 2
     laps = store.laps(session.session_id)
     # lap 2 has the game's own time and was not seen whole; lap 3 was, every packet of it
@@ -320,7 +321,7 @@ def test_a_night_of_races_is_followed_with_the_tracker_started_once(tmp_path):
     assert [(l["number"], l["position"]) for l in second["laps"]] == [(1, 2)]
     texts = notices(said)
     assert any("race over: session 1 ended with 2 laps" in n for n in texts)
-    assert any("laps with no race on: recorded as a warm-up" in n for n in texts)
+    assert any("laps with no race on: recorded as laps" in n for n in texts)
     assert any("a race is forming: the warm-up, session 2, ended with 2 laps" in n for n in texts)
 
 

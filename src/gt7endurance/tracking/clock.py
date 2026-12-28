@@ -107,10 +107,14 @@ class SessionClock:
         self._anchor_ns -= by_ms * 1_000_000
         self._state = replace(self._state, started_wall_ms=self._state.started_wall_ms - by_ms)
 
-    def end(self) -> None:
+    def end(self, at_wall_ms: int | None = None) -> None:
+        """end now, or as of a moment gone by: when the car was last on the road."""
         if self.status != RUNNING:
             raise RuntimeError(f"cannot end a clock that is {self.status}")
-        self._state = replace(self._state, ended_elapsed_ms=self.real_elapsed_ms())
+        elapsed = self.real_elapsed_ms()
+        if at_wall_ms is not None:
+            elapsed = min(elapsed, max(0, at_wall_ms - self._state.started_wall_ms))
+        self._state = replace(self._state, ended_elapsed_ms=elapsed)
 
     def real_elapsed_ms(self, at_ns: int | None = None) -> int | None:
         """real time since the start, now or at a given monotonic timestamp."""

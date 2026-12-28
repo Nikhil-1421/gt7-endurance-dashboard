@@ -27,39 +27,44 @@ A small window appears and the dashboard opens in your browser. The window is th
 app: closing the browser tab does not stop anything, and *Open dashboard* brings it
 back.
 
-## 3. Track a race
+## 3. Drive
 
-1. Start GT7 and go to your race.
-2. On the dashboard press **Find my PS5**. If it is not found, type the console's
-   address: on the PS5 it is under Settings, Network, Connection Status, View
-   Connection Status.
-3. Enter the race length in hours and minutes for a timed race. For a race of a set
-   number of laps, leave it at zero: the game tells the app how many laps the race is.
-   The race's settings (required tyres, refuelling speed, pit stops) are optional and
-   sharpen the projections.
-4. Press **Start tracking** before the race starts. The clock starts itself when the
-   race does, and the car and track are read from the game. If the race is already
-   running, the app joins it when the next lap begins.
-5. **Phone** shows an address and a code for following the race on a phone on the same
+1. Turn on the PS5 and start GT7. The tracker looks for the console by itself and says
+   when it has found it. If it does not, type the console's address in the box: on the
+   PS5 it is under Settings, Network, Connection Status, View Connection Status. It is
+   remembered for next time.
+2. Drive. A session starts by itself when your car is on the road. The car, the track and
+   the length of a race of laps are read from the game, and a race is told from other
+   laps.
+3. Tap the tyres you are on, since the game does not say. For a timed race, type how long
+   it is when the page asks: the game does not say that either.
+4. **Phone** shows an address and a code for following the race on a phone on the same
    Wi-Fi, and for picking tyres in the pits.
+
+There is nothing to end. A night of races is followed one after another, and a session is
+closed an hour after the car was last on the road. **End session** closes it sooner.
+
+**Set up by hand**, on the opening page, is the full form: a race with its length, tyres
+and settings entered beforehand, or a practice or qualifying session.
 
 ## If you use SimHub, or anything else that reads GT7
 
 The game sends its telemetry to one port, and only one program on a computer can
 receive it. If SimHub is running, the tracker gets nothing, and says so at the top of
-the dashboard. Both can run together:
+the page. Both can run together:
 
 1. In SimHub, open the settings for Gran Turismo 7 and turn on **UDP forwarding**, to
    address `127.0.0.1` and port `33741`.
 2. Start SimHub first, with Gran Turismo 7 chosen, so that it is the one receiving.
-3. In the tracker, press **Listen on port 33741** in the message at the top; or, on the
-   start screen, set **Telemetry comes** to **through another program (SimHub)** before
-   pressing **Start tracking**. The PS5's address is not needed.
+3. In the tracker, press **Listen on port 33741**, which it offers when it finds another
+   program receiving the telemetry. It is remembered for next time, and the PS5's address
+   is not needed.
 
 The tracker then takes whatever SimHub passes on. If SimHub is closed, the header says
 there is no data on that port; it carries on by itself when SimHub is back. If another
-program is already using port 33741, choose another number in both places. Without
-SimHub, set **Telemetry comes** back to **straight from the PS5**.
+program is already using port 33741, choose another number in SimHub, and in the tracker
+under **Set up by hand**, **Telemetry comes**. Without SimHub, press **Listen to the PS5
+itself** and type the console's address.
 
 ## A newer download
 
@@ -77,7 +82,8 @@ its small window or from Task Manager, before the newer is opened again.
 
 - The computer is kept awake while a session runs. Closing a laptop's lid still puts
   it to sleep.
-- Quitting does not end a session. Open the app again and it carries on.
+- Quitting does not end a session. Open the app again within the hour and it carries on;
+  a timed race with time left carries on however long it was.
 - Sessions and recordings are kept on your computer, in *GT7 Endurance Tracker* under
   `~/Library/Application Support` on a Mac and under `%APPDATA%` on Windows.
 - Once a day the app asks GitHub whether there is a newer list of cars and tracks. It
@@ -86,11 +92,11 @@ its small window or from Task Manager, before the newer is opened again.
   at the top of the dashboard.
 - Only one PlayStation is followed at a time.
 - Timed races and races of a set number of laps are both followed.
-- **Practice** and **Qualifying**, chosen at the top of the start screen, are sessions
-  of their own. Practice suggests a stint length for each tyre compound and you decide
-  it; the race in the same car at the same track is then offered what practice found.
-  Qualifying shows your best lap and each run. Both end with **Track the race**, which
-  starts the race session without anything being typed again.
+- Laps with no race on show both what practice needs (how long each compound lasts, with a
+  stint length to decide on) and what qualifying needs (your best lap and each run). Press
+  **practice** or **qualifying** above them to see one of the two, then or later in
+  **Sessions**. The race in the same car at the same track is offered what practice found.
+- If a time trial is taken for a race, press **This is not a race**.
 - If you restart a race from the pause menu, the app ends the session it was recording
   and waits for the new start with the same settings.
 

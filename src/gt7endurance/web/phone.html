@@ -538,7 +538,7 @@ function render(state) {
     $("car").textContent = "GT7 Endurance Tracker";
     $("track").textContent = "";
     pill("", "no session");
-    notice("The tracker is running but no session is open. Start one in the app on the Mac.");
+    notice("No session yet. One starts by itself when you drive, if the tracker has found the PS5; its page on the computer says.");
     return;
   }
   notice("");
@@ -561,18 +561,18 @@ function render(state) {
   $("headline-label").textContent = "Laps to go";
   // practice and qualifying have no race to count down: the tiles about the flag go
   const mode = session.mode || "race";
-  for (const tile of document.querySelectorAll("[data-race]")) tile.classList.toggle("hidden", mode !== "race");
+  for (const tile of document.querySelectorAll("[data-race]")) tile.classList.toggle("hidden", mode !== "race" || Boolean(session.warm_up));
   $("time-left").closest(".panel").classList.toggle("hidden", mode === "practice");
   const stintNow = state.practice ? state.practice.stints.find((stint) => stint.current) : null;
   const best = state.qualifying ? state.qualifying.best : null;
   $("headline-label").textContent = mode === "practice" ? "Laps in this stint" : mode === "qualifying" ? "Laps you can still begin" : "Laps to go";
   if (best) chips.push(`best lap ${lap(best.ms)}, run ${best.run}`);
   if (session.status === "not_started") {
-    $("headline-label").textContent = session.on_grid ? "On the grid" : mode === "race" ? "Waiting for the race to start" : "Waiting for the car to be on track";
+    $("headline-label").textContent = session.on_grid ? "On the grid" : session.by_itself ? "Ready" : mode === "race" ? "Waiting for the race to start" : "Waiting for the car to be on track";
     big.textContent = "–";
     sub.textContent = session.on_grid ? "The clock starts by itself when the race does." : mode === "race" ? "The clock starts when the lap counter goes from 0 to 1." : "Recording starts when the car leaves the pits.";
   } else if (session.warm_up && session.status === "running") {
-    $("headline-label").textContent = "Warm-up";
+    $("headline-label").textContent = session.named === "practice" ? "Practice" : session.named === "qualifying" ? "Qualifying" : "Laps";
     big.textContent = String(laps.length);
     big.style.color = "var(--ink)";
     sub.textContent = "Laps with no race on. The race is followed by itself when its grid forms.";

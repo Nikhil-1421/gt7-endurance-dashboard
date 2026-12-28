@@ -242,7 +242,7 @@ class Dashboard:
 def test_the_app_tracks_a_session_for_a_browser_and_keeps_it_when_the_tab_is_closed(tmp_path):
     port = free_port()
     env = {**ENV, "GT7_DATA_DIR": str(tmp_path / "data folder"), "GT7_PORT": str(port),
-           "GT7_NO_BROWSER": "1", "GT7_NO_WINDOW": "1"}
+           "GT7_NO_BROWSER": "1", "GT7_NO_WINDOW": "1", "GT7_BY_HAND": "1"}
     console = subprocess.Popen([sys.executable, str(ROOT / "tests" / "fake_console.py"), "1"],
                                env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     app = subprocess.Popen([sys.executable, "-m", "gt7endurance"], env=env, text=True,
@@ -300,6 +300,53 @@ def test_the_app_tracks_a_session_for_a_browser_and_keeps_it_when_the_tab_is_clo
         app.wait(timeout=10)
         console.wait(timeout=10)
     assert (tmp_path / "data folder" / "data" / "sessions.db").exists()
+
+
+@pytest.mark.skipif(not (port_free(33739) and port_free(33740)),
+                    reason="the telemetry ports are in use on this machine")
+def test_opened_and_driven_the_app_makes_a_session_and_picks_it_up_when_opened_again(tmp_path):
+    port, folder = free_port(), tmp_path / "data folder"
+    # the console it listened to last time
+    (folder / "data").mkdir(parents=True)
+    (folder / "data" / "console.json").write_text('{"ip": "127.0.0.1"}')
+    env = {**ENV, "GT7_DATA_DIR": str(folder), "GT7_PORT": str(port),
+           "GT7_NO_BROWSER": "1", "GT7_NO_WINDOW": "1", "GT7_NO_UPDATE": "1"}
+    url = f"http://127.0.0.1:{port}"
+
+    def opened():
+        app = subprocess.Popen([sys.executable, "-m", "gt7endurance"], env=env, text=True,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        deadline = time.monotonic() + 20
+        while already_running(port) is None:
+            assert app.poll() is None, app.stderr.read()
+            assert time.monotonic() < deadline, "the app did not start serving"
+            time.sleep(0.1)
+        return app
+
+    app, console = opened(), None
+    try:
+        tab = Dashboard(url)
+        assert tab.read(lambda m: m["type"] == "hello")["by_itself"]
+        assert tab.read(lambda m: m["type"] == "watching" and m["status"] == "silent")
+        console = subprocess.Popen([sys.executable, str(ROOT / "tests" / "fake_console.py"), "1"],
+                                   env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # nothing is sent to the tracker from here on
+        state = tab.read(lambda m: m["type"] == "state" and len(m["laps"]) >= 2)
+        assert state["session"]["by_itself"] and state["session"]["car"] == "AMG GT3 '20"
+        tab.close()
+        app.terminate()
+        app.wait(timeout=10)
+
+        app = opened()
+        tab = Dashboard(url)
+        later = tab.read(lambda m: m["type"] == "state" and len(m["laps"]) > len(state["laps"]))
+        assert later["session"]["id"] == state["session"]["id"]
+        tab.close()
+    finally:
+        app.terminate()
+        if console is not None:
+            console.terminate()
+        app.wait(timeout=10)
 
 
 def test_a_different_build_still_running_is_asked_to_make_way_and_an_old_one_is_reported():

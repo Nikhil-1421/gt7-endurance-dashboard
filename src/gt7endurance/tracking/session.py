@@ -97,6 +97,7 @@ SILENCE_EVENT_NS = 1_000_000_000
 ASLEEP_MS = 2_000
 TOUCH_INTERVAL_NS = 5_000_000_000
 
+BY_THE_DRIVER = "said by the driver"
 START_ON_LAP_COUNTER = "lap_counter_0_to_1"
 START_MANUAL = "manual"
 START_UNDER_WAY = "joined_under_way"
@@ -109,6 +110,7 @@ STANDING, ROLLING, FROM_PITS = "standing", "rolling", "from the pits"
 # why a session follows another by itself, where what it follows was not its own race
 RACE_OVER, ANOTHER_CAR, CAR_CHANGED = "race over", "warm-up in another car", "another car"
 ANOTHER_TRACK = "another track"
+WARM_UP_OVER = "race after a warm-up"
 AFTER_A_RACE = (RACE_OVER, ANOTHER_CAR, CAR_CHANGED, ANOTHER_TRACK)
 # a session's laps have a racing line. this far from it for this many packets, five seconds,
 # out of the pit lane, the car is on another road: the room has moved
@@ -485,13 +487,13 @@ class SessionTracker:
         return max(waiting, default=lap)
 
     def between_runs(self) -> bool:
-        """practice and qualifying: a run is over and the next has not begun.
+        """laps with no race on: a run is over and the next has not begun.
 
         the game's lap counter is back at 0 after a run of more than its lap out
         of the pits, or the car has left the road after one. tyres picked now
         are the ones going on for the next run, not a change to the run behind.
         """
-        if self.config.mode == RACE or self.clock.status != RUNNING:
+        if self.racing or self.clock.status != RUNNING:
             return False
         state = self.laps.state
         back_in = state.reset_from is not None and state.reset_from > 1 and state.lap_count == 0
@@ -552,8 +554,8 @@ class SessionTracker:
             raise ValueError(f"tyre set {tyre_set_id} is not in this session")
         self.store.remove_tyre_set(tyre_set_id, self.clock.real_elapsed_ms())
 
-    def end(self) -> None:
-        self.clock.end()
+    def end(self, at_wall_ms: int | None = None) -> None:
+        self.clock.end(at_wall_ms)
         self.store.save_clock(self.session_id, self.clock.state, "session_ended",
                               self.clock.real_elapsed_ms())
 
@@ -612,7 +614,7 @@ class SessionTracker:
                 self.superseded = True
                 self.on_race_start(self, sample)
                 return
-        if self.config.mode == RACE and not self.warm_up:
+        if self.racing:
             self._read_race_length(sample.packet)
         if self.clock.status == NOT_STARTED:
             self._identify(sample, None)
@@ -722,7 +724,7 @@ class SessionTracker:
         """in the pits, from the way in until the car is driven off at speed. the pit lane is
         left later than that: only back on the racing line is it known to be behind."""
         return self.in_pit and not self._driven_off and self.clock.status == RUNNING \
-            and self.config.mode == RACE and not self.warm_up
+            and self.racing
 
     @property
     def racing_line(self) -> RacingLine | None:
@@ -854,7 +856,7 @@ class SessionTracker:
             and not sample.packet.loading
         self._elsewhere = self._elsewhere + 1 + sample.missed_before if far else 0
         if self._elsewhere < ELSEWHERE_PACKETS or self.on_new_grid is None \
-                or (self.config.mode == RACE and not self.warm_up):
+                or self.racing:
             return False
         self.another_track = self.superseded = True
         self.on_new_grid(self, sample)
@@ -1060,7 +1062,7 @@ class SessionTracker:
         if self._off_road_ns is None:
             return False
         since, latest = self._off_road_ns
-        return self.clock.status == RUNNING and self.config.mode == RACE and not self.warm_up \
+        return self.clock.status == RUNNING and self.racing \
             and latest - since >= LEFT_THE_RACE_NS
 
     def _start_kind(self, packet=None) -> str:
@@ -1086,6 +1088,9 @@ class SessionTracker:
     def _race_begins(self, packet, kind: str | None) -> bool:
         """whether the lap 1 that begins on this packet is a race's, by what the game shows.
 
+        a car on the move from the first is no sign of one in a session the driver has said
+        is not a race.
+
         a race of a set number of laps says so itself. so does a start from a
         grid, a lap clock already running at the line, and a car that has been
         moving ever since the game put it on the road: a car leaving the pits
@@ -1093,7 +1098,8 @@ class SessionTracker:
         """
         return packet.total_laps > 0 or kind == STANDING \
             or self.before_the_line_ms(packet) is not None \
-            or (kind == ROLLING and self._arrived and not self._stood and not self._last_stood)
+            or (kind == ROLLING and self._arrived and not self._stood and not self._last_stood
+                and not (self.warm_up and self._said_by_the_driver()))
 
     def _is_race(self, packet, kind: str | None) -> bool:
         """whether laps that begin now are a race, in a session set up for one.
@@ -1106,6 +1112,10 @@ class SessionTracker:
             return True
         given = self.config.duration_ms is not None or self.config.race_laps is not None
         return given and self._length_means_race and kind != FROM_PITS
+
+    def _said_by_the_driver(self) -> bool:
+        taken = self.store.last_event(self.session_id, "taken_as")
+        return taken is not None and taken.payload.get("why") == BY_THE_DRIVER
 
     def _take_as(self, what: str, why: str) -> None:
         self.warm_up = what == "warm_up"
@@ -1120,8 +1130,37 @@ class SessionTracker:
 
     def take_as_race(self) -> None:
         """the driver says these laps are the race after all."""
-        if self.warm_up:
-            self._take_as("race", "said by the driver")
+        if not self.warm_up:
+            return
+        self._take_as("race", BY_THE_DRIVER)
+        if self.joined_on_lap is not None and self.laps.state.run == 1 \
+                and self.store.last_event(self.session_id, "clock_estimated") is None:
+            # joined with nothing to say it was a race: its clock began long before
+            self._estimate_clock(self.store.last_event(self.session_id, "session_started").payload)
+
+    def take_as_laps(self) -> None:
+        """the driver says there is no race on: a time trial, say, which the game also begins
+        with the car already moving."""
+        if self.config.mode != RACE or self.clock.status != RUNNING:
+            raise ValueError("there is no race being followed")
+        if self.config.race_laps is not None:
+            raise ValueError("the game gives this a distance in laps, so it is a race")
+        if not self.warm_up:
+            self._take_as("warm_up", BY_THE_DRIVER)
+
+    @property
+    def racing(self) -> bool:
+        """whether this is a race, or a session waiting for one."""
+        return self.config.mode == RACE and not self.warm_up
+
+    # what the driver calls laps with no race on
+
+    @property
+    def named(self) -> str | None:
+        """practice or qualifying, where the driver said so; it settles what is shown, and
+        nothing about what is recorded."""
+        said = self.store.last_event(self.session_id, "named")
+        return None if said is None else said.payload.get("as")
 
     def start_kind_now(self, packet) -> str:
         """how a lap 1 beginning on this packet would have begun."""
@@ -1192,8 +1231,8 @@ class SessionTracker:
                                          "running" if self.start_kind == FROM_PITS else
                                          "lap 1 began with the car moving, and no race "
                                          "distance from the game or the driver")
-                self._notify("laps with no race on: recorded as a warm-up. the race is "
-                             "followed by itself when its grid forms")
+                self._notify("laps with no race on: recorded as laps. a race is followed by "
+                             "itself when its grid forms")
             else:
                 self._race_after_all()
             # the session's clock is the race's: where the game began timing before the line,
@@ -1240,7 +1279,8 @@ class SessionTracker:
         self._trace = None
         self._last_received_ns = sample.received_ns
         self.joined_on_lap = on_lap
-        self._started(START_UNDER_WAY, packet.packet_id, True, {"lap_count": on_lap})
+        before = {"laps_before": packet.lap_count - 1, "last_lap_ms": packet.last_lap_ms}
+        self._started(START_UNDER_WAY, packet.packet_id, True, {"lap_count": on_lap, **before})
         if self.config.mode == RACE and not self._is_race(packet, None):
             self._take_as("warm_up", "joined laps with no race distance from the game or "
                                      "the driver")
@@ -1249,23 +1289,29 @@ class SessionTracker:
         if self.config.mode != RACE or self.warm_up:
             self._notify(f"joined on lap {on_lap}: recording from here")
             return
-        # a race has been running for as long as the laps before this one took. only the
-        # last of them is known, so the others are taken to have been as long: an estimate
-        laps_before = packet.lap_count - 1
-        if packet.last_lap_ms and laps_before >= 1:
-            estimate = laps_before * packet.last_lap_ms
-            self.clock.adjust(estimate)
-            self.store.save_clock(self.session_id, self.clock.state, "clock_estimated", 0, {
-                "laps_before": laps_before, "lap_ms": packet.last_lap_ms, "adjust_ms": estimate})
+        self._estimate_clock(before)
         self._notify(f"joined the race as lap {packet.lap_count} began. the session clock is an "
                      f"estimate from the last lap: line it up with the game's if it matters")
 
+    def _estimate_clock(self, joined: dict) -> None:
+        """a race joined under way has been running for as long as the laps before took. only
+        the last of them is known, so the others are taken to have been as long."""
+        laps_before, lap_ms = joined.get("laps_before") or 0, joined.get("last_lap_ms")
+        if not lap_ms or laps_before < 1:
+            return
+        estimate = laps_before * lap_ms
+        self.clock.adjust(estimate)
+        self.store.save_clock(self.session_id, self.clock.state, "clock_estimated",
+                              self.clock.real_elapsed_ms(), {
+                                  "laps_before": laps_before, "lap_ms": lap_ms,
+                                  "adjust_ms": estimate})
+
     def _carry_tyres(self, from_run: int, to_run: int, elapsed_ms: int) -> None:
-        """practice and qualifying: a new run starts on the compound the last one ended on.
+        """laps with no race on: a new run starts on the compound the last one ended on.
 
         it is what the driver most often did, and one tap puts it right when not.
         """
-        if self.config.mode == RACE:
+        if self.racing:
             return
         sets = self.store.tyre_sets(self.session_id)
         earlier = [s for s in sets if s.run == from_run]

@@ -12,7 +12,7 @@ from gt7endurance.calc import pace as pace_calc
 from gt7endurance.calc.stops import race_fuel
 from gt7endurance.storage.store import IMPORTED, RACE, Store
 from gt7endurance.tracking import tyres as tyre_rules
-from gt7endurance.tracking.session import SessionTracker
+from gt7endurance.tracking.session import WARM_UP_OVER, SessionTracker
 
 
 def _laps(store: Store, session_id: int) -> list:
@@ -36,10 +36,17 @@ def _best(counted: list):
                key=lambda lap: (lap.duration_ms, lap.id), default=None)
 
 
-def _is_warm_up(store: Store, stored) -> bool:
+def is_warm_up(store: Store, stored) -> bool:
+    """whether a session is laps with no race on, in a session that was not told what it is."""
     taken = store.last_event(stored.id, "taken_as")
     return stored.config.mode == RACE and taken is not None \
         and taken.payload.get("what") == "warm_up"
+
+
+def named(store: Store, session_id: int) -> str | None:
+    """practice or qualifying, where the driver called such laps that."""
+    said = store.last_event(session_id, "named")
+    return None if said is None else said.payload.get("as")
 
 
 def _imported(store: Store, stored) -> dict | None:
@@ -50,14 +57,17 @@ def _imported(store: Store, stored) -> dict | None:
     return {"file": payload.get("file") or "", "from": payload.get("from") or ""}
 
 
-def summary(store: Store, stored) -> dict:
+def summary(store: Store, stored, before_races: set[int] | None = None) -> dict:
+    before_races = store.led_to(WARM_UP_OVER) if before_races is None else before_races
     laps = _laps(store, stored.id)
     counted = [lap for lap, seen in laps if _counts(lap, seen)]
     best = _best(counted)
     placed = [lap for lap, _ in laps if lap.position]
     return {
         "id": stored.id, "created_wall_ms": stored.created_wall_ms,
-        "mode": stored.config.mode, "warm_up": _is_warm_up(store, stored),
+        "mode": stored.config.mode, "warm_up": is_warm_up(store, stored),
+        # what the driver called such laps, and whether a race followed on from them
+        "named": named(store, stored.id), "before_a_race": stored.id in before_races,
         # for a lap brought in from a file: the file, and who it says the lap is from
         "imported": _imported(store, stored),
         "car": stored.config.car or None, "car_code": stored.car_code,
@@ -140,7 +150,8 @@ def figures(laps: list, sets: list) -> dict:
 
 def history(store: Store) -> list[dict]:
     """every session with a lap in it, the newest first."""
-    found = (summary(store, stored) for stored in store.sessions())
+    before_races = store.led_to(WARM_UP_OVER)
+    found = (summary(store, stored, before_races) for stored in store.sessions())
     return [session for session in found if session["laps"]]
 
 

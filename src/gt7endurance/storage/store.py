@@ -417,6 +417,15 @@ class Store:
         rows = self._db.execute("select * from sessions order by id desc").fetchall()
         return [self._session(row) for row in rows if mode is None or row["mode"] == mode]
 
+    def discard(self, session_id: int) -> None:
+        """take out a session with nothing driven in it, and what was said about it."""
+        with self._db:
+            if self._db.execute("select 1 from laps where session_id = ?", (session_id,)).fetchone():
+                raise ValueError(f"session {session_id} has laps in it")
+            for table in ("events", "tyre_sets", "conditions", "pit_stops"):
+                self._db.execute(f"delete from {table} where session_id = ?", (session_id,))
+            self._db.execute("delete from sessions where id = ?", (session_id,))
+
     def withdraw_start(self, session_id: int, payload: dict, elapsed_ms=None) -> None:
         """put a session whose clock had started back to waiting for the start.
 
@@ -1041,6 +1050,12 @@ class Store:
             (session_id, type)).fetchone()
         return None if row is None else StoredEvent(
             row["id"], row["wall_ms"], row["elapsed_ms"], row["type"], json.loads(row["payload"]))
+
+    def led_to(self, why: str) -> set[int]:
+        """the sessions that another took over from, for this reason."""
+        rows = self._db.execute("select payload from events where type = 'follows'").fetchall()
+        follows = [json.loads(row["payload"]) for row in rows]
+        return {said["session"] for said in follows if said.get("why") == why}
 
     def events(self, session_id: int) -> list[StoredEvent]:
         rows = self._db.execute(

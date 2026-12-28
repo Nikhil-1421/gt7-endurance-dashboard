@@ -21,6 +21,8 @@ settings, all optional, as environment variables:
     GT7_NO_BROWSER   set to 1 to not open the browser
     GT7_NO_UPDATE    set to 1 to not ask for a newer car and track list
     GT7_NO_WINDOW    set to 1 to run without the small status window
+    GT7_BY_HAND      set to 1 to start every session from the page, with nothing found
+                     or followed by itself
 """
 
 import asyncio
@@ -160,7 +162,8 @@ class App:
     def status(self) -> str:
         state = self.tracker.last_state if self.tracker is not None else None
         if state is None or self.tracker.session is None:
-            return "No session running"
+            follower = None if self.tracker is None else self.tracker.follower
+            return "No session running" if follower is None else follower.words()
         link = {"connected": "receiving telemetry", "waiting": "waiting for the PS5",
                 "stale": "telemetry interrupted", "disconnected": "no telemetry"}
         return f"Session running: {link.get(state['link']['status'], state['link']['status'])}"
@@ -181,7 +184,8 @@ class App:
                            find=lambda also: self.tracker.find(also),
                            version=__version__, port=self.first_port, build=__build__,
                            quit=self.quit_asked.set)
-        self.tracker = Server(self.folder, send=page.send)
+        self.tracker = Server(self.folder, send=page.send,
+                              by_itself=os.environ.get("GT7_BY_HAND") != "1")
         if await page.start() is None:
             self.error = (f"no free port from {self.first_port} to "
                           f"{self.first_port + PORT_ATTEMPTS - 1} on this computer")

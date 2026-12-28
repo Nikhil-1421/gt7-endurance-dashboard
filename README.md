@@ -139,12 +139,46 @@ that served it otherwise.
 is pushed. Run by hand from the Actions tab it only produces the zips. The apps are not
 signed.
 
+### Opening it and driving
+
+The app needs nothing pressed (`tools/follow.py`). On opening it listens to the console it
+listened to last, kept in `console.json` in the data folder, and says on the opening page
+what it is waiting for: a console to be found, woken, or GT7 to be opened.
+
+- **A session begins when the game first shows your car on the road**, so opening the app
+  and not driving leaves nothing behind. The menus' demonstration laps do not count. Its
+  recording begins with the ten seconds before.
+- **A race is a race when the game shows one**, by the rules below. Everything else is
+  **laps**: one page with what practice shows (stints, how long a compound lasts) and what
+  qualifying shows (runs, the best lap). Pressing **practice** or **qualifying** above it
+  settles which page is shown and nothing about what is recorded; it can be said, or
+  changed, afterwards in Sessions.
+- **What the game does not send is asked for while it runs**: a timed race's length, the
+  tyres. Race settings entered before are offered to a new session and not taken unasked.
+- **Nobody has to end a session.** One whose car has not been on the road for an hour is
+  ended as of when it last was, except a timed race with time left. The same holds for one
+  left running when the app was closed. After **End session** the next begins with the next
+  time out, not with the lap in progress.
+- **Opened with a race under way**, it joins at the next lap. A race of laps says that it is
+  one. A timed race whose start was not seen looks like any other laps: give its length, or
+  press **These laps are the race**, and the clock is put on by the laps before, as an
+  estimate.
+- **This is not a race** is for a car the game puts on the road already moving, which is
+  taken to be starting a race: a time trial may begin that way too. None has been recorded.
+
+**Set up by hand** is the start form as it was, for a race prepared beforehand. `GT7_BY_HAND=1`
+opens the app on it and turns all of the above off. The tracker driven by commands
+(`tools/serve.py`) does nothing by itself.
+
+Tried on two recorded evenings played into an app that had only been opened: the eleven
+lobby races of 2026-12-04 and the three of 2026-12-07, each found as a race of its own.
+
 ### Finding the PS5
 
-The start screen has no address to type. The first time the app opens it searches the
-network for the console and fills the address in, and **Find my PS5** does the same on
-request. With more than one console to choose from it asks which. The address can
-still be typed.
+With no console known the app searches the network for one every fifteen seconds. The only
+one there is used; with more than one it asks which. A console that is known but silent is
+asked after the same way: if it answers in rest mode the page says so, and if it answers
+at another address it is followed there. The address can also be typed.
 
 While tracking, if no data has arrived for ten seconds the app searches again by
 itself, at most once a minute. If the same console answers at a different address,
@@ -161,7 +195,8 @@ cannot open it; the dashboard says so, with a button, and does not sit silent.
 
 The way round is for the other program to pass each packet on. SimHub does: its Gran
 Turismo 7 settings have UDP forwarding, to an address and port (`127.0.0.1`, `33741`).
-On the start screen **Telemetry comes** is then set to **through another program**, with
+The opening page offers **Listen on port 33741** when it finds the game's port taken, and
+keeps the choice; by hand, **Telemetry comes** is set to **through another program**, with
 that port. Every command that takes `"ip"` takes `"relay_port"` in its place. In that
 mode the tracker sends no heartbeat and looks for no console; it listens on the port
 and takes a packet from whoever sends it, since it is the decryption and the packet's
@@ -348,7 +383,7 @@ packets since the counter moved.) Around that:
   grid, the session is ended and a new one waits for the next start, keeping only the
   race settings: the next race may be in another car at another track, and the game
   says how long it is. A night of races is followed with the tracker started once.
-- **Warm-up laps.** In a session set up for races, what a start is decides what the
+- **Warm-up laps**, shown as **Laps**. In a session set up for races, what a start is decides what the
   laps are. They are a race when the game shows one: it gives a distance, lap 1 begins
   from a standstill on a grid, the game's lap clock is already running when the car
   reaches the line (a lobby's rolling start), or the car has been moving ever since the
@@ -419,8 +454,8 @@ starts (`tracking/offroad.py`).
 
 ### Practice
 
-Choose **Practice** on the start form and say which tyres are on. There is no race
-length. Recording starts when the car leaves the pits, or at once if it is already
+Drive with no race on and say which tyres are on, or choose **Practice** under **Set up
+by hand**. There is no race length. Recording starts when the car leaves the pits, or at once if it is already
 lapping.
 
 - **A stint** is a run (out of the pits and back), or the laps between tyre changes.
@@ -451,12 +486,12 @@ in force now, the others are marked "not now", and a stint during which somethin
 changed counts towards neither. A race is offered the stints driven under its own wear
 and fuel rates.
 
-**Into the race.** When a race session is next started in the same car at the same
-track, a strip at the top offers what practice found: the stint length per compound,
+**Into the race.** When a race is next driven in the same car at the same track, a strip at the top offers what practice found: the stint length per compound,
 the fuel a lap and a lap time to expect (on the compound the race starts on, if it was
 practised). **Start the race from these** takes them: the tyre life is set, and the lap
 time and fuel figure stand in until the race has measured its own. **No** leaves the
-race as it is. The offer is not made twice.
+race as it is. The offer is not made twice. Laps that were never called practice are
+offered from only when they were enough to say how long a compound lasts.
 
 ### Feedback
 
@@ -505,7 +540,7 @@ alone.
 ### Looking back: Sessions
 
 **Sessions**, in the header, lists everything recorded on this computer, newest first:
-races, warm-ups, practice and qualifying, each with its car, track, laps, best lap and,
+races, warm-ups (laps a race followed on from), other laps, practice and qualifying, each with its car, track, laps, best lap and,
 for a race, where you finished. It works with or without a session running.
 
 Choosing one shows its laps: time, the gap to the best, each sector (the game's where
@@ -1007,6 +1042,7 @@ src/gt7endurance/tools/
     sector_from_recording.py  a calibration lap taken from a race the tracker recorded
     sector_check.py     check the sector map against the game, live or from a recording
     app.py          the app of its own: tracker, page and a small window
+    follow.py       the console found and followed, and sessions made, with nothing pressed
 src/gt7endurance/web/
     dashboard.html  the dashboard page
     local.py        web server for the dashboard on this computer
@@ -1014,7 +1050,7 @@ src/gt7endurance/web/
     phone.html      the phone page
 calibration/        the 34 laps the sector map was built from
 packaging/          pyinstaller recipe and a check for built apps
-tests/              855 tests and an eight-hour simulated race, fixtures (including a
+tests/              869 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why

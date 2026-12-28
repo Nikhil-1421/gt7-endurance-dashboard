@@ -49,6 +49,11 @@ class TelemetryStats:
     bad_magic: int = 0
     invalid: int = 0
 
+    @property
+    def rejected(self) -> int:
+        """datagrams that were not the game's telemetry as it sends it."""
+        return self.unsupported_length + self.bad_magic + self.invalid
+
     def as_dict(self) -> dict:
         return asdict(self)
 

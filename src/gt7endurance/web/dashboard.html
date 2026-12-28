@@ -92,6 +92,12 @@ main { flex: 1 0 auto; padding: 16px 18px 18px; display: flex; flex-direction: c
 /* setup */
 #front { display: flex; flex-wrap: wrap; gap: 22px 36px; align-items: flex-start; }
 #setup { flex: 0 1 640px; max-width: 640px; display: flex; flex-direction: column; gap: 14px; }
+#watch { flex: 0 1 560px; max-width: 560px; display: flex; flex-direction: column; gap: 14px; }
+#watch h1 { margin: 0; }
+#watch p { margin: 0; font-size: 16px; line-height: 1.5; }
+#watch input { width: 160px; }
+#kind-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
+#kind-row .modes button { padding: 5px 12px; font-size: 14px; }
 #home { flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding-top: 6px; }
 #home h2 { font-family: var(--display); font-size: 20px; font-weight: 600; margin: 0; }
 #home .modes button { padding: 4px 11px; font-size: 13px; }
@@ -332,8 +338,8 @@ button.pick:disabled { opacity: 0.3; cursor: default; }
 #rules-required { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0; align-items: center; }
 .estimate::before { content: "~"; color: var(--dim); margin-right: 1px; }
 .stale-data .value, .stale-data #time-left, .stale-data .tyre b { opacity: 0.55; }
-#offer { padding: 8px 18px; border-bottom: 1px solid var(--line); background: var(--panel); display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
-#offer b { font-weight: 600; }
+#offer, #last-settings { padding: 8px 18px; border-bottom: 1px solid var(--line); background: var(--panel); display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+#offer b, #last-settings b { font-weight: 600; }
 .modes { display: flex; gap: 6px; }
 .modes button { padding: 6px 14px; }
 .modes button[aria-pressed="true"] { background: var(--ink); color: #14161b; border-color: var(--ink); font-weight: 600; }
@@ -515,6 +521,7 @@ dialog.review[open] { display: flex; flex-direction: column; }
     <div class="rv-main">
       <div class="rv-title" id="rv-title"></div>
       <div class="hint" id="rv-sub"></div>
+      <div class="row hidden" id="rv-kind" style="align-items: center;"><span class="hint">Call it</span><span class="modes" id="rv-kinds"><button class="small" type="button" data-as="">laps</button><button class="small" type="button" data-as="practice">practice</button><button class="small" type="button" data-as="qualifying">qualifying</button></span></div>
       <div class="hint" id="rv-note"></div>
       <div class="rv-figures" id="rv-figures"></div>
       <div class="rv-laps"><table><thead id="rv-head"></thead><tbody id="rv-rows"></tbody></table></div>
@@ -551,11 +558,25 @@ dialog.review[open] { display: flex; flex-direction: column; }
 </dialog>
 <div id="track-pick" class="hidden"><span id="track-pick-text"></span><span class="row" id="track-pick-buttons"></span></div>
 <div id="offer" class="hidden"><span id="offer-text"></span><span class="row" id="offer-actions"></span></div>
+<div id="last-settings" class="offer hidden"><span id="ls-text"></span><span class="row" id="ls-actions"></span></div>
 <div id="banner" class="hidden"><span id="banner-text"></span><span class="row" id="banner-actions"></span></div>
 
 <main>
   <div id="front" class="hidden">
+  <section id="watch" class="hidden" aria-live="polite">
+    <h1 id="w-title">Looking for your PS5</h1>
+    <p id="w-text"></p>
+    <div class="row" id="w-actions"></div>
+    <div class="row hidden" id="w-type" style="align-items: center;">
+      <label for="w-ip">Or type its address</label><input id="w-ip" inputmode="decimal" placeholder="192.168.1.42" autocomplete="off">
+      <button class="small" type="button" id="w-use">Listen to it</button>
+    </div>
+    <p class="hint" id="w-notes"></p>
+    <div class="row"><button class="small" type="button" id="w-by-hand">Set up by hand</button><span class="hint">For a race prepared beforehand: its length, tyres and settings.</span></div>
+    <p class="hint" id="w-build"></p>
+  </section>
   <section id="setup" class="hidden">
+    <div class="row hidden" id="setup-back-row"><button class="small" type="button" id="setup-back">Back</button></div>
     <h1 id="setup-title">Track a race</h1>
     <div class="modes" id="mode-picks" role="group" aria-label="What this session is">
       <button type="button" data-mode="race">Race</button>
@@ -620,6 +641,15 @@ dialog.review[open] { display: flex; flex-direction: column; }
     <div id="tyre-ask" class="hidden" role="alert">
       <div class="say"><b id="ta-what"></b><span id="ta-taken"></span></div>
       <div class="picks" id="ta-picks"></div>
+    </div>
+    <div id="kind-row" class="hidden">
+      <span class="hint">No race is on. These laps are</span>
+      <div class="modes" id="kind-picks" role="group" aria-label="What these laps are">
+        <button type="button" data-as="">just laps</button>
+        <button type="button" data-as="practice">practice</button>
+        <button type="button" data-as="qualifying">qualifying</button>
+      </div>
+      <span class="hint">Only the page changes. A race is followed by itself.</span>
     </div>
     <div class="grid" id="grid">
       <div class="widget" data-w="practice">
@@ -997,11 +1027,11 @@ function ring(code, size = "") {
 
 // modes says which kinds of session a widget is for; left out, it is for all of them
 const WIDGETS = [
-  { id: "practice", name: "Practice: stint length by compound", span: 12, modes: ["practice"] },
-  { id: "qualifying", name: "Qualifying: best lap and runs", span: 7, modes: ["qualifying"] },
-  { id: "beside", name: "Against the lap to beat, at this place", span: 12, modes: ["practice"] },
+  { id: "practice", name: "Practice: stint length by compound", span: 12, modes: ["practice", "laps"] },
+  { id: "qualifying", name: "Qualifying: best lap and runs", span: 7, modes: ["qualifying", "laps"] },
+  { id: "beside", name: "Against the lap to beat, at this place", span: 12, modes: ["practice", "laps"] },
   { id: "race_line", name: "The race, start to flag", span: 12, modes: ["race"] },
-  { id: "laps_to_go", name: "Laps to go", span: 4, modes: ["race", "qualifying"] },
+  { id: "laps_to_go", name: "Laps to go", span: 4, modes: ["race", "qualifying", "laps"] },
   { id: "tyre_surface", name: "Tyre surface", span: 5 },
   { id: "time_remaining", name: "Time remaining", span: 3, modes: ["race", "qualifying"] },
   { id: "position", name: "Place in the race", span: 3, show: false, modes: ["race"] },
@@ -1032,13 +1062,13 @@ const WIDGETS = [
 // not what leads it in a race. a race keeps the key it always had
 // the race page was laid out afresh on 2026-12-06 and took a new key with it: an arrangement
 // saved before then was of another set of widgets
-const LAYOUT_KEYS = { race: "layout.2", sprint: "layout.sprint.1", practice: "layout.practice.1", qualifying: "layout.qualifying.1" };
+const LAYOUT_KEYS = { race: "layout.2", sprint: "layout.sprint.1", practice: "layout.practice.1", qualifying: "layout.qualifying.1", laps: "layout.laps.1" };
 // a short race is its own kind of page: the place, the laps left and the delta, and none of
 // the fuel and tyre planning a long one needs. short is this many laps or minutes, or fewer
 const SPRINT_LAPS = 15, SPRINT_MS = 20 * 60000;
 // what leads on each kind of page, with widths; the rest follow in the usual order. on the
-// race pages, long and short, the rest start out hidden
-const ONLY_FIRST = ["race", "sprint"];
+// race pages, long and short, and the page for laps with no race on, the rest start out hidden
+const ONLY_FIRST = ["race", "sprint", "laps"];
 const MODE_FIRST = {
   // the race drawn as a line; then what a race is run by, in the order it is asked: how far
   // to go, how long, when to stop, how the last lap went; fuel and tyres; then the detail
@@ -1046,11 +1076,16 @@ const MODE_FIRST = {
     ["live_delta", 12], ["stint_delta", 7], ["laps", 5], ["tyre_stints", 5], ["pit_stops", 7]],
   sprint: [["laps_to_go", 4], ["position", 4], ["time_remaining", 4], ["live_delta", 12], ["stint_delta", 7], ["laps", 5], ["last_lap", 3], ["fastest_lap", 3], ["current_lap", 3], ["fuel_level", 3], ["tyre_surface", 6], ["overall_average", 3], ["laps_completed", 3]],
   practice: [["practice", 12], ["beside", 12], ["tyre_pad", 5], ["tyre_surface", 7], ["stint_delta", 7], ["laps", 5], ["live_delta", 12]],
+  // laps with no race on, not said to be either: what both of those show
+  laps: [["laps_to_go", 5], ["qualifying", 7], ["live_delta", 12], ["tyre_pad", 5], ["tyre_surface", 7], ["laps", 5], ["stint_delta", 7], ["practice", 12], ["beside", 12]],
   qualifying: [["qualifying", 7], ["time_remaining", 5], ["laps_to_go", 4], ["tyre_pad", 4], ["tyre_surface", 4], ["live_delta", 12], ["stint_delta", 7], ["laps", 5]],
 };
 function layoutMode() {
   const session = app.state?.session, mode = session?.mode || "race";
   if (mode !== "race") return LAYOUT_KEYS[mode] ? mode : "race";
+  if (session?.warm_up) return LAYOUT_KEYS[session.named] ? session.named : "laps";
+  // made by itself, with nothing to say yet that a race is what is coming
+  if (session?.by_itself && session.status === "not_started" && !session.on_grid && !session.race_laps && !session.duration_ms) return "laps";
   // between the races of a night the length of the next is not known yet: the page stays as
   // it was for the last one
   if (!session || (!session.race_laps && !session.duration_ms)) return store.get("layout.last", "race") === "sprint" ? "sprint" : "race";
@@ -1214,7 +1249,7 @@ function watchForDrags() {
   window.addEventListener("touchmove", (event) => { if (drag.active) event.preventDefault(); }, { passive: false });
 }
 function drawLayoutList() {
-  $("layout-title").textContent = { race: "Layout for races", sprint: "Layout for short races", practice: "Layout for practice", qualifying: "Layout for qualifying" }[layoutMode()];
+  $("layout-title").textContent = { race: "Layout for races", sprint: "Layout for short races", practice: "Layout for practice", qualifying: "Layout for qualifying", laps: "Layout for laps with no race on" }[layoutMode()];
   const names = Object.fromEntries(WIDGETS.map((w) => [w.id, w.name]));
   const rows = [];
   app.layout.forEach((item, position) => {
@@ -1799,7 +1834,7 @@ function renderRaceLine(state) {
   const lapNow = live?.lap_count ?? tyres?.lap_in_progress ?? state.laps.length + 1;
   const over = session.finished || session.status === "ended";
   if (session.status === "not_started") return say("Drawn from the start of the race.");
-  if (session.warm_up) return say("A warm-up has no flag to be drawn towards.");
+  if (session.warm_up) return say("With no race on there is no flag to be drawn towards.");
   const projected = !over && !session.race_laps;
   const total = over ? Math.max(state.laps.length, 1) : session.race_laps || projection?.at_pace?.total_at_flag;
   if (!total) return say(session.duration_ms == null ? "No race length is known, so there is no flag to draw towards." : "Drawn once a lap has been timed and the flag's lap is projected.");
@@ -2371,6 +2406,58 @@ function renderOffer(state) {
     actionButton("No", () => send({ cmd: "decline_practice" }), "small"));
 }
 
+// a session that began by itself knows nothing of the race's settings. the ones entered last,
+// kept on this device, are offered and never taken unasked
+function renderLastSettings(state) {
+  const { session } = state, bare = (settings) => JSON.stringify({ ...EMPTY_SETTINGS, ...settings }) === JSON.stringify(EMPTY_SETTINGS);
+  const kept = savedSettings(), life = savedLife();
+  const offer = !app.sample && session.by_itself && session.status !== "ended" && !app.settingsAnswered && !bare(kept) && bare(state.settings);
+  $("last-settings").classList.toggle("hidden", !offer);
+  if (!offer) return;
+  const text = settingsSummary(kept, life);
+  if (text === app.lastSettingsText) return;
+  app.lastSettingsText = text;
+  $("ls-text").replaceChildren(el("b", "", "Same race settings as last time? "), document.createTextNode(text));
+  const answer = (then) => () => { app.settingsAnswered = true; then?.(); $("last-settings").classList.add("hidden"); };
+  $("ls-actions").replaceChildren(
+    actionButton("Use them", answer(() => send({ cmd: "settings", settings: kept, tyre_life: life })), "primary small"),
+    actionButton("No", answer(), "small"));
+}
+
+// the opening page while there is no session: what the tracker is doing, and what it needs.
+// it finds the console and makes a session by itself, so there is nothing here to start
+function renderWatching(message) {
+  app.watching = message;
+  const { status, console: known, power, consoles } = message;
+  const name = known?.name || "your PS5", port = known?.relay_port;
+  const follow = (command) => () => send({ cmd: "follow", ...command });
+  const [title, text, ...actions] = {
+    ready: ["Ready", "Gran Turismo 7 is connected. Drive: a session starts by itself, and a race is told from other laps."],
+    held: ["Session ended", "Its laps are saved. The next one starts by itself the next time you go out."],
+    looking: ["Looking for your PS5", "Asking this network which PlayStation is on it."],
+    none: ["No PlayStation found yet", "Turn it on, on the same network as this computer. It is looked for again every few seconds."],
+    choose: ["Which one is yours?", "More than one PlayStation answered. Your choice is kept for next time.",
+      ...consoles.map((found) => actionButton(describeConsole(found), follow({ ip: found.address }), "small"))],
+    port_taken: ["Another program is receiving the telemetry", "Only one program on a computer can. If it is SimHub, turn on UDP forwarding in its Gran Turismo 7 settings, to 127.0.0.1 and port 33741. If it is another copy of this tracker, close that one.",
+      actionButton("Listen on port 33741", follow({ relay_port: 33741 }), "primary small")],
+    silent: port != null
+      ? ["Waiting for telemetry", message.refused > 0 ? `Something is arriving on port ${port}, but it is not Gran Turismo 7's telemetry as the game sends it.` : `Nothing is arriving on port ${port} yet. Check that SimHub is running with Gran Turismo 7 chosen, and forwarding to 127.0.0.1 and port ${port}.`,
+        actionButton("Listen to the PS5 itself", () => { $("w-type").classList.remove("hidden"); $("w-ip").focus(); }, "small")]
+      : power === "rest mode" ? ["Your PS5 is in rest mode", `Wake ${name} and open Gran Turismo 7. The rest happens by itself.`]
+      : ["Waiting for Gran Turismo 7", power ? `${name[0].toUpperCase()}${name.slice(1)} is on. Open the game: the rest happens by itself.` : `Turn on ${name} and open the game. The rest happens by itself.`],
+  }[status];
+  $("w-title").textContent = title;
+  $("w-text").textContent = text;
+  const key = JSON.stringify([status, consoles, port]);
+  if (key !== app.watchKey) {
+    app.watchKey = key;
+    $("w-actions").replaceChildren(...actions);
+    $("w-type").classList.toggle("hidden", !(status === "none" || status === "choose" || (status === "silent" && port == null)));
+  }
+  $("w-notes").textContent = [status === "silent" && known?.ip ? `Listening to ${known.ip}.` : "", ...message.notes].filter(Boolean).join(" ");
+  render();
+}
+
 // the start form: what kind of session this is decides what it asks for
 const MODE_TEXT = {
   race: ["Track a race", "Start this before the race does. The clock starts itself when the game's lap counter goes from 0 to 1, and the car and track are read from the game. Started with the race already running, it joins at the next lap."],
@@ -2390,7 +2477,10 @@ function setMode(mode) {
 
 function render() {
   const state = app.state;
-  $("setup").classList.toggle("hidden", Boolean(state) || !app.desktop?.fs);
+  if (state) app.byHand = false;
+  $("watch").classList.toggle("hidden", Boolean(state || !app.byItself || app.byHand));
+  $("setup").classList.toggle("hidden", Boolean(state || !app.desktop?.fs || (app.byItself && !app.byHand)));
+  $("setup-back-row").classList.toggle("hidden", !app.byItself);
   $("front").classList.toggle("hidden", Boolean(state) || !app.desktop?.fs);
   showHome(!state && Boolean(app.desktop?.local) && !app.child);
   $("dash").classList.toggle("hidden", !state);
@@ -2409,7 +2499,15 @@ function render() {
   $("phone-button").classList.toggle("hidden", !shareUrl);
   if (!shareUrl) $("phone-panel").classList.add("hidden");
   else if (shareUrl !== app.shareUrl) drawPhoneCode(shareUrl);
-  if (!state) return;
+  $("clock-pill").classList.toggle("hidden", !state);
+  if (!state) {
+    const status = app.byItself ? app.watching?.status : null, on = status === "ready" || status === "held";
+    $("car").textContent = "GT7 Endurance Tracker";
+    $("track").textContent = "";
+    $("link-pill").className = `pill ${on ? "connected" : "detached"}`;
+    $("link-text").textContent = on ? "live" : app.byItself ? "waiting for the PS5" : "not connected";
+    return;
+  }
 
   const { session, link, live, pace, projection, laps } = state;
   const mode = session.mode || "race";
@@ -2422,6 +2520,11 @@ function render() {
   $("place-pill").classList.toggle("hidden", !live?.position || Boolean(app.layout?.find((item) => item.id === "position")?.show));
   if (live?.position) $("place-pill").textContent = `P${live.position}${live.cars ? ` / ${live.cars}` : ""}`;
   renderOffer(state);
+  renderLastSettings(state);
+  $("kind-row").classList.toggle("hidden", !session.warm_up || Boolean(app.sample) || session.status !== "running");
+  for (const button of $("kind-picks").children) button.setAttribute("aria-pressed", String(button.dataset.as === (session.named || "")));
+  // the race is followed by itself from laps with no race on: there is nothing to hand over
+  for (const row of document.querySelectorAll("[data-handover]")) row.classList.toggle("hidden", Boolean(session.warm_up || session.by_itself));
   $("car").textContent = session.car || (session.car_code ? `Car ${session.car_code}` : "Car not identified yet");
   $("track").textContent = session.track ? `  at ${session.track}` : "  track not identified yet";
 
@@ -2441,19 +2544,20 @@ function render() {
   const paceText = projection.pace_ms == null ? "" : `at ${lap(projection.pace_ms, 1)} (${paceSource(projection)})`;
   big.style.color = "";
   if (session.status === "not_started") {
-    label.textContent = session.on_grid ? "On the grid" : mode === "race" ? "Waiting for the race to start" : "Waiting for the car to be on track";
+    const driveOn = session.by_itself && !session.on_grid && !session.race_laps && !session.duration_ms;
+    label.textContent = session.on_grid ? "On the grid" : driveOn ? "Ready" : mode === "race" ? "Waiting for the race to start" : "Waiting for the car to be on track";
     big.textContent = "–";
     sub.textContent = mode !== "race"
       ? "Recording starts when the car leaves the pits, or at once if it is already lapping."
       : session.on_grid ? "The clock starts by itself when the race does."
+      : driveOn ? (session.armed_lap_count >= 1 ? "Recording starts as this lap ends, and keeps this lap's time." : "Drive: recording starts with lap 1. A race is told from other laps by itself.")
       : session.armed_lap_count >= 1 && session.joins_under_way === false
         ? `The game is on lap ${session.armed_lap_count} of the session before. The clock starts when the race does.`
         : session.armed_lap_count >= 1
           ? `The game is already on lap ${session.armed_lap_count}. The session joins the race when the next lap begins, and keeps this lap's time.`
           : "The clock starts when the lap counter goes from 0 to 1.";
   } else if (session.warm_up && session.status === "running") {
-    // laps with no race on, in a session set up for races
-    label.textContent = "Warm-up";
+    label.textContent = session.named === "practice" ? "Practice" : session.named === "qualifying" ? "Qualifying" : "Laps";
     big.textContent = String(laps.length);
     big.style.color = "var(--ink)";
     sub.textContent = `${plural(laps.length, "lap")} with no race on. The race is followed by itself when its grid forms.`;
@@ -2505,13 +2609,19 @@ function render() {
     // for a start the tracker could not read: one it did not see, or a lobby's rolling start
     // where the game sends the short packet, which has no lap clock to tell it by
     const race = actionButton("These laps are the race", () => send({ cmd: "take_as_race" }), "small");
-    race.title = "Laps that begin out of the pits are taken for a warm-up. If these are the race, say so here, or give its length just below.";
+    race.title = "Laps that begin out of the pits are taken to have no race on. If these are the race, say so here, or give its length just below.";
     $("headline-chips").append(race);
+  }
+  if (session.by_itself && mode === "race" && running && !session.warm_up && session.race_laps == null && session.duration_ms == null && !session.finished) {
+    const laps = actionButton("This is not a race", () => send({ cmd: "take_as_laps" }), "small");
+    laps.title = "A car the game puts on the road already moving is taken to be starting a race. If it is a time trial, say so here.";
+    $("headline-chips").append(laps);
   }
   // a race the game gives no distance for, and none typed: it can be given here, on the grid too
   const noLength = mode === "race" && (running || (session.on_grid && !app.sample)) && session.race_laps == null && session.duration_ms == null;
   // on a grid with no distance from the game it is a timed race that is forming
-  if (noLength && session.on_grid && $("length-row").classList.contains("hidden")) $("length-unit").value = "minutes";
+  if (noLength && session.on_grid && !app.onGrid) $("length-unit").value = "minutes";
+  app.onGrid = session.on_grid;
   $("length-row").classList.toggle("hidden", !noLength);
   $("length-ask").textContent = session.warm_up ? "If this is the race, how long is it?" : session.on_grid ? "If it is a timed race, how long is it?" : "How long is this race?";
 
@@ -2528,7 +2638,7 @@ function render() {
       ? `${session.race_laps} lap race`
       : `${clock(session.elapsed_ms)} elapsed, ${done} of ${plural(session.race_laps, "lap")} done`;
   } else if (session.warm_up) {
-    timeLabel.textContent = "Warm-up time";
+    timeLabel.textContent = "Time since the first lap";
     $("time-left").textContent = clock(session.elapsed_ms);
     $("time-left").classList.remove("projection-text");
     $("progress").style.width = "0%";
@@ -2777,6 +2887,10 @@ function onMessage(message) {
     app.state = message;
     render();
     askCalculator();
+  } else if (message.type === "watching") {
+    // no session is being followed; one that was here has gone
+    if (app.state && !app.sample) app.state = null;
+    renderWatching(message);
   } else if (message.type === "live") {
     // between states, ten times a second
     if (app.state?.delta) showBehind(message.behind_ms);
@@ -2817,7 +2931,7 @@ function onMessage(message) {
     showAnswer(message);
   } else if (message.type === "notice") {
     logLine(message.message);
-    if (message.message === "session ended") { app.state = null; app.endArmed = false; app.endedNote = true; banner(app.desktop?.local ? "Session ended. Its laps are saved on this computer." : "Session ended. Its laps are saved in the project's data folder."); render(); }
+    if (message.message === "session ended") { app.state = null; app.endArmed = false; app.endedNote = true; if (!app.byItself) banner(app.desktop?.local ? "Session ended. Its laps are saved on this computer." : "Session ended. Its laps are saved in the project's data folder."); render(); }
   } else if (message.type === "error") {
     // an older tracker has no track list to give: the page simply offers none
     if (message.cmd === "catalog") return;
@@ -3032,7 +3146,6 @@ function watchLink(state) {
 }
 
 async function startTracker(autoResume = false) {
-  const desktop = app.desktop;
   // with no address typed, the network is asked first
   if (!relaying() && !$("ip").value.trim() && !autoResume && !(await findConsole())) return;
   const ip = $("ip").value.trim();
@@ -3046,6 +3159,11 @@ async function startTracker(autoResume = false) {
   for (const id of ["ip", "via", "relay-port", "hours", "minutes", "expected", "folder", "compound"]) store.set(id, $(id).value);
   $("setup-note").textContent = "";
   app.autoResume = autoResume;
+  await openTracker();
+}
+// start the tracker, or connect to the one serving this page, and take in what it says
+async function openTracker() {
+  const desktop = app.desktop;
   try {
     const project = await projectPython();
     if (!project) return;
@@ -3070,7 +3188,8 @@ async function startTracker(autoResume = false) {
       app.child = null;
       if (app.state) { app.state.link.status = "stopped"; render(); }
       banner(`The tracker process stopped${code ? ` (exit code ${code})` : ""}. The session is saved; start again to carry on.`, true,
-        [actionButton("Start it again", () => { banner(""); startTracker(true); }, "primary")]);
+        [app.byItself ? actionButton("Connect again", () => { banner(""); openByItself(); }, "primary")
+          : actionButton("Start it again", () => { banner(""); startTracker(true); }, "primary")]);
     });
   } catch (error) {
     banner(error.message.startsWith("EPERM")
@@ -3303,7 +3422,7 @@ const svgEl = (tag, attrs = {}) => { const node = document.createElementNS("http
 // would go unheard: it listens for these alone, for as long as the sessions are open
 const REVIEW_ANSWERS = ["history", "review", "trace", "comparison", "lap_file", "lap_imported", "race_estimate", "across", "marked"];
 // commands sent from the Sessions screen, whose refusals are said on it
-const REVIEW_COMMANDS = ["mark", "lap_import", "lap_file", "compare", "trace", "review", "race_estimate"];
+const REVIEW_COMMANDS = ["mark", "name", "lap_import", "lap_file", "compare", "trace", "review", "race_estimate"];
 function listenForReview() {
   if (app.child || !app.desktop?.local) { stopListeningForReview(); return Promise.resolve(); }
   if (review.events) return review.listening;
@@ -3318,7 +3437,7 @@ function stopListeningForReview() {
 }
 const ask = (command) => listenForReview().then(() => sendAlways(command)).catch((error) => banner(error.message, true));
 const when = (ms) => ms ? new Date(ms).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
-const kindOf = (session) => session.imported ? "Brought in" : session.warm_up ? "Warm-up" : session.mode === "practice" ? "Practice" : session.mode === "qualifying" ? "Qualifying" : "Race";
+const kindOf = (session) => session.imported ? "Brought in" : session.warm_up ? { practice: "Practice", qualifying: "Qualifying" }[session.named] || (session.before_a_race ? "Warm-up" : "Laps") : session.mode === "practice" ? "Practice" : session.mode === "qualifying" ? "Qualifying" : "Race";
 
 // a lap as a file: one of these laps saved for another driver, and one of theirs brought in
 $("rv-driver").value = store.get("driver", "");
@@ -3459,6 +3578,11 @@ function onReview(message) {
   $("rv-title").textContent = `${session.car || "Car not known"} at ${session.track || "a track not known"}`;
   $("rv-note").textContent = review.note || "";
   review.note = "";
+  $("rv-kind").classList.toggle("hidden", !session.warm_up);
+  for (const button of $("rv-kinds").children) {
+    button.setAttribute("aria-pressed", String(button.dataset.as === (session.named || "")));
+    button.onclick = () => ask({ cmd: "name", as: button.dataset.as || null, session_id: session.id });
+  }
   $("rv-sub").textContent = [session.imported ? `Brought in${session.imported.from ? ` from ${session.imported.from}` : ""}${session.imported.file ? `, from the file ${session.imported.file}` : ""}` : kindOf(session), when(session.created_wall_ms), plural(session.laps, "lap"),
     session.race_laps ? `a race of ${plural(session.race_laps, "lap")}` : session.duration_ms ? `a race of ${Math.round(session.duration_ms / 60000)} minutes` : null,
     session.place ? `finished P${session.place} of ${session.cars}, as the game reported it` : null].filter(Boolean).join(" · ");
@@ -4121,6 +4245,15 @@ $("fb-export").onclick = () => {
     .catch((error) => { $("fb-exported").textContent = `Not copied: ${error.message}`; });
 };
 $("start-button").onclick = () => startTracker(false);
+$("w-by-hand").onclick = () => { app.byHand = true; if (app.watching?.console?.ip && !$("ip").value.trim()) $("ip").value = app.watching.console.ip; render(); };
+$("setup-back").onclick = () => { app.byHand = false; render(); };
+$("w-use").onclick = () => {
+  const ip = $("w-ip").value.trim();
+  if (!ADDRESS.test(ip)) { $("w-notes").textContent = "An address is four numbers separated by dots, like 192.168.1.42."; return; }
+  send({ cmd: "follow", ip });
+};
+$("w-ip").onkeydown = (event) => { if (event.key === "Enter") $("w-use").click(); };
+for (const button of $("kind-picks").children) button.onclick = () => send({ cmd: "name", as: button.dataset.as || null });
 $("find-button").onclick = () => findConsole();
 $("find-ps5").onclick = () => askForConsoles(true);
 $("phone-button").onclick = () => {
@@ -4199,14 +4332,17 @@ if (desktop?.local) $("folder-field").classList.add("hidden");
 // which download is serving this page: said on the start screen and at the foot of the dashboard
 if (desktop?.local) fetch("/ping").then((answer) => answer.json()).then((said) => {
   app.build = said.build || `version ${said.version}`;
-  $("build-note").textContent = `GT7 Endurance Tracker ${said.build ? `${said.build} (version ${said.version})` : `version ${said.version}, run from source`}`;
+  $("w-build").textContent = $("build-note").textContent = `GT7 Endurance Tracker ${said.build ? `${said.build} (version ${said.version})` : `version ${said.version}, run from source`}`;
 }).catch(() => {});
 if (desktop?.fs) {
   desktop.app.dock.setIcon(drawIcon()).catch(() => {});
   desktop.window.setOptions({ width: 1240, height: 820, minWidth: 880, minHeight: 600, backgroundColor: "#14161a" }).catch(() => {});
   render();
   const permission = await desktop.permissions.state("full-access").catch(() => "prompt");
-  if (permission === "granted" && haveSource()) {
+  if (desktop.local && await openByItself()) {
+    // it is told to, once, where this page listened before: an app that has just learned to
+    // follow by itself has nothing of its own to go by
+  } else if (permission === "granted" && haveSource()) {
     $("setup-note").textContent = "Checking for a session that is still running…";
     startTrackerIfSessionRunning();
   } else if (permission === "granted" && !relaying()) {
@@ -4221,6 +4357,24 @@ if (desktop?.fs) {
       : "This is sample data. The tracker only runs in its desktop app: open this artifact in the Claude desktop app on the Mac that has the project, and choose Install as app.",
     installable ? [actionButton("Install as app", () => desktop.install.request().catch(() => {}), "primary")] : [],
   );
+}
+
+// the downloadable app follows by itself: the page only has to listen. says whether it does
+async function openByItself() {
+  const said = new Promise((resolve) => { app.onNextHello = resolve; });
+  await openTracker();
+  const hello = await Promise.race([said, new Promise((resolve) => setTimeout(resolve, 4000))]);
+  if (!hello?.by_itself) {
+    const child = app.child;
+    app.child = null;
+    app.onNextHello = null;
+    await child?.kill().catch(() => {});
+    return false;
+  }
+  app.byItself = true;
+  if (!hello.listening && haveSource()) send({ cmd: "follow", ...source(), hint: true });
+  render();
+  return true;
 }
 
 // on reopening the app mid-race, pick the running session back up without asking

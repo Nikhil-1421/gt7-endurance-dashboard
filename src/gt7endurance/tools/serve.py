@@ -17,7 +17,9 @@ commands (fields in brackets are optional):
      ["laps": ...], ["expected_lap_ms"], ["rolling_window"], ["planned_pit_losses_ms"],
      ["start_now"], ["compound"], ["settings"], ["tyre_life"]}
     {"cmd": "handover", ["minutes": ...], ["laps": ...]}
-    {"cmd": "take_as_race"}
+    {"cmd": "take_as_race"} or {"cmd": "take_as_laps"}
+    {"cmd": "name", "as": "practice", "qualifying" or null, ["session_id"]}
+    {"cmd": "follow", "ip": ..., ["hint": true]}
     {"cmd": "history"}
     {"cmd": "review", "session_id": ...}
     {"cmd": "race_length", "laps": ...} or {"cmd": "race_length", "minutes": ...}
@@ -80,7 +82,9 @@ with a "consoles" message a couple of seconds later. console points the
 running session at another address, for when the console's address changed.
 
 a session is a race unless mode says practice or qualifying. practice has no
-length; qualifying may have one, in minutes. handover ends a practice or
+length; qualifying may have one, in minutes. laps driven with no race on in a race
+session are given what both of those show, and name says which of them they were: that
+settles what is shown and nothing about what is recorded. handover ends a practice or
 qualifying session and starts a race session on the same console with the same
 settings, tyre life, track and tyres, so that nothing is typed twice.
 
@@ -108,6 +112,11 @@ start looks like a car leaving the pits. a session is one car's: another car
 with laps recorded ends it and one of the same kind follows. a night of races, with laps in the room
 between them, is followed this way with the tracker started once, and one
 session hands over to the next between two packets with none lost.
+
+the downloadable app needs none of these to begin (tools/follow.py): it listens to
+the console by itself and makes a session when the car is first on the road. until then
+a "watching" message each second says what it is waiting for. follow says which
+console, or which port with "relay_port"; as a hint it counts only while none is known.
 
 setup is the car's own settings, entered because the game does not report
 them. together with the lobby's tyre wear and fuel rates they are what a run
@@ -142,6 +151,7 @@ from gt7endurance.calc import pace as pace_calc
 from gt7endurance.calc.prediction import (
     Prediction, RaceState, predict, predict_laps, required_pace_ms,
 )
+from gt7endurance.tools.follow import Follower
 from gt7endurance.storage.store import MODES, PRACTICE, QUALIFYING, RACE, SessionConfig, Store
 from gt7endurance.telemetry import TelemetryPipeline, TelemetryReceiver, asked_for, data_age_ns
 from gt7endurance.telemetry.protocol import KINDS_BY_SIZE
@@ -153,13 +163,12 @@ from gt7endurance import catalog
 from gt7endurance.tracking import against, corners, findings, lapfile, offroad, practice, refill, review
 from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.session import (
-    ANOTHER_CAR, ANOTHER_TRACK, CAR_CHANGED, RACE_OVER, STANDING, SessionTracker,
-    lap_in_progress,
+    ANOTHER_CAR, ANOTHER_TRACK, CAR_CHANGED, RACE_OVER, STANDING, WARM_UP_OVER,
+    SessionTracker, lap_in_progress,
 )
 from gt7endurance.tracking.settings import LOBBY_CONDITIONS, describe, parse as parse_settings
 from gt7endurance.web.share import ShareServer, lan_address
 
-WARM_UP_OVER = "race after a warm-up"
 DATABASE = Path("data") / "sessions.db"
 CAPTURES = Path("data") / "captures"
 STATE_INTERVAL_S = 1.0
@@ -289,7 +298,7 @@ class Server:
     """
 
     def __init__(self, folder: Path | None = None, send=emit, mono_ns=time.monotonic_ns,
-                 wall_ms=wall_clock_ms):
+                 wall_ms=wall_clock_ms, by_itself: bool = False):
         self.database = DATABASE if folder is None else folder / DATABASE
         self.captures = CAPTURES if folder is None else folder / CAPTURES
         self.emit = send
@@ -315,6 +324,11 @@ class Server:
         # what practice has to offer the race session attached, by that session's car and track
         self.offer: tuple | None = None
         self.awake = KeepAwake()
+        # one at a time takes the port and says which session the packets are for
+        self.taking = asyncio.Lock()
+        # finds the console and makes sessions with nothing pressed; None when driven by
+        # commands alone
+        self.follower = Follower(self, self.database.parent / "console.json") if by_itself else None
 
     # lifecycle
 
@@ -335,6 +349,8 @@ class Server:
             "share_port": self.share.port,
             # where the telemetry is being taken from, when a session is being followed
             "listening": self.listening_to(),
+            # sessions begin by themselves here: the page has nothing to start
+            "by_itself": self.follower is not None,
             "running_session": None if running is None else {
                 "id": running.id, "car": running.config.car or None,
                 "track": running.config.track or None, "duration_ms": running.config.duration_ms,
@@ -348,6 +364,7 @@ class Server:
         self.ticker = asyncio.create_task(self.tick())
         self.pulser = asyncio.create_task(self.pulse())
         self.filler = asyncio.create_task(self.fill_in())
+        self.following = asyncio.create_task(self.follower.run()) if self.follower else None
 
     async def fill_in(self) -> None:
         """what laps kept by an earlier version lack and their recordings hold."""
@@ -408,7 +425,11 @@ class Server:
         self.ticker.cancel()
         self.pulser.cancel()
         self.filler.cancel()
+        if self.following is not None:
+            self.following.cancel()
+        left = self.session, self.capture
         await self.detach()
+        self.leave(*left)
         self.awake.release()
         await self.share.stop()
 
@@ -481,6 +502,8 @@ class Server:
                                "message": f"could not work out the state: {error!r}"})
                     continue
                 self.emit(self.last_state)
+            elif self.follower is not None:
+                self.emit(self.follower.watching())
 
     def note_packets(self, link: dict) -> None:
         """write down which packet the game sends and which was asked for, whenever either changes."""
@@ -500,23 +523,59 @@ class Server:
             ip = checked_address(ip)
         else:
             ip, relay_port = None, checked_port(relay_port)
-        self.packets_noted = None
-        # the new capture file is opened first: if it cannot be, what is attached now stays
-        capture = CaptureWriter(capture_path(session.session_id, self.captures))
-        await self.detach()
+        async with self.taking:
+            self.packets_noted = None
+            # the new capture file is opened first: if it cannot be, what is attached now stays
+            capture = CaptureWriter(self.new_capture(session.session_id))
+            left = self.session, self.capture
+            await self.detach()
+            if left[0] is not None and left[0].session_id != session.session_id:
+                self.leave(*left)
+            self.capture = capture
+            self.switch(session)
+            self.listen_to(ip, relay_port)
+        if self.follower is not None:
+            self.follower.on_road()
+            self.follower.remember(ip=ip, relay_port=relay_port)
+        self.stay_awake()
+
+    async def listen(self, ip: str | None = None, relay_port: int | None = None) -> None:
+        """take in the telemetry with no session yet: the follower makes one when there is
+        something to record."""
+        async with self.taking:
+            if self.session is None:
+                await self.detach()
+                self.listen_to(ip, relay_port)
+        self.dirty.set()
+
+    def new_capture(self, session_id: int) -> Path:
+        return capture_path(session_id, self.captures)
+
+    def leave(self, session: SessionTracker | None, capture: CaptureWriter | None) -> None:
+        """a session is no longer followed: one that came to nothing is not kept."""
+        if session is not None and self.follower is not None:
+            self.follower.leave(session.session_id, None if capture is None else capture.path)
+
+    def listen_to(self, ip: str | None, relay_port: int | None) -> None:
         self.console_ip, self.relay_port = ip, relay_port
-        self.capture = capture
         # with no console's address to go by, any address on the home network finds this
         # computer's own
         address = lan_address(ip or "10.255.255.255")
         self.share_url = f"http://{address}:{self.share.port}" if address and self.share.port else None
-        self.switch(session)
         # packets go to whichever session is being followed when they arrive, so that one
         # session can hand over to the next between two packets with none lost
         listen = {} if relay_port is None else {"relayed": True, "telemetry_port": relay_port}
         self.receiver = TelemetryReceiver(ip or "", TelemetryPipeline(on_sample=self.on_sample),
-                                          on_datagram=self.capture.write, **asked_for(), **listen)
+                                          on_datagram=self.record, **asked_for(), **listen)
         self.receiver_task = asyncio.create_task(self.receiver.run())
+
+    def record(self, data: bytes, received_ns: int) -> None:
+        if self.capture is not None:
+            self.capture.write(data, received_ns)
+        elif self.follower is not None:
+            self.follower.recent.append((data, received_ns))
+
+    def stay_awake(self) -> None:
         if self.awake.how is None and self.awake.hold() is None:
             self.emit({"type": "notice", "message": "this computer could not be kept awake from "
                        "here: set it not to sleep while the race is on"})
@@ -535,8 +594,13 @@ class Server:
         self.dirty.set()
 
     def on_sample(self, sample) -> None:
-        if self.session is not None:
-            self.session.on_sample(sample)
+        if self.session is None:
+            if self.follower is not None:
+                self.follower.on_sample(sample)
+            return
+        if self.follower is not None and sample.packet.car_on_track:
+            self.follower.on_road()
+        self.session.on_sample(sample)
 
     async def detach(self) -> None:
         if self.receiver is not None:
@@ -792,8 +856,11 @@ class Server:
         if answered is None:
             on_now = tyre_rules.fitted(self.store.tyre_sets(session.session_id),
                                        *lap_in_progress(self.store, session.session_id))
-            for stored in self.store.sessions(PRACTICE):
+            for stored in self.store.sessions():
                 if (stored.car_code, stored.track_id) != key[1:]:
+                    continue
+                laps = review.is_warm_up(self.store, stored)
+                if stored.config.mode != PRACTICE and not laps:
                     continue
                 found = practice.findings(SessionTracker.view(self.store, stored.id))
                 # the race's own wear and fuel rates, where entered, pick the stints that count
@@ -801,6 +868,11 @@ class Server:
                 figures = practice.starting_figures(
                     found, None if on_now is None else on_now.compound,
                     {key: rates.get(key) for key in LOBBY_CONDITIONS})
+                # a few laps before a race are not practice, unless they were called that or
+                # were enough to say how long a set lasts
+                if laps and not figures["tyre_life"] \
+                        and review.named(self.store, stored.id) != PRACTICE:
+                    continue
                 if figures["tyre_life"] or figures["expected_lap_ms"] or figures["fuel_per_lap"]:
                     offer = {"session": stored.id, "created_wall_ms": stored.created_wall_ms,
                              "laps": found.laps, **figures}
@@ -884,15 +956,49 @@ class Server:
                    f"{source['relay_port']} for telemetry passed on by another program"})
 
     async def cmd_end(self, c: dict) -> None:
-        session = self.require_session()
+        self.require_session()
+        await self.finish()
+        if self.follower is not None:
+            # the car may still be out: the next session is the next time out
+            self.follower.held = True
+
+    async def finish(self, at_wall_ms: int | None = None) -> None:
+        """end the session, now or as of a moment gone by, and stop listening."""
+        session = self.session
         if session.clock.status == RUNNING:
-            session.end()
+            session.end(at_wall_ms)
         self.emit(self.state())
-        await self.detach()
+        capture = self.capture
+        async with self.taking:
+            await self.detach()
+            self.session = None
+            self.last_state = None
+        self.leave(session, capture)
         self.awake.release()
-        self.session = None
-        self.last_state = None
         self.emit({"type": "notice", "message": "session ended"})
+
+    async def cmd_follow(self, c: dict) -> None:
+        """listen to this console, or port, from now on."""
+        if self.follower is None:
+            raise ValueError("this tracker is told what to follow: send new or resume")
+        source = source_of(c)
+        if c.get("hint") and self.follower.source is not None:
+            return
+        if self.session is not None:
+            await self.cmd_console(c)
+        else:
+            await self.follower.take(**source)
+
+    async def cmd_name(self, c: dict) -> None:
+        """what the driver calls laps with no race on: practice, qualifying, or null for laps."""
+        session_id = int(c["session_id"]) if c.get("session_id") is not None \
+            else self.require_session().session_id
+        if c.get("as") not in (None, PRACTICE, QUALIFYING):
+            raise ValueError(f"laps are called {PRACTICE} or {QUALIFYING}, or nothing")
+        if not review.is_warm_up(self.store, self.store.session(session_id)):
+            raise ValueError("only laps with no race on are given a name")
+        self.store.log_event(session_id, "named", {"as": c.get("as")})
+        self.emit({"type": "marked", "lap_id": None, "session_id": session_id})
 
     async def cmd_adjust(self, c: dict) -> None:
         self.require_session().adjust_clock(int(c["delta_ms"]))
@@ -1148,6 +1254,10 @@ class Server:
         cannot be told from a car leaving the pits."""
         self.require_session().take_as_race()
 
+    async def cmd_take_as_laps(self, c: dict) -> None:
+        """what was taken for a race is not one."""
+        self.require_session().take_as_laps()
+
     def race_laps_by(self, session: SessionTracker) -> str | None:
         if session.config.race_laps is None:
             return None
@@ -1286,8 +1396,10 @@ class Server:
             return None if tyre_set is None else tyre_set.compound
 
         mode = session.config.mode
-        found = practice.findings(session) if mode == PRACTICE else None
-        runs = practice.qualifying(laps, tyre_sets, pit_stops, run) if mode == QUALIFYING else None
+        # laps with no race on are shown as both, until the driver says which
+        found = practice.findings(session) if mode == PRACTICE or session.warm_up else None
+        runs = practice.qualifying(laps, tyre_sets, pit_stops, run) \
+            if mode == QUALIFYING or session.warm_up else None
         sector_times = session.sector_times()
         offer = self.practice_offer(session)
 
@@ -1341,8 +1453,7 @@ class Server:
                 "bound": bool(receiver and receiver.local_port),
                 "accepted": stats.accepted if stats else 0,
                 "missed": stats.missed if stats else 0,
-                "rejected": (stats.unsupported_length + stats.bad_magic + stats.invalid)
-                if stats else 0,
+                "rejected": stats.rejected if stats else 0,
                 "handler_errors": receiver.handler_errors if receiver else 0,
                 "last_error": receiver.last_error if receiver else None,
                 # which of the game's packets is arriving: C has the lap clock, A does not
@@ -1374,6 +1485,10 @@ class Server:
                 # laps with no race on, in a session set up for races: nothing is counted
                 # down, and the race is followed by itself when its grid forms
                 "warm_up": session.warm_up,
+                # what the driver calls such laps: practice, qualifying, or null
+                "named": session.named if session.warm_up else None,
+                # sessions begin and end by themselves here
+                "by_itself": self.follower is not None and mode == RACE,
                 # waiting for the start, with the car seen on a grid; and a race still running
                 # here that the game has taken the car out of
                 "on_grid": session.on_grid,
