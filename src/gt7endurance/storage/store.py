@@ -14,7 +14,7 @@ from gt7endurance.tracking.clock import ClockState, wall_clock_ms
 from gt7endurance.tracking.laps import LapEvent, TrackerState
 from gt7endurance.tracking.trace import FIRST as TRACE_FIRST, LapTrace
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 MAX_DURATION_MS = 24 * 60 * 60 * 1000
 MAX_RACE_LAPS = 2000
 # what a session is for. a race has a flag to reach; practice and qualifying are made of
@@ -153,6 +153,13 @@ _ASSUMED = """
     alter table tyre_sets add column assumed text;
 """
 
+# how long the car had all four wheels off the road on a lap, null where that is not known,
+# and whether the driver has said the lap may be the fastest all the same
+_OFF_ROAD = """
+    alter table laps add column off_road_ms integer;
+    alter table laps add column off_road_allowed integer not null default 0;
+"""
+
 _MIGRATIONS = {
     1: """
         alter table sessions add column car_code integer;
@@ -198,6 +205,7 @@ _MIGRATIONS = {
     12: _CONDITIONS,
     13: _POSITION,
     14: _ASSUMED,
+    15: _OFF_ROAD,
 }
 
 
@@ -285,6 +293,14 @@ class StoredLap:
     # the place in the race and the cars in it as the lap ended, where the game gave them
     position: int | None = None
     cars: int | None = None
+    # how long all four wheels were off the road; None where the packets did not say
+    off_road_ms: int | None = None
+    off_road_allowed: bool = False
+
+    @property
+    def barred(self) -> bool:
+        """left the road, so not to be the fastest lap or the lap to beat unasked."""
+        return bool(self.off_road_ms) and not self.off_road_allowed
 
 
 @dataclass(frozen=True)
@@ -345,7 +361,7 @@ class Store:
         version = self._db.execute("pragma user_version").fetchone()[0]
         if version == 0:
             self._db.executescript(_SCHEMA + _TRACES + _RACE_LAPS + _MODE + _CONDITIONS
-                                   + _POSITION + _ASSUMED)
+                                   + _POSITION + _ASSUMED + _OFF_ROAD)
             version = SCHEMA_VERSION
         while version in _MIGRATIONS:
             self._db.executescript(_MIGRATIONS[version])
@@ -603,7 +619,7 @@ class Store:
     def record_laps(self, session_id, laps: list[LapEvent], completed_elapsed_ms,
                     tracker: TrackerState, tyre_temps: dict | None = None,
                     sectors: dict | None = None, traces: dict | None = None,
-                    place: tuple | None = None) -> list[LapEvent]:
+                    place: tuple | None = None, off_road: dict | None = None) -> list[LapEvent]:
         """store newly detected laps and the tracker state that follows them, atomically.
 
         a lap that is already stored is not written again; it is returned so the
@@ -613,6 +629,7 @@ class Store:
         tyre_temps = tyre_temps or {}
         sectors = sectors or {}
         traces = traces or {}
+        off_road = off_road or {}
         rejected = []
         with self._db:
             for lap in laps:
@@ -632,8 +649,8 @@ class Store:
                     "insert into laps (session_id, run, lap_number, duration_ms,"
                     " original_duration_ms, source, kind, boundary_observed,"
                     " boundary_gap_packets, completed_elapsed_ms, recorded_wall_ms, packet_id,"
-                    " fuel_level, ticks, tyre_temps, sectors, position, cars)"
-                    " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " fuel_level, ticks, tyre_temps, sectors, position, cars, off_road_ms)"
+                    " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (session_id, lap.run, lap.lap_number, lap.duration_ms, lap.duration_ms,
                      lap.source, lap.kind, lap.boundary_observed, lap.boundary_gap_packets,
                      elapsed, self._wall_ms(), lap.packet_id, lap.fuel_level, lap.ticks,
@@ -643,7 +660,8 @@ class Store:
                      # the place belongs to the lap that ended on this packet, not to laps
                      # that went by unseen before it
                      place[0] if place and lap is laps[-1] else None,
-                     place[1] if place and lap is laps[-1] else None),
+                     place[1] if place and lap is laps[-1] else None,
+                     off_road.get(lap.lap_number)),
                 )
                 trace = traces.get(lap.lap_number)
                 if trace is not None:
@@ -715,6 +733,7 @@ class Store:
             tyre_temps=json.loads(r["tyre_temps"]) if r["tyre_temps"] else None,
             sectors=json.loads(r["sectors"]) if r["sectors"] else None,
             position=r["position"], cars=r["cars"],
+            off_road_ms=r["off_road_ms"], off_road_allowed=bool(r["off_road_allowed"]),
         )
 
     def laps(self, session_id: int) -> list[StoredLap]:
@@ -739,6 +758,8 @@ class Store:
             # a lap brought in from a file is someone else's: never the lap to beat unasked
             " and s.mode != 'imported'"
             " and l.excluded = 0 and l.duration_ms is not null and l.ticks is not null"
+            # nor is one that left the road
+            " and (coalesce(l.off_road_ms, 0) = 0 or l.off_road_allowed = 1)"
             " order by l.duration_ms, l.id limit ?",
             (car_code, track_id, not_session, limit * 4)).fetchall()
         found = []
@@ -825,6 +846,40 @@ class Store:
                 "lap_id": lap_id, "run": row["run"], "lap_number": row["lap_number"],
                 "reason": reason,
             })
+
+    def allow_off_road(self, lap_id: int, allowed: bool, reason: str) -> None:
+        """whether a lap that left the road may be the fastest all the same."""
+        row = self._lap_row(lap_id)
+        with self._db:
+            self._db.execute("update laps set off_road_allowed = ? where id = ?", (allowed, lap_id))
+            self._event(row["session_id"], None, "off_road_allowed" if allowed
+                        else "off_road_barred", {
+                "lap_id": lap_id, "run": row["run"], "lap_number": row["lap_number"],
+                "reason": reason})
+
+    def laps_not_told(self, from_session: int, before_session: int | None = None) -> dict[int, int]:
+        """the laps of these sessions that nothing says left the road or did not: the lap's
+        id by the packet it ended on."""
+        rows = self._db.execute(
+            "select id, packet_id from laps where off_road_ms is null and packet_id is not null"
+            " and boundary_observed = 1 and duration_ms is not null and session_id >= ?"
+            " and (? is null or session_id < ?)",
+            (from_session, before_session, before_session)).fetchall()
+        return {row["packet_id"]: row["id"] for row in rows}
+
+    def tell_off_road(self, laps: dict[int, int], source: str) -> int:
+        """the time off the road for laps recorded before it was kept, read from a recording."""
+        done: dict[int, list[int]] = {}
+        with self._db:
+            for lap_id, off_ms in laps.items():
+                row = self._lap_row(lap_id)
+                self._db.execute("update laps set off_road_ms = ? where id = ?"
+                                 " and off_road_ms is null", (off_ms, lap_id))
+                if off_ms:
+                    done.setdefault(row["session_id"], []).append(row["lap_number"])
+            for session_id, numbers in done.items():
+                self._event(session_id, None, "off_road_found", {"laps": numbers, "from": source})
+        return sum(len(numbers) for numbers in done.values())
 
     def set_lap_kind(self, lap_id: int, kind: str, reason: str) -> None:
         row = self._lap_row(lap_id)

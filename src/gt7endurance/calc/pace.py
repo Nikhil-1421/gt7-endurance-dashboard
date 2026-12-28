@@ -25,6 +25,8 @@ class PaceLap:
     duration_ms: int | None
     kind: str = NORMAL
     excluded: bool = False
+    # counts towards the averages and is not to be the fastest: a lap that left the road
+    barred: bool = False
 
 
 @dataclass(frozen=True)
@@ -52,10 +54,16 @@ def eligible(laps) -> list[PaceLap]:
     return sorted(counted, key=lambda l: (l.run, l.lap_number))
 
 
+def fastest(laps) -> int | None:
+    """the best of the laps that count and may be the best."""
+    return min((l.duration_ms for l in eligible(laps) if not l.barred), default=None)
+
+
 def summarise(laps, rolling_window: int) -> PaceSummary:
     if rolling_window < 1:
         raise ValueError("rolling window must be at least 1 lap")
-    times = [l.duration_ms for l in eligible(laps)]
+    laps = eligible(laps)
+    times = [l.duration_ms for l in laps]
     if not times:
         return PaceSummary(0, None, None, 0, None, None, None, None, None)
     recent = times[-rolling_window:]
@@ -67,7 +75,7 @@ def summarise(laps, rolling_window: int) -> PaceSummary:
         rolling_fastest_ms=min(recent),
         rolling_slowest_ms=max(recent),
         last_ms=times[-1],
-        fastest_ms=min(times),
+        fastest_ms=fastest(laps),
         slowest_ms=max(times),
     )
 

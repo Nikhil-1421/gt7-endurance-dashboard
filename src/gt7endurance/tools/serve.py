@@ -29,7 +29,7 @@ commands (fields in brackets are optional):
     {"cmd": "resume", "ip": ...}
     {"cmd": "end"}
     {"cmd": "adjust", "delta_ms": ...}
-    {"cmd": "mark", "lap_id": ..., ["kind"], ["excluded"], ["reason"]}
+    {"cmd": "mark", "lap_id": ..., ["kind"], ["excluded"], ["off_road_allowed"], ["reason"]}
     {"cmd": "pit", "duration_ms": ...}
     {"cmd": "tyres", "compound": ..., ["from_lap"]}
     {"cmd": "tyres_leave"}
@@ -150,7 +150,7 @@ from gt7endurance.telemetry.capture import CaptureWriter
 from gt7endurance.tracking.clock import RUNNING, wall_clock_ms
 from gt7endurance.tracking.trace import FIRST as TRACE_FIRST
 from gt7endurance import catalog
-from gt7endurance.tracking import against, corners, findings, lapfile, practice, refill, review
+from gt7endurance.tracking import against, corners, findings, lapfile, offroad, practice, refill, review
 from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.session import (
     ANOTHER_CAR, ANOTHER_TRACK, CAR_CHANGED, RACE_OVER, STANDING, SessionTracker,
@@ -347,7 +347,35 @@ class Server:
         await self.share.start()
         self.ticker = asyncio.create_task(self.tick())
         self.pulser = asyncio.create_task(self.pulse())
-        self.filler = asyncio.create_task(self.fill_in_traces())
+        self.filler = asyncio.create_task(self.fill_in())
+
+    async def fill_in(self) -> None:
+        """what laps kept by an earlier version lack and their recordings hold."""
+        await self.fill_in_traces()
+        await self.read_off_road()
+
+    async def read_off_road(self) -> int:
+        """laps recorded before the time off the road was kept are given it, once for each
+        recording, off to one side like the traces."""
+        found_off = 0
+        try:
+            found = refill.recordings(self.captures)
+            gone_through = refill.done(self.captures, refill.DONE_OFF_ROAD)
+            for session_id, path in found:
+                size = path.stat().st_size
+                if gone_through.get(path.name) == size \
+                        or (self.capture is not None and path == self.capture.path):
+                    continue
+                later = [other for other, _ in found if other > session_id]
+                wanted = self.store.laps_not_told(session_id, later[0] if later else None)
+                if wanted:
+                    told = await asyncio.to_thread(offroad.from_recording, path, wanted)
+                    found_off += self.store.tell_off_road(told, path.name)
+                gone_through[path.name] = size
+                refill.note_done(self.captures, gone_through, refill.DONE_OFF_ROAD)
+        except (OSError, ValueError, KeyError, sqlite3.Error) as error:
+            print(f"old laps were not looked at for leaving the road: {error}", file=sys.stderr)
+        return found_off
 
     async def fill_in_traces(self) -> int:
         """laps kept before a trace held fuel, tyre temperatures and steering are given them
@@ -596,6 +624,8 @@ class Server:
             # the laps before were driven where what follows them will be, as a rule: the
             # room a warm-up was in is the room its race is in. the first lap checks it
             session.carry_track(old.track_id, old.session_id)
+        if why not in (RACE_OVER, ANOTHER_TRACK):
+            session.knows_the_road_of(old)
         # after practice or qualifying the race waits for its start, however the car is lapping
         session.follow(old.session_id, why)
         # what was decided about practice's figures is not asked again
@@ -615,7 +645,8 @@ class Server:
             if old is not self.session:
                 return
             recorded = len(self.store.laps(old.session_id))
-            forming = sample.packet.total_laps > 0
+            # a timed race has no distance to go by: there it is where the car was put down
+            forming = sample.packet.total_laps > 0 or old.on_grid
             another = old.car_code is not None and 0 < sample.packet.car_code != old.car_code
             if not recorded:
                 # nothing to keep: the same session waits for whatever starts next
@@ -640,6 +671,8 @@ class Server:
                     else RACE_OVER if old.config.mode == RACE and self.outlook().finished \
                     else CAR_CHANGED if another else "race restarted"
                 new = self.follow_on(old, why)
+                if old.on_grid:
+                    new.take_over(old.start_seen())
                 self.emit({"type": "notice", "message": {
                     WARM_UP_OVER: f"a race is forming: the warm-up, session {old.session_id}, "
                                   f"ended with {plural_laps(recorded)}, and session "
@@ -865,10 +898,11 @@ class Server:
         self.require_session().adjust_clock(int(c["delta_ms"]))
 
     async def cmd_mark(self, c: dict) -> None:
-        session = self.require_session()
+        """what a lap counts as. any lap of any session, followed or not."""
         lap_id = int(c["lap_id"])
-        if lap_id not in {lap.id for lap in self.store.laps(session.session_id)}:
-            raise ValueError(f"lap {lap_id} is not in this session")
+        found = self.store.lap(lap_id)
+        if found is None:
+            raise ValueError(f"there is no lap {lap_id}")
         reason = str(c.get("reason", "marked in the dashboard"))
         if "kind" in c:
             if c["kind"] not in LAP_KINDS:
@@ -876,6 +910,14 @@ class Server:
             self.store.set_lap_kind(lap_id, c["kind"], reason)
         if "excluded" in c:
             self.store.set_lap_excluded(lap_id, bool(c["excluded"]), reason)
+        if "off_road_allowed" in c:
+            if not found[0].off_road_ms:
+                raise ValueError(f"lap {found[0].lap_number} was not seen to leave the road")
+            self.store.allow_off_road(lap_id, bool(c["off_road_allowed"]), reason)
+        if self.session is not None and self.session.clock.status == RUNNING:
+            # the lap to beat may have been this one, here or from an earlier session
+            self.session.laps_marked()
+        self.emit({"type": "marked", "lap_id": lap_id, "session_id": found[1]})
 
     async def cmd_trace(self, c: dict) -> None:
         """one lap's trace, every packet of it, for comparing laps and for export. any lap
@@ -1330,6 +1372,10 @@ class Server:
                 # laps with no race on, in a session set up for races: nothing is counted
                 # down, and the race is followed by itself when its grid forms
                 "warm_up": session.warm_up,
+                # waiting for the start, with the car seen on a grid; and a race still running
+                # here that the game has taken the car out of
+                "on_grid": session.on_grid,
+                "left_race": session.left_the_race and not outlook.finished,
                 # how lap 1 began, standing or rolling, where it was seen
                 "start": session.start_kind,
                 "elapsed_ms": outlook.elapsed_ms,
@@ -1367,6 +1413,9 @@ class Server:
             "laps": [
                 {"id": l.id, "run": l.run, "number": l.lap_number, "duration_ms": l.duration_ms,
                  "kind": l.kind, "excluded": l.excluded, "corrected": l.corrected,
+                 # how long all four wheels were off the road, None where the packets did not
+                 # say; barred is not to be the fastest lap for it, unless the driver allows it
+                 "off_road_ms": l.off_road_ms, "barred": l.barred,
                  "source": l.source, "fuel_level": l.fuel_level, "tyre_temps": l.tyre_temps,
                  "compound": compound(l),
                  "at_stop": (l.run, l.lap_number) in at_stop,

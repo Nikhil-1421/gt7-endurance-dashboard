@@ -25,6 +25,7 @@ class Lap:
     duration_ms: int | None
     kind: str = "normal"
     excluded: bool = False
+    barred: bool = False
     tyre_temps: dict | None = None
 
 

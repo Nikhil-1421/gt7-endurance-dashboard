@@ -362,6 +362,16 @@ packets since the counter moved.) Around that:
   the car next goes out. A button under the headline, **These laps are the race**,
   is there for what cannot be told: with the short packet, which has no lap clock, a
   lobby's rolling start looks like a car leaving the pits.
+- **A grid forming, timed race or not.** A race of a set number of laps gives its
+  distance as soon as its grid forms. A timed one gives nothing, and is told by where the
+  game puts the car down: on the road the warm-up's laps were on, not in a pit box beside
+  it. The warm-up then ends there and then, and the page says **On the grid** and asks for
+  the race's length, which can be given before the start. It takes one lap of the warm-up
+  driven past the line at speed; before that, the page goes on saying it is waiting. A
+  start called off is waited out, and nothing has to be pressed.
+- **Out of the race.** When the game takes the car off the track with the race still
+  running (called off, started again by the room, or left), the page says so within a few
+  seconds. The next start is followed by itself.
 - **Another car.** A session is one car's. When the car changes with laps recorded,
   the session ends under the car they were driven in and a new one of the same kind
   takes what follows, in a race night, a warm-up or practice alike.
@@ -386,6 +396,26 @@ Checked against recordings from the PS5 of 2026-12-04: the minute before a race,
 session begun on lap 2, a race restarted from the pause menu, and a night of eleven
 lobby races, replayed whole: every race gets its own session with the game's lap count
 and lap times, and the laps between them are warm-ups under the car they were driven in.
+And against the evening of 2026-12-07, a timed lobby race called off on its way to the
+line, begun, stopped on lap 2 and begun again: four sessions with nothing pressed.
+
+### Laps that left the track
+
+The game does not send penalties or track limits. Its longest packet does say what is
+under each wheel, so a lap on which all four wheels were off the tarmac and the kerbs at
+once, for a tenth of a second or more, is tagged **off track**. It is not taken as the
+fastest lap, the best of a run or the lap to beat, and its sectors are not the best of
+theirs; it still counts towards the averages, because it was driven. **Allow as best**
+beside the lap, on the dashboard or in Sessions, lets it stand, and **Not as best** takes
+that back. The lap's time is never changed, and each choice is kept in the session's events.
+
+What it does not see: a cut across tarmac outside the lines, a penalty for contact, and
+any session with a shorter packet, where the lap is left as not known. For those there is
+**Leave out**, beside every lap on the dashboard and in Sessions, for any session however
+old: the lap is kept and counts towards nothing until **Count it**.
+
+Laps recorded before this are told from the recordings beside them, once, when the app
+starts (`tracking/offroad.py`).
 
 ### Practice
 
@@ -481,7 +511,8 @@ for a race, where you finished. It works with or without a session running.
 Choosing one shows its laps: time, the gap to the best, each sector (the game's where
 the layout is mapped, the tracker's own equal parts where not, with the best of each
 picked out and the sum they add up to), the place as each lap ended, the tyres, and
-whether it was the start, a lap out or a stop. Under a dashed line are laps at the same
+whether it was the start, a lap out, a stop or off the track, and with a button to leave
+it out. Under a dashed line are laps at the same
 track from other sessions: the three fastest in the same car to begin with, and on
 asking every lap there is at that track, in any car, that was timed whole, counts
 towards pace and was kept packet by packet. Any of them can be lap A or lap B; a lap
@@ -872,9 +903,9 @@ being asked for when that differs. Each change is written to the session's event
 From the long packet the tracker takes one thing: the game's clock for the lap in
 progress, which gives the time into the lap after the app is restarted partway round.
 In the calibration recordings that clock counts one packet at a time and stops within a
-packet of the lap time the game then reports. The other fields said to be in that
-packet, the surface under each wheel and the car's category, are not used until they
-have been checked on the PS5.
+packet of the lap time the game then reports. The surface under each wheel is used for
+laps that left the track (above). The car's category is not used until it has been
+checked on the PS5.
 
 On the PS5 on 2026-12-04 the tracker first received only the short packet: when it
 asked for both kinds together, and again when it asked for one at a time but the console
@@ -907,6 +938,7 @@ src/gt7endurance/tracking/
     findings.py     what two laps did side by side, corner by corner: figures, no advice
     lapfile.py      one lap as a file: written out, and checked on the way in
     line.py         the racing line of one lap: sector gates, distance from the line
+    offroad.py      laps on which all four wheels left the road, live and from recordings
     refill.py       laps kept before fuel, tyres and steering were, given them from recordings
     roads.py        which known road the car is on, while its first lap is being driven
     layout.py       which calibrated layout a whole lap was driven on, and where it crossed its sectors

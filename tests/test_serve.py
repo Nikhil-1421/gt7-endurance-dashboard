@@ -306,7 +306,7 @@ def test_serve_runs_a_session_from_commands_and_reports_state(tmp_path):
         assert "between 1 and 999" in serve.read(lambda m: m["type"] == "error")["message"]
 
         serve.send(cmd="mark", lap_id=999_999, kind="pit")
-        assert "not in this session" in serve.read(lambda m: m["type"] == "error")["message"]
+        assert "there is no lap 999999" in serve.read(lambda m: m["type"] == "error")["message"]
         serve.send(cmd="launch")
         assert "unknown command" in serve.read(lambda m: m["type"] == "error")["message"]
 

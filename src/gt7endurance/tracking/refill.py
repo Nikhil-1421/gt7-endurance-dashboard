@@ -28,18 +28,20 @@ _NAME = re.compile(r"session-(\d+)-.*\.gt7cap$")
 NONE = float("nan")
 # the recordings already gone through, by name and size, kept beside them
 DONE = "filled-in.json"
+# and those gone through for laps that left the road
+DONE_OFF_ROAD = "off-road-read.json"
 
 
-def done(folder: Path) -> dict[str, int]:
+def done(folder: Path, name: str = DONE) -> dict[str, int]:
     try:
-        return dict(json.loads((Path(folder) / DONE).read_text()))
+        return dict(json.loads((Path(folder) / name).read_text()))
     except (OSError, ValueError):
         return {}
 
 
-def note_done(folder: Path, gone_through: dict[str, int]) -> None:
+def note_done(folder: Path, gone_through: dict[str, int], name: str = DONE) -> None:
     try:
-        (Path(folder) / DONE).write_text(json.dumps(gone_through, indent=1))
+        (Path(folder) / name).write_text(json.dumps(gone_through, indent=1))
     except OSError:
         pass
 

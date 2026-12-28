@@ -32,6 +32,9 @@ LAP_CLOCK_OFFSET = 0x15C
 # the steering wheel's angle, a float in radians: read in kind C only, where a recording
 # bears it out (docs/telemetry-protocol.md)
 STEERING_OFFSET = 0x128
+# what is under each wheel, a letter each, front left first: t for tarmac, c for a kerb,
+# anything else off the road. kind c only, borne out by the same document's recordings
+SURFACE_OFFSET = 0x158
 
 KINDS = (KIND_A, KIND_B, KIND_TILDE, KIND_C)
 KINDS_BY_SIZE = {kind.size: kind for kind in KINDS}

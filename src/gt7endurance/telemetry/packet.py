@@ -7,7 +7,7 @@ packet is decoded; the extra tail of "B" and "~" packets is kept as raw bytes.
 import struct
 from dataclasses import dataclass
 
-from .protocol import BASE_SIZE, KIND_C, KINDS_BY_SIZE, LAP_CLOCK_OFFSET, MAGIC, STEERING_OFFSET
+from .protocol import BASE_SIZE, KIND_C, KINDS_BY_SIZE, LAP_CLOCK_OFFSET, MAGIC, STEERING_OFFSET, SURFACE_OFFSET
 
 # (field, struct format) in wire order; None marks bytes that are skipped
 _LAYOUT = (
@@ -161,6 +161,14 @@ class TelemetryPacket:
             return None
         clock = int.from_bytes(self.extra[at:at + 4], "little", signed=True)
         return clock if clock > 0 else None
+
+    @property
+    def surfaces(self) -> bytes | None:
+        """what is under each wheel, a letter each; None in any packet but the long one."""
+        if self.kind != KIND_C.name:
+            return None
+        at = SURFACE_OFFSET - BASE_SIZE
+        return self.extra[at:at + 4]
 
     @property
     def steering_rad(self) -> float | None:

@@ -347,6 +347,30 @@ figures beside them are from that day's other recordings.
 - Not seen that night: a grid start in a lobby, a timed lobby race, qualifying, a
   penalty, a pause.
 
+**A grid and a pit box are told apart by where they are** (read on 2026-12-28 from this
+night and from 2026-12-07)
+
+- With the lap counter at 0 the game puts the car down with one loading packet, and the
+  next packet has its place. On 15 grids that was 0.5 to 6.9 m from the road as the laps
+  there were driven. In every pit box it was 10.6 m or more.
+- On a rolling start's grid the car stands for about 16 s, is driven off by the game, and
+  a timed race's lap clock starts some 13 s later, 3.3 s before the line.
+- A timed race called off on its way to the line leaves the "car on track" flag clear and
+  the lap counter at −1, 2.6 s after the cars set off in the one recorded. A race stopped
+  on lap 2 looked the same. The lap counter went back to 0 with the car in a pit box 50 to
+  65 s later.
+
+**What is under each wheel** (0x158, the long packet; read on 2026-12-28)
+
+- Four letters, front left first: T and C in 2,880,668 of 2,903,892 readings with the lap
+  counter at 1 or more, and G, D and S in the rest; nothing else, and never 0. C comes on
+  the two left or the two right wheels together, as a kerb would.
+- On most laps no packet has all four wheels on G, D or S. Where they are, the car slows
+  as it would off the road, but for one lap: lap 3 of the race at Eiger Nordwand, all four
+  off for 17 packets at a steady 116 km/h, the fastest lap of that race.
+- So T is taken for tarmac and C for a kerb. Which of G, D and S is grass, dirt or sand is
+  not needed and not checked.
+
 **Tracks lie over each other in the game's coordinates**
 
 - Positions are in each track's own frame, near its origin, so on the map (x and z)
@@ -383,7 +407,8 @@ calibration recordings in `calibration/`, made on a PS5 on 2026-09-23 with heart
 `C`: every datagram was 368 bytes and decrypted with this mask, the value at 0x15C
 reads one packet on the first packet of a lap and one more each packet after, and it
 stops within a packet of the lap time the game then reports (`tests/test_game_sectors.py`).
-The other fields S1 gives for this packet are not read.
+The other fields S1 gives for this packet are not read, but for the steering (below) and
+the surface under each wheel (0x158, above).
 
 Looked at on 2026-12-05 in one recording (a practice session of 2026-12-04, the 24,581
 packets in which the car was above 15 m/s), and not read by the program yet:
@@ -565,8 +590,9 @@ do in the game while recording.
    A while the console search was asking for A moments before the receiver started; once
    the search asked for C first, the tracker received C (seen on the dashboard, same
    day). Still open: whether a `C` heartbeat changes a stream already running as A, or
-   the kind is fixed by the first heartbeat until the stream lapses; and the surface
-   under each wheel (0x158) and the car's category (0x16C).
+   the kind is fixed by the first heartbeat until the stream lapses; and the car's
+   category (0x16C). The surface under each wheel (0x158) is borne out by two evenings'
+   recordings.
 10. **EV and hybrid fuel.** What do the fuel fields show for those cars?
 11. **Finding the console.** Does the PS5 answer the discovery search and the broadcast
     heartbeat as the sources say? Run `python -m gt7endurance.tools.find` with the PS5

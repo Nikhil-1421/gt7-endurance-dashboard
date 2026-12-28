@@ -192,7 +192,7 @@ def pace_laps(laps, sets, stops=()) -> list[PaceLap]:
     return [
         PaceLap(l.run, l.lap_number, l.duration_ms,
                 PIT if l.kind == pace_calc.NORMAL and (l.run, l.lap_number) in spoiled
-                else l.kind, l.excluded)
+                else l.kind, l.excluded, l.barred)
         for l in laps
     ]
 

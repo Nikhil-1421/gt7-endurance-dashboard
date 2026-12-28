@@ -10,6 +10,9 @@ of that night's recording, and one of a single-player race the same day:
                      in the pit box, away, lap 1 beginning 28 m on, and the 24 s to the line.
   rolling start      a timed single-player race: the car is put on the road already moving
                      and never stands.
+  timed race         2026-12-07, interlagos: a lap of a warm-up, the pits, the grid of a timed
+                     race whose start was called off before the line, the pits, its grid again,
+                     the start, and the race stopped on lap 2.
 """
 
 import asyncio
@@ -28,6 +31,7 @@ CAPTURES = Path(__file__).parent / "fixtures" / "captures"
 LOBBY_RACE_START = CAPTURES / "ps5-lobby-race-start-20261204.gt7p"
 LOBBY_PIT_EXIT = CAPTURES / "ps5-lobby-pit-exit-20261204.gt7p"
 ROLLING_START = CAPTURES / "ps5-rolling-start-20261204.gt7p"
+CALLED_OFF = CAPTURES / "ps5-lobby-timed-race-called-off-20261207.gt7p"
 # a layout with no outline and no sector map: nothing but the driver can name it
 YAS_MARINA = 2003
 
@@ -136,6 +140,65 @@ def test_a_timed_lobby_race_is_picked_out_of_a_warm_up_by_its_clock(tmp_path):
     assert started["before_the_line_ms"] == 3283
     assert [l.duration_ms for l in server.store.laps(2)] == [71_330]
     assert any("a race has started" in n for n in notices(said))
+
+
+def turns(tmp_path, datagrams):
+    """what the page is told each time the session or what is said of it changes."""
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1"})
+        seen = []
+        for at in range(0, len(datagrams), 20):
+            await send(datagrams[at:at + 20])
+            session = server.state()["session"]
+            now = (session["id"], session["status"], session["warm_up"], session["on_grid"],
+                   session["left_race"])
+            if not seen or seen[-1] != now:
+                seen.append(now)
+        return server, said, seen
+
+    return asyncio.run(scenario())
+
+
+def test_a_timed_race_is_seen_forming_and_a_start_called_off_is_waited_out(tmp_path):
+    """2026-12-07: the page said warm-up all the while the grid stood, so when the race was
+    called off and formed again the driver took the tracker to have missed it, ended the
+    session and began another by hand. nothing but where the car is put down says a timed
+    race is forming."""
+    server, said, seen = turns(tmp_path, packed.datagrams(CALLED_OFF))
+    waiting, running = "not_started", "running"
+    # session, status, warm-up, on a grid, out of a race still running
+    assert seen == [
+        (1, waiting, False, False, False),
+        (1, running, True, False, False),
+        # the pits are not a grid, and the grid is
+        (2, waiting, False, True, False),
+        (2, waiting, False, False, False),
+        (2, waiting, False, True, False),
+        (2, running, False, False, False),
+        (2, running, False, False, True)]
+    assert any("a race is forming: the warm-up, session 1, ended with" in n
+               for n in notices(said))
+    (started,) = events(server.store, 2, "session_started")
+    assert (started["packet_id"], started["before_the_line_ms"]) == (113618, 3333)
+
+
+def test_the_length_of_a_timed_race_can_be_given_on_the_grid(tmp_path):
+    datagrams = packed.datagrams(CALLED_OFF)
+
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1"})
+        await send(datagrams[:5700])
+        grid = server.state()["session"]
+        await server.cmd_race_length({"cmd": "race_length", "minutes": 40})
+        await send(datagrams[5700:-250])
+        return grid, server.state()["session"]
+
+    grid, race = asyncio.run(scenario())
+    assert (grid["id"], grid["on_grid"], grid["duration_ms"]) == (2, True, None)
+    assert (race["id"], race["status"], race["duration_ms"]) == (2, "running", 2_400_000)
+    assert race["remaining_ms"] == pytest.approx(2_400_000 - 3_333 - 2_000, abs=1_500)
 
 
 # out and back with no lap done

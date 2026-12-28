@@ -29,6 +29,12 @@ def _counts(lap, seen) -> bool:
     return seen.kind == pace_calc.NORMAL and not lap.excluded and lap.duration_ms is not None
 
 
+def _best(counted: list):
+    """the fastest of the laps that count and did not leave the road."""
+    return min((lap for lap in counted if not lap.barred),
+               key=lambda lap: (lap.duration_ms, lap.id), default=None)
+
+
 def _is_warm_up(store: Store, stored) -> bool:
     taken = store.last_event(stored.id, "taken_as")
     return stored.config.mode == RACE and taken is not None \
@@ -46,7 +52,7 @@ def _imported(store: Store, stored) -> dict | None:
 def summary(store: Store, stored) -> dict:
     laps = _laps(store, stored.id)
     counted = [lap for lap, seen in laps if _counts(lap, seen)]
-    best = min(counted, key=lambda lap: (lap.duration_ms, lap.id), default=None)
+    best = _best(counted)
     placed = [lap for lap, _ in laps if lap.position]
     return {
         "id": stored.id, "created_wall_ms": stored.created_wall_ms,
@@ -93,7 +99,8 @@ def figures(laps: list, sets: list) -> dict:
     used = _fuel_used([lap for lap, _ in laps])
     counted = [lap for lap, seen in laps if _counts(lap, seen)]
     times = [lap.duration_ms for lap in counted]
-    best = min(times, default=None)
+    fastest = _best(counted)
+    best = None if fastest is None else fastest.duration_ms
     spread = statistics.pstdev(times) if len(times) > 1 else None
     stints, current = [], None
     for lap, seen in laps:
@@ -105,12 +112,14 @@ def figures(laps: list, sets: list) -> dict:
             stints.append(current)
         current["to_lap"] = lap.lap_number
         current["laps"].append({"number": lap.lap_number, "ms": lap.duration_ms,
-                                "counts": _counts(lap, seen), "fuel": used.get(lap.id)})
+                                "counts": _counts(lap, seen), "barred": lap.barred, "fuel": used.get(lap.id)})
     for stint in stints:
         del stint["key"]
         mine = [one["ms"] for one in stint["laps"] if one["counts"]]
         fuel = [one["fuel"] for one in stint["laps"] if one["counts"] and one["fuel"] is not None]
-        stint.update(counted=len(mine), best_ms=min(mine, default=None),
+        stint.update(counted=len(mine),
+                     best_ms=min((one["ms"] for one in stint["laps"]
+                                  if one["counts"] and not one["barred"]), default=None),
                      average_ms=None if not mine else round(_mean(mine)),
                      fuel_per_lap=None if not fuel else round(_mean(fuel), 3))
     fuel = [used[lap.id] for lap in counted if lap.id in used]
@@ -121,7 +130,7 @@ def figures(laps: list, sets: list) -> dict:
         "average_ms": None if not times else round(_mean(times)),
         "spread_ms": None if spread is None else round(spread),
         # how many of the laps that count are within a hundredth of the best of them
-        "within_1pct": sum(1 for ms in times if ms <= best * 1.01) if times else 0,
+        "within_1pct": sum(1 for ms in times if ms <= best * 1.01) if best else 0,
         "fuel_per_lap": None if not fuel else round(_mean(fuel), 3),
         "fuel_laps": len(fuel),
         "stints": stints,
@@ -149,7 +158,8 @@ def session(store: Store, session_id: int) -> dict:
         rows.append({
             "id": lap.id, "run": lap.run, "number": lap.lap_number,
             "duration_ms": lap.duration_ms, "kind": seen.kind, "excluded": lap.excluded,
-            "counts": _counts(lap, seen), "traced": lap.id in traced,
+            "counts": _counts(lap, seen), "off_road_ms": lap.off_road_ms, "barred": lap.barred,
+            "traced": lap.id in traced,
             "fuel_level": lap.fuel_level,
             "position": lap.position, "cars": lap.cars,
             "compound": None if on is None else on.compound,
@@ -166,7 +176,7 @@ def session(store: Store, session_id: int) -> dict:
                 cars[of_session] = store.session(of_session).config.car or None
             others.append({"id": lap.id, "session": of_session, "created_wall_ms": created,
                            "run": lap.run, "number": lap.lap_number, "duration_ms": lap.duration_ms,
-                           "car": cars[of_session],
+                           "car": cars[of_session], "barred": lap.barred,
                            "same_car": stored.car_code is not None and car_code == stored.car_code})
         others.sort(key=lambda other: (not other["same_car"], other["duration_ms"], other["id"]))
     return {
@@ -221,7 +231,7 @@ def across(store: Store, since_wall_ms: int | None = None) -> dict:
         place["times"] += [lap.duration_ms for lap in counted]
         used = _fuel_used([lap for lap, _ in laps])
         place["fuel"] += [used[lap.id] for lap in counted if lap.id in used]
-        best = min(counted, key=lambda lap: (lap.duration_ms, lap.id), default=None)
+        best = _best(counted)
         if best is not None and (place["best"] is None or best.duration_ms < place["best"][0].duration_ms):
             place["best"] = (best, stored)
     rows = []

@@ -129,7 +129,7 @@ def test_a_session_is_summed_up_in_figures_overall_and_for_each_run_on_a_set_of_
 
     def lap(lap_id, run, number, ms, fuel, kind=pace_calc.NORMAL, excluded=False):
         return (SimpleNamespace(id=lap_id, run=run, lap_number=number, duration_ms=ms, fuel_level=fuel,
-                                excluded=excluded), SimpleNamespace(kind=kind))
+                                excluded=excluded, barred=False), SimpleNamespace(kind=kind))
 
     sets = [SimpleNamespace(id=1, run=1, from_lap=1, compound="RS"),
             SimpleNamespace(id=2, run=1, from_lap=4, compound="RH"),

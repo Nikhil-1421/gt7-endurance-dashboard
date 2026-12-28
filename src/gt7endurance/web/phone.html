@@ -438,14 +438,19 @@ function render(state) {
   $("headline-label").textContent = mode === "practice" ? "Laps in this stint" : mode === "qualifying" ? "Laps you can still begin" : "Laps to go";
   if (best) chips.push(`best lap ${lap(best.ms)}, run ${best.run}`);
   if (session.status === "not_started") {
-    $("headline-label").textContent = mode === "race" ? "Waiting for the race to start" : "Waiting for the car to be on track";
+    $("headline-label").textContent = session.on_grid ? "On the grid" : mode === "race" ? "Waiting for the race to start" : "Waiting for the car to be on track";
     big.textContent = "–";
-    sub.textContent = mode === "race" ? "The clock starts when the lap counter goes from 0 to 1." : "Recording starts when the car leaves the pits.";
+    sub.textContent = session.on_grid ? "The clock starts by itself when the race does." : mode === "race" ? "The clock starts when the lap counter goes from 0 to 1." : "Recording starts when the car leaves the pits.";
   } else if (session.warm_up && session.status === "running") {
     $("headline-label").textContent = "Warm-up";
     big.textContent = String(laps.length);
     big.style.color = "var(--ink)";
     sub.textContent = "Laps with no race on. The race is followed by itself when its grid forms.";
+  } else if (session.left_race) {
+    $("headline-label").textContent = "Out of the race";
+    big.textContent = String(laps.length);
+    big.style.color = "var(--ink)";
+    sub.textContent = "The game has taken the car off the track. If the race is started again it is followed by itself.";
   } else if (mode === "practice" && session.status === "running") {
     big.textContent = stintNow ? String(stintNow.laps) : "–";
     big.style.color = "var(--ink)";
@@ -539,6 +544,7 @@ function render(state) {
     if (item.kind !== "normal") tags.append(el("span", `tag ${item.kind}`, `${item.kind} lap`));
     else if (item.at_stop) tags.append(el("span", "tag", "pit stop"));
     if (item.excluded) tags.append(el("span", "tag", "left out"));
+    if (item.barred) tags.append(el("span", "tag pit", "off track"));
     row.append(tags);
     return row;
   });

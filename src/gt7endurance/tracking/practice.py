@@ -111,7 +111,7 @@ def findings(tracker) -> Findings:
             and (stint.until is None or e.from_lap < stint.until)}))
         stints.append(StintFinding(
             stint.run, stint.from_lap, stint.compound, stint.current, len(stint.laps), len(times),
-            min(times, default=None), Fraction(sum(times), len(times)) if times else None,
+            pace_calc.fastest(counted), Fraction(sum(times), len(times)) if times else None,
             stint.delta.fading_since, stint.delta.fading_by, stint.delta.drop, _fuel(stint.laps),
             conditions, changed))
         every.extend(stint.laps)
@@ -119,20 +119,21 @@ def findings(tracker) -> Findings:
             under_now.extend(stint.laps)
         if stint.compound is not None and not changed:
             grouped.setdefault((stint.compound, _key(conditions)), []).append(
-                (stint, times, conditions))
+                (stint, times, conditions, pace_calc.fastest(counted)))
 
     compounds = []
     order = list(tyre_rules.COMPOUNDS)
     # those in force now first, then the rest in the order they were first driven
     for (code, key), mine in sorted(grouped.items(), key=lambda item: (
             item[0][1] != _key(now), order.index(item[0][0]))):
-        times = [ms for _, stint_times, _ in mine for ms in stint_times]
-        fades = [(len(stint.laps), stint.delta.fading_since) for stint, _, _ in mine]
-        per_lap = [fuel for fuel in (_fuel(stint.laps) for stint, _, _ in mine)
+        times = [ms for _, stint_times, _, _ in mine for ms in stint_times]
+        fades = [(len(stint.laps), stint.delta.fading_since) for stint, *_ in mine]
+        per_lap = [fuel for fuel in (_fuel(stint.laps) for stint, *_ in mine)
                    if fuel is not None]
         compounds.append(CompoundFinding(
-            code, len(mine), sum(len(stint.laps) for stint, _, _ in mine),
-            max(len(stint.laps) for stint, _, _ in mine), min(times, default=None),
+            code, len(mine), sum(len(stint.laps) for stint, *_ in mine),
+            max(len(stint.laps) for stint, *_ in mine),
+            min((best for *_, best in mine if best is not None), default=None),
             _middle(times),
             tuple(sorted(max(1, since - 1) for _, since in fades if since is not None)),
             practice_life(fades), sum(per_lap) / len(per_lap) if per_lap else None,
@@ -208,8 +209,9 @@ class Qualifying:
 
 def qualifying(laps, sets, stops, current_run: int) -> Qualifying:
     """the laps of a qualifying session run by run, and the best of them."""
+    # a lap that left the road is shown and is not the best of a run: it would not stand
     counted = {(l.run, l.lap_number) for l in pace_calc.eligible(
-        tyre_rules.pace_laps(laps, sets, stops))}
+        tyre_rules.pace_laps(laps, sets, stops)) if not l.barred}
     runs = []
     best = None
     for run in sorted({lap.run for lap in laps} | {current_run}):
