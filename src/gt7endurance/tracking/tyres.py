@@ -175,6 +175,17 @@ def fitted(sets, run: int, lap_number: int):
     return max(earlier, key=lambda s: s.from_lap, default=None)
 
 
+def compound_on(sets, run: int, lap_number: int) -> str | None:
+    """the compound a lap was run on, as far as anything was said; None before anything was.
+
+    unlike a set, a compound does carry over into a new run: with no change said, the car
+    is taken to be on what it was on.
+    """
+    earlier = [s for s in sets if (s.run, s.from_lap) <= (run, lap_number)]
+    on = max(earlier, key=lambda s: (s.run, s.from_lap), default=None)
+    return None if on is None else on.compound
+
+
 def change_laps(sets) -> set[tuple[int, int]]:
     """laps a tyre change spoils for pace: the first lap on a new set and the lap before it.
 

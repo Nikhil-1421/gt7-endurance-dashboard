@@ -755,7 +755,7 @@ dialog.review[open] { display: flex; flex-direction: column; }
       </div>
 
       <div class="widget" data-w="live_delta">
-        <div class="eyebrow">Live delta<span id="ld-ref" style="text-transform: none; letter-spacing: 0; margin-left: 8px;"></span><button class="small hidden" type="button" id="ld-unpin" style="margin-left: 10px; text-transform: none; letter-spacing: 0;" title="Go back to your fastest lap in this car at this track as the lap to beat">Back to the fastest lap</button></div>
+        <div class="eyebrow">Live delta<span id="ld-ref" style="text-transform: none; letter-spacing: 0; margin-left: 8px;"></span><button class="small hidden" type="button" id="ld-unpin" style="margin-left: 10px; text-transform: none; letter-spacing: 0;" title="Go back to this session's fastest lap on the tyres fitted as the lap to beat">Back to the fastest lap</button></div>
         <div class="live-delta">
           <div class="value" id="ld-value">–</div>
           <div class="delta-bar" title="Two seconds either side of level"><i id="ld-fill"></i><b></b></div>
@@ -784,7 +784,7 @@ dialog.review[open] { display: flex; flex-direction: column; }
             <tbody id="bs-rows"></tbody>
           </table>
         </div>
-        <div class="note" id="bs-note">Starts once there is a lap to beat: a lap that counts, driven from start to finish, or one you choose in Sessions.</div>
+        <div class="note" id="bs-note">Starts once there is a lap to beat: a lap on these tyres that counts, driven from start to finish, or one you choose in Sessions.</div>
       </div>
 
       <div class="widget" data-w="next_stop"><div class="eyebrow">Next stop</div><div class="value projection-text" id="s-stop">–</div><div class="note" id="s-stop-note"></div><dl class="kv" id="ns-rows"></dl><button class="small" type="button" id="s-stop-open" style="margin-top: 8px;" title="The fuel to leave the pits with and the tyres to fit, if you stop at the end of this lap. It comes up by itself in the pits.">What to do at a stop</button></div>
@@ -1615,7 +1615,7 @@ function showBeside(now) {
     set("bs-brake-note", "Where the lap to beat brakes for the corner coming.");
     set("bs-line-note", "Where the car is across the road, against the lap to beat's line.");
     if ($("bs-rows").childElementCount) $("bs-rows").replaceChildren();
-    set("bs-note", app.state?.delta ? "Nothing while the car is off the road the lap to beat was driven on, or in the pit lane." : "Starts once there is a lap to beat: a lap that counts, driven from start to finish, or one you choose in Sessions.");
+    set("bs-note", app.state?.delta ? "Nothing while the car is off the road the lap to beat was driven on, or in the pit lane." : "Starts once there is a lap to beat: a lap on these tyres that counts, driven from start to finish, or one you choose in Sessions.");
     return;
   }
   const corner = now.corner, metres = (m) => `${Math.round(Math.abs(m))} m`;
@@ -1655,26 +1655,28 @@ function sectorChips(label, values) {
   });
   return nodes;
 }
-function renderLiveDelta(delta) {
-  const key = JSON.stringify(delta);
+function renderLiveDelta(delta, waits) {
+  const key = JSON.stringify([delta, waits]);
   if (key === app.liveKey) return;
   app.liveKey = key;
   if (!delta) {
     showBehind(null);
-    $("ld-ref").textContent = "";
+    // a set of another compound has its own lap to beat, and none until a lap on it is done
+    const on = NAMES[waits?.compound];
+    $("ld-ref").textContent = on && waits.elsewhere ? `no lap to beat on ${on} yet` : "";
+    $("ld-unpin").classList.add("hidden");
     $("ld-now").replaceChildren();
     $("ld-last").replaceChildren();
-    $("ld-note").textContent = "Starts once a lap that counts has been driven from start to finish. The fastest such lap is the one to beat.";
+    $("ld-note").textContent = on && waits.elsewhere
+      ? `Your laps on other tyres are not compared with these. Starts after the first whole lap on ${on}; the lap out of the pits does not count.`
+      : "Starts once a lap that counts has been driven from start to finish. The fastest such lap on the same tyres is the one to beat.";
     return;
   }
   showBehind(delta.behind_ms);
-  // before this session has a lap of its own, and for as long as it stays the faster, the lap
-  // to beat is the best one from earlier sessions in this car at this track
+  // the session's best on the compound fitted, unless a lap was chosen by hand
   $("ld-ref").textContent = delta.reference.chosen
     ? `against the lap you chose, ${lap(delta.reference.ms)}, ${delta.reference.session != null ? `lap ${delta.reference.lap} of session ${delta.reference.session}` : `lap ${delta.reference.lap}`}`
-    : delta.reference.session != null
-    ? `against your best in this car here, ${lap(delta.reference.ms)}, from an earlier session`
-    : `against lap ${delta.reference.lap}, ${lap(delta.reference.ms)}`;
+    : `against lap ${delta.reference.lap}, ${lap(delta.reference.ms)}${NAMES[delta.reference.compound] ? `, your best on ${NAMES[delta.reference.compound]}` : ""}`;
   $("ld-unpin").classList.toggle("hidden", !delta.reference.chosen);
   $("ld-now").replaceChildren(...(delta.sectors.length ? sectorChips("this lap", delta.sectors) : []));
   const last = delta.last;
@@ -2572,7 +2574,7 @@ function render() {
   renderRules(state);
   renderSets(state.tyres);
   renderDelta(state);
-  renderLiveDelta(state.delta);
+  renderLiveDelta(state.delta, state.delta_waits);
   renderFuelFlag(state);
   renderTyreStints(state);
   renderPractice(state);

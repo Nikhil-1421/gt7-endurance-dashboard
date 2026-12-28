@@ -493,7 +493,7 @@ def test_a_warm_up_in_another_car_is_a_warm_up_of_its_own(tmp_path):
     assert any("out in another car" in n for n in notices(said))
 
 
-def test_a_race_in_the_room_its_warm_up_was_in_has_the_track_and_a_lap_to_beat_from_lap_1(
+def test_a_race_in_the_room_its_warm_up_was_in_has_the_track_and_can_be_given_its_lap_to_beat(
         tmp_path):
     """the laps of a real lobby, then the same laps again as a three-lap race."""
     room = [datagram for _, datagram in CaptureReader(IN_THE_ROOM)]
@@ -507,22 +507,27 @@ def test_a_race_in_the_room_its_warm_up_was_in_has_the_track_and_a_lap_to_beat_f
         await send(room)
         warm_up = server.state()
         # the grid, and forty seconds of lap 1
-        await send(race[:lap_1 + 2400])
+        await send(race[:lap_1 + 1200])
+        unasked = server.state()["delta"]
+        whole = server.store.laps(1)[1]
+        await server.cmd_reference({"cmd": "reference", "lap_id": whole.id})
+        await send(race[lap_1 + 1200:lap_1 + 2400])
         on_lap_1 = {**server.state(), "track_id": server.session.track_id}
         # forty seconds of lap 2
         await send(race[lap_1 + 2400:lap_2 + 2400])
         on_lap_2 = server.state()
         await send(race[lap_2 + 2400:])
-        return server, warm_up, on_lap_1, on_lap_2, server.state()
+        return server, warm_up, unasked, on_lap_1, on_lap_2, server.state()
 
-    server, warm_up, on_lap_1, on_lap_2, after = asyncio.run(scenario())
+    server, warm_up, unasked, on_lap_1, on_lap_2, after = asyncio.run(scenario())
     store = server.store
     ring = store.session(1).track_id
     assert warm_up["session"]["warm_up"] and warm_up["session"]["track"] == "Red Bull Ring"
     # the lap out of the pits began short of the line: the lap after it is the one whole lap
     out, whole = (l["duration_ms"] for l in warm_up["laps"])
-    # the race is told where it is by the warm-up, and has the warm-up's whole lap to beat
-    # from the moment lap 1 begins
+    # the race is told where it is by the warm-up. its own laps are the ones to beat, so there
+    # is none on lap 1, until the driver chooses the warm-up's whole lap
+    assert unasked is None
     assert (on_lap_1["session"]["id"], on_lap_1["session"]["warm_up"]) == (2, False)
     assert on_lap_1["track_id"] == ring and on_lap_1["laps"] == []
     assert on_lap_1["delta"]["reference"]["session"] == 1
@@ -615,7 +620,7 @@ def circuit(lap_count, last_lap, packets_a_lap, first_id, laps=1, part=1.0, begi
     return out
 
 
-def test_the_delta_is_against_the_best_lap_from_earlier_in_this_car_at_this_track(tmp_path):
+def test_the_best_lap_of_an_earlier_session_is_the_lap_to_beat_only_when_chosen(tmp_path):
     track = next(iter(catalog.tracks()))
 
     async def scenario():
@@ -633,51 +638,28 @@ def test_the_delta_is_against_the_best_lap_from_earlier_in_this_car_at_this_trac
         await send(packets([(0, None, 5)], first_id=9000, car_code=3221))
         await server.cmd_track({"cmd": "track", "track_id": track})
         await send(circuit(1, None, 660, 10_000, part=0.5))
-        server.state()
+        unasked = server.state()
+        await server.cmd_reference({"cmd": "reference", "lap_id": earlier["reference"]["lap_id"]})
         await send(circuit(1, None, 660, 10_330, part=0.25, begin=0.5))
-        first_lap = server.state()["delta"]
+        chosen = server.state()["delta"]
+        # the choice is given up, and the lap is finished: a slower one, and this session's
+        await server.cmd_reference({"cmd": "reference", "lap_id": None})
         await send(circuit(1, None, 660, 10_495, part=0.25, begin=0.75))
-        # then a lap quicker than anything before
-        await send(circuit(2, 11_011, 540, 10_660, part=1.02))
-        quicker = server.state()["delta"]
-        return server, earlier, first_lap, quicker
+        await send(circuit(2, 11_011, 660, 10_660, part=1.02))
+        return server, earlier, unasked, chosen, server.state()["delta"]
 
-    server, earlier, first_lap, quicker = asyncio.run(scenario())
+    server, earlier, unasked, chosen, own = asyncio.run(scenario())
     best_before = min(l.duration_ms for l in server.store.laps(1) if l.kind == "normal")
     assert earlier["reference"]["session"] is None and earlier["reference"]["ms"] == best_before
-    # on lap 1 of the new session, with no lap of its own yet: the best from before, and
-    # the car is behind it, being ten percent slower over three quarters of a lap
-    assert first_lap["reference"] == {**earlier["reference"], "session": 1}
-    assert first_lap["behind_ms"] == pytest.approx(0.75 * 1_001, abs=60)
-    # a quicker lap here takes over as the lap to beat
-    assert quicker["reference"]["session"] is None
-    assert quicker["reference"]["ms"] == round(540 * 1001 / 60) < best_before
-
-
-def test_a_lap_from_before_that_went_another_way_is_not_the_lap_to_beat(tmp_path):
-    """two sessions filed under one track that were not on the same road."""
-    track = next(iter(catalog.tracks()))
-
-    async def session(server, send, first_id, radius, per_lap):
-        await server.cmd_new({"cmd": "new", "ip": "192.0.2.1", "minutes": 10})
-        await send(packets([(0, None, 5)], first_id=first_id, car_code=3221))
-        await server.cmd_track({"cmd": "track", "track_id": track})
-        await send(circuit(1, None, per_lap, first_id + 1000, laps=2, part=1.01, radius=radius))
-
-    async def scenario():
-        server, said, send, time = rig(tmp_path)
-        await session(server, send, 1000, 300, 600)
-        await server.cmd_end({"cmd": "end"})
-        # slower laps, so the lap from before would stay the one to beat: but on a road
-        # twice the size
-        await session(server, send, 9000, 600, 660)
-        return server, server.state()["delta"]
-
-    server, delta = asyncio.run(scenario())
-    assert delta["reference"]["session"] is None
-    assert delta["reference"]["ms"] == min(l.duration_ms for l in server.store.laps(2))
-    (dropped,) = events(server.store, 2, "reference_dropped")
-    assert dropped["session"] == 1
+    # on lap 1 of the new session there is nothing to beat, though the track was driven before
+    assert unasked["delta"] is None
+    assert unasked["delta_waits"] == {"compound": None, "elsewhere": False}
+    # that lap can still be asked for, and the car is behind it, being ten percent slower
+    # over three quarters of a lap
+    assert chosen["reference"] == {**earlier["reference"], "session": 1, "chosen": True}
+    assert chosen["behind_ms"] == pytest.approx(0.75 * 1_001, abs=60)
+    # left alone, a lap of this session is the one to beat, slower as it is
+    assert own["reference"]["session"] is None and own["reference"]["ms"] == 11_011 > best_before
 
 
 # where the car is in the race

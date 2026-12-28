@@ -83,7 +83,7 @@ async def laps_of(server, send, first_id, track=None, laps=2, per_lap=3000, **ho
         await server.cmd_track({"cmd": "track", "track_id": track})
 
 
-def test_a_race_at_a_track_driven_before_has_its_track_and_a_lap_to_beat_during_lap_1(tmp_path):
+def test_a_race_at_a_track_driven_before_has_its_track_during_lap_1(tmp_path):
     async def scenario():
         server, said, send, time = rig(tmp_path)
         # an earlier day: three laps of fifty seconds, and the track picked by hand
@@ -96,18 +96,16 @@ def test_a_race_at_a_track_driven_before_has_its_track_and_a_lap_to_beat_during_
         early = server.session.track_id
         # twenty-five seconds
         await send(circuit(1, None, 3000, 21_000, part=0.2, begin=0.3))
-        named = (server.session.track_id, server.state()["delta"])
+        named = server.session.track_id
         # and on to the end of the lap, and a second into the next
         await send(circuit(1, None, 3000, 21_600, part=0.52, begin=0.5))
         return server, early, named
 
-    server, early, (track, delta) = asyncio.run(scenario())
+    server, early, track = asyncio.run(scenario())
     store = server.store
     assert early is None and track == YAS_MARINA
     (named,) = events(store, 2, "track_identified")
     assert (named["by"], named["from_session"]) == ("road so far", 1)
-    # the lap to beat is that day's, with most of lap 1 still to drive
-    assert delta["reference"]["session"] == 1 and delta["behind_ms"] is not None
     # the lap, once driven, bears the name out
     assert events(store, 2, "track_confirmed") == [{
         "track_id": YAS_MARINA, "by": "road", "from_session": 1}]

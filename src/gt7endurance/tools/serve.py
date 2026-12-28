@@ -915,7 +915,7 @@ class Server:
                 raise ValueError(f"lap {found[0].lap_number} was not seen to leave the road")
             self.store.allow_off_road(lap_id, bool(c["off_road_allowed"]), reason)
         if self.session is not None and self.session.clock.status == RUNNING:
-            # the lap to beat may have been this one, here or from an earlier session
+            # the lap to beat may have been this one
             self.session.laps_marked()
         self.emit({"type": "marked", "lap_id": lap_id, "session_id": found[1]})
 
@@ -1177,7 +1177,7 @@ class Server:
 
     async def cmd_reference(self, c: dict) -> None:
         """the lap to beat on the live delta: "lap_id" names any lap kept packet by packet, of
-        any session; null goes back to the fastest lap in this car at this track."""
+        any session; null goes back to this session's fastest lap on the tyres fitted."""
         self.require_session().set_reference(c.get("lap_id"))
         self.dirty.set()
 
@@ -1508,8 +1508,12 @@ class Server:
                  "drop_percent": share(s.delta.drop)}
                 for s in stints
             ],
-            # ahead of or behind the fastest lap seen whole, here and sector by sector
-            "delta": session.delta(),
+            # ahead of or behind the lap to beat, here and sector by sector
+            "delta": (delta := session.delta()),
+            # with no lap to beat: the compound one is waited for on, and whether there are
+            # laps on another that are not it
+            "delta_waits": None if delta is not None else {
+                "compound": session.beat_on, "elsewhere": session.beat_elsewhere},
             # each lap through the game's own sectors, where the layout is calibrated
             "sector_times": recent(sector_times),
             # practice: each stint and each compound, with a stint length the pace points to

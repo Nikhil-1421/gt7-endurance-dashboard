@@ -265,11 +265,6 @@ class SessionTracker:
         self.on_race_start: Callable[["SessionTracker", TelemetrySample], None] | None = None
         self.superseded = False
 
-        # the fastest lap in this car at this track from an earlier session, to race against
-        # before this session has a lap of its own, and after if it stays the faster
-        self._prior_key = None
-        self._prior = None
-        self._prior_proven = False
         # a lap the driver has said is the one to beat: the lap, its path, its session, and
         # whether it has been seen to be on the road driven here
         self._chosen: tuple | None = None
@@ -278,6 +273,10 @@ class SessionTracker:
         self._chosen_proven = False
         self.reference_chosen = False
         self.reference_session = None
+        # the compound the lap to beat is looked for on, and whether laps that could have
+        # been it were left aside for being on another
+        self.beat_on: str | None = None
+        self.beat_elsewhere = False
 
         session = store.session(session_id)
         self.config = session.config
@@ -1857,15 +1856,20 @@ class SessionTracker:
     # the reference lap
 
     def _choose_reference(self, fresh: dict | None = None) -> None:
-        """set the lap in progress against the fastest lap that counts and was seen whole.
+        """set the lap in progress against the fastest lap of this session on the compound now
+        on the car, of those that count and were seen whole. a session is one car's.
+
+        a new run on a compound keeps the best on it. a compound with no such lap yet has
+        nothing to be set against, whatever was driven on another. where no tyres were ever
+        entered, the laps are all of one compound. a lap the driver chose comes before all this.
 
         fresh holds the trace of a lap just recorded, by lap number, to save
         reading it back.
         """
         stored = self.store.laps(self.session_id)
         traced = self.store.traced_laps(self.session_id)
-        counted = tyre_rules.pace_laps(stored, self.store.tyre_sets(self.session_id),
-                                       self.store.pit_stops(self.session_id))
+        sets = self.store.tyre_sets(self.session_id)
+        counted = tyre_rules.pace_laps(stored, sets, self.store.pit_stops(self.session_id))
         eligible = [lap for lap, seen in zip(stored, counted)
                     if seen.kind == pace_calc.NORMAL and not lap.excluded and not lap.barred
                     and lap.ticks
@@ -1880,14 +1884,12 @@ class SessionTracker:
                 self._behind_ticks = None
             self.reference_session = chosen[2] if chosen[2] != self.session_id else None
             return
-        prior = self._prior_best()
-        if prior is not None and eligible and not self._prior_proven:
-            prior = self._prove_prior(eligible)
-        for best in eligible:
-            if prior is not None and prior[0].duration_ms <= best.duration_ms:
-                # the lap to beat is still the one from before
-                break
-            self.reference_session = None
+        self.reference_session = None
+        self.beat_on = tyre_rules.compound_on(sets, *lap_in_progress(self.store, self.session_id))
+        on_these = [lap for lap in eligible
+                    if tyre_rules.compound_on(sets, lap.run, lap.lap_number) == self.beat_on]
+        self.beat_elsewhere = len(on_these) < len(eligible)
+        for best in on_these:
             if self._reference_lap is not None and best.id == self._reference_lap.id:
                 self._reference_lap = best
                 return
@@ -1900,23 +1902,15 @@ class SessionTracker:
             self._reference_lap, self._live = best, LiveDelta(reference)
             self._behind_ticks = None
             return
-        if prior is not None:
-            if self._reference_lap is None or self._reference_lap.id != prior[0].id:
-                self._reference_lap, self._live = prior[0], LiveDelta(prior[1])
-                self._behind_ticks = None
-            self.reference_session = prior[2]
-            return
         self._reference_lap = self._live = self._behind_ticks = None
-        self.reference_session = None
 
     def laps_marked(self) -> None:
         """what some lap counts as has changed: the lap to beat is chosen again."""
-        self._prior_key = None
         self._choose_reference()
 
     def set_reference(self, lap_id: int | None) -> None:
         """the lap to beat, said by the driver: any lap of any session that was kept packet by
-        packet. None goes back to the fastest lap, chosen as before. kept with the session."""
+        packet. None goes back to the fastest lap here on these tyres. kept with the session."""
         if lap_id is None:
             self._chosen = None
         else:
@@ -1960,46 +1954,9 @@ class SessionTracker:
                 self._chosen = None
                 if self.on_change is not None:
                     self.on_change("the lap chosen as the lap to beat was not driven on this road, "
-                                   "so the fastest lap here is the one to beat")
+                                   "so the fastest lap here on these tyres is the one to beat")
             break
         return self._chosen
-
-    def _prior_best(self) -> tuple | None:
-        """the fastest lap in this car at this track from an earlier session: the lap, its
-        path to follow, and the session it is from. looked for once the car and the track
-        are both known, and again if either changes."""
-        key = (self.car_code, self.track_id)
-        if None in key:
-            return None
-        if key != self._prior_key:
-            self._prior_key, self._prior, self._prior_proven = key, None, False
-            for lap, session_id, _ in self.store.best_laps(*key, self.session_id):
-                try:
-                    self._prior = (lap, ReferenceLap.of(self.store.lap_trace(lap.id), lap.ticks),
-                                   session_id)
-                    break
-                except ValueError:
-                    continue
-        return self._prior
-
-    def _prove_prior(self, laps: list) -> tuple | None:
-        """the lap from before is the lap to beat only if it went where the laps here go:
-        a session can be filed under a track it was not at. checked against the first lap
-        here that can be, and not again."""
-        for lap in laps:
-            try:
-                own = ReferenceLap.of(self.store.lap_trace(lap.id), lap.ticks)
-            except ValueError:
-                continue
-            self._prior_proven = True
-            if not same_road(own, self._prior[1]):
-                self.store.log_event(self.session_id, "reference_dropped", {
-                    "lap_id": self._prior[0].id, "session": self._prior[2],
-                    "why": "not the road the laps here are driven on"},
-                    self.clock.real_elapsed_ms())
-                self._prior = None
-            break
-        return self._prior
 
     def _follow_reference(self, sample: TelemetrySample) -> None:
         ticks = self.laps.current_lap_ticks(sample.packet.packet_id)
@@ -2069,10 +2026,12 @@ class SessionTracker:
             return None
         out = {"reference": {"lap_id": reference.id, "run": reference.run,
                              "lap": reference.lap_number, "ms": reference.duration_ms,
-                             # the session it is from when that is an earlier one
+                             # the session it is from when that is another one
                              "session": self.reference_session,
                              # whether the driver said it is the lap to beat
-                             "chosen": self.reference_chosen},
+                             "chosen": self.reference_chosen,
+                             # the compound it is the best of; None where none was entered
+                             "compound": None if self.reference_chosen else self.beat_on},
                "behind_ms": self.behind_ms(), "sectors": [], "last": None,
                # how far round the reference lap this lap began, as a share of it, when
                # that was not at the line: the time is then over the road driven since
@@ -2104,6 +2063,10 @@ class SessionTracker:
         run, current = lap_in_progress(self.store, self.session_id)
         last = next((lap for lap in reversed(self.store.laps(self.session_id))
                      if lap.run == run and lap.lap_number == current - 1), None)
+        if last is not None and not self.reference_chosen and self.beat_on != tyre_rules.compound_on(
+                self.store.tyre_sets(self.session_id), last.run, last.lap_number):
+            # the last lap was on the tyres before these
+            last = None
         ms = (last.sectors or {}).get("ms") if last is not None else None
         if ms and len(ms) == line.sectors and last.duration_ms is not None:
             shown = self._as_shown(tuple(ms), last.duration_ms)

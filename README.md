@@ -550,8 +550,8 @@ another driver: its time, car, track, tyres, the name typed at the top of the sc
 and its trace exactly as the tracker keeps it. **Bring in a lap file** takes one in. It
 is kept beside your own sessions as "Brought in from" whoever it says, and from then
 on is one of the laps at that track: it can be lap A or B against any of yours, and
-can be made the lap to beat. It is never taken as the lap to beat unasked, since "your
-best in this car here" means yours. A file is checked before anything of it is kept,
+can be made the lap to beat. It is never taken as the lap to beat unasked: only laps of
+the session being driven are. A file is checked before anything of it is kept,
 and the same lap brought in twice is kept once.
 
 Pick one lap under **A** and one under **B** and they are laid over each other: the
@@ -611,14 +611,22 @@ fuel, tyres and steering were kept, on 5 December 2026). `{"cmd": "trace", "lap_
 returns one lap's trace whole.
 
 The **Live delta** tile sets the lap in progress against the lap to beat. Left alone
-that is the fastest lap that counts towards pace and was seen whole, in this car at
-this track, from this session or any before it. A lap chosen in Sessions takes its
-place, whichever session or car it is from, until **Back to the fastest lap** is
-pressed on the tile; the choice is kept with the session, and let go, with a line
-saying so, if the first lap here shows the chosen lap was driven on another road. So a race that follows a warm-up, or one at a track you have
-driven in that car before, has a lap to beat from lap 1, and the tile says when that
-lap is from an earlier session. A lap from before is checked against the first whole
-lap of this session and dropped if the two did not go round the same road.
+that is this session's fastest lap on the compound now on the car, of the laps that
+count towards pace and were seen whole. The tile names the lap and the compound.
+
+- After a change to another compound the laps on the last one are not compared with it.
+  The tile shows no delta, and says so, until a whole lap on the new compound is done;
+  the lap out of the pits does not count.
+- Go back to a compound, or start a new run on it, and its best lap of the session is the
+  one to beat again.
+- Until another compound is entered, the car is taken to be on the last one that was. With
+  no tyres entered at all, the session's laps are all taken together.
+- Laps from earlier sessions are not used, so there is nothing to beat on lap 1.
+
+A lap chosen in Sessions takes its place, whichever session, car or compound it is from,
+until **Back to the fastest lap** is pressed on the tile. The choice is kept with the
+session, and let go, with a line saying so, if the first whole lap here shows the chosen
+lap was driven on another road.
 
 A lap is timed from where it began, and that is not always the line: a grid puts the
 front of the field past it, a rolling start lets the cars go further round, and a lap
@@ -652,8 +660,8 @@ times a second, at the place the car is:
 - **Side by side.** Speed, throttle, brake, gear and steering: the car's own, and the
   lap to beat's at this place.
 
-The lap to beat is the live delta's: the fastest lap in this car at this track, or the
-lap chosen in Sessions. Its corners are cut as in Sessions. Everything shown is a
+The lap to beat is the live delta's: this session's fastest lap on the tyres fitted, or
+the lap chosen in Sessions. Its corners are cut as in Sessions. Everything shown is a
 figure read from that lap's packets or from the game this instant; nothing says what
 to do. There is nothing to show off that lap's road or in the pit lane. Steering needs
 the long packet, on both laps.
@@ -817,8 +825,7 @@ not, cannot be told apart like this; if two fit, nothing is named.
 **During the first lap**, before any of that can be said, the tracker looks for the
 road the car is on among those whose shape and height it knows: the layouts with a
 sector map, and roads driven before under a name. When one, and only one, has been
-under the car for twenty seconds at its own height, the track is named from it, and a
-race with no laps before it has its lap to beat from there. The end of the lap bears
+under the car for twenty seconds at its own height, the track is named from it. The end of the lap bears
 the name out or takes it back. Two things hold it back on purpose. On the map alone,
 tracks lie over each other: one recorded lap at Sardegna ran along Laguna Seca's line
 for fourteen seconds, 21 m below it, which is why the height has to agree. And at a
@@ -1007,7 +1014,7 @@ src/gt7endurance/web/
     phone.html      the phone page
 calibration/        the 34 laps the sector map was built from
 packaging/          pyinstaller recipe and a check for built apps
-tests/              820 tests and an eight-hour simulated race, fixtures (including a
+tests/              855 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why

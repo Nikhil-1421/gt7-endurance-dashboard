@@ -212,10 +212,14 @@ def check(race: Race) -> None:
     assert set(traced) == {lap.id for lap in laps if lap.ticks is not None}
     assert all(kept + missed == lap.ticks for lap in laps if lap.id in traced
                for kept, missed in [traced[lap.id]])
-    # and the lap in progress is being set against the fastest of them that counts
-    reference = race.session.delta()["reference"]
+    # and the lap in progress is being set against the fastest of them that counts and was
+    # driven on the compound on the car now
+    reference, sets = race.session.delta()["reference"], store.tyre_sets(session_id)
+    on_now = tyre_rules.compound_on(sets, laps[-1].run, laps[-1].lap_number + 1)
+    assert reference["compound"] == on_now
     assert reference["ms"] == min(lap.duration_ms for lap in laps if lap.id in traced
-                                  and (lap.run, lap.lap_number) in counted_laps(race.session))
+                                  and (lap.run, lap.lap_number) in counted_laps(race.session)
+                                  and tyre_rules.compound_on(sets, lap.run, lap.lap_number) == on_now)
 
     # the interruptions were noticed and written down
     events = [event.type for event in store.events(session_id)]

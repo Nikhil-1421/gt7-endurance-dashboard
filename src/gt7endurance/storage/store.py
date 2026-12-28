@@ -760,35 +760,11 @@ class Store:
         row = self._db.execute("select * from laps where id = ?", (lap_id,)).fetchone()
         return None if row is None else (self._lap(row), row["session_id"])
 
-    def best_laps(self, car_code: int, track_id: int, not_session: int,
-                  limit: int = 5) -> list[tuple[StoredLap, int, int]]:
-        """the fastest laps in this car at this track from other sessions, with the session
-        and when it was created. only laps timed whole, counted, and kept packet by packet."""
-        rows = self._db.execute(
-            "select l.*, s.id as of_session, s.created_wall_ms as created from laps l"
-            " join sessions s on s.id = l.session_id join lap_traces t on t.lap_id = l.id"
-            " where s.car_code = ? and s.track_id = ? and s.id != ? and l.kind = 'normal'"
-            # a lap brought in from a file is someone else's: never the lap to beat unasked
-            " and s.mode != 'imported'"
-            " and l.excluded = 0 and l.duration_ms is not null and l.ticks is not null"
-            # nor is one that left the road
-            " and (coalesce(l.off_road_ms, 0) = 0 or l.off_road_allowed = 1)"
-            " order by l.duration_ms, l.id limit ?",
-            (car_code, track_id, not_session, limit * 4)).fetchall()
-        found = []
-        for r in rows:
-            lap = self._lap(r)
-            # a lap through the pits is no measure of a lap
-            if "pit" in sum((lap.sectors or {}).get("flags") or [], []):
-                continue
-            found.append((lap, r["of_session"], r["created"]))
-        return found[:limit]
-
     def laps_at(self, track_id: int, not_session: int) -> list[tuple[StoredLap, int, int, int | None]]:
         """every lap at this track from other sessions that could be a lap to compare with or
         to beat, in any car, fastest first: each with its session, when that was created and
-        its car. the same laps as best_laps takes from: timed whole, counted, kept packet by
-        packet, and not through the pits."""
+        its car. only laps timed whole, counted, kept packet by packet, and not through the
+        pits: a lap through the pits is no measure of a lap."""
         rows = self._db.execute(
             "select l.*, s.id as of_session, s.created_wall_ms as created, s.car_code as car"
             " from laps l join sessions s on s.id = l.session_id"

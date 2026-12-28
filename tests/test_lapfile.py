@@ -125,8 +125,8 @@ def test_a_lap_goes_out_as_a_file_and_comes_in_as_a_lap_of_its_own(tmp_path):
         # unless it is chosen
         drive = SessionTracker.create(away.store, SessionConfig(duration_ms=3_600_000), time.mono_ns, time.wall_ms)
         send(drive, time, sent)
-        track_id, car_code = away.store.session(drive.session_id).track_id, away.store.session(drive.session_id).car_code
-        assert away.store.best_laps(car_code or 0, stored.track_id or 0, drive.session_id) == []
+        track_id = away.store.session(drive.session_id).track_id
+        assert drive.delta()["reference"]["session"] is None
         if track_id is not None and track_id == stored.track_id:
             assert [found[0].id for found in away.store.laps_at(track_id, drive.session_id)] == [came["lap_id"]]
         drive.set_reference(came["lap_id"])
