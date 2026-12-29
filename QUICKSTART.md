@@ -47,6 +47,14 @@ closed an hour after the car was last on the road. **End session** closes it soo
 **Set up by hand**, on the opening page, is the full form: a race with its length, tyres
 and settings entered beforehand, or a practice or qualifying session.
 
+## Help is in the app
+
+**Show me around**, on the opening page, is a two-minute walkthrough on a recorded race: the
+real pages, with no PlayStation needed and nothing of yours touched. **Help**, at the top, has
+the others (the race page, a pit stop, practice, the phone, arranging the dashboard, SimHub)
+and the whole [user guide](src/gt7endurance/web/guide.md). In it, press **What is this?** and
+then anything on the page to read what that is.
+
 ## If you use SimHub, or anything else that reads GT7
 
 The game sends its telemetry to one port, and only one program on a computer can

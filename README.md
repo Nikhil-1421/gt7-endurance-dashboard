@@ -493,6 +493,25 @@ time and fuel figure stand in until the race has measured its own. **No** leaves
 race as it is. The offer is not made twice. Laps that were never called practice are
 offered from only when they were enough to say how long a compound lasts.
 
+### Help: the guide and the walkthroughs
+
+**Help** in the header opens the [user guide](src/gt7endurance/web/guide.md): how-tos first,
+then every page, widget and button. It is searched as you type, comes from the tracker and
+needs no internet.
+
+- **Walkthroughs** (`web/walkthroughs.json`) are given on the real page. Each step points at
+  one thing, says what it is, and where there is something to press waits for it to be pressed.
+  What the page draws are the tracker's own messages at moments of the evening of 2026-12-07,
+  kept in `web/walkthrough_states.json` by `packaging/walkthrough_states.py`.
+- **Nothing pressed in one is kept.** No command leaves the page and nothing is written to the
+  device. A session being followed goes on being recorded behind it, and when a car goes out,
+  a grid forms or a stop begins the walkthrough closes itself.
+- **What is this?** explains the next thing pressed, without pressing it.
+
+The guide is one file, read here and in the app. `tests/test_guide.py` fails when a widget or a
+button of the page has no place in it, when it explains something that is not there, when a
+step points at nothing, and when a state has changed since the moments were kept.
+
 ### Feedback
 
 **Feedback** in the header takes a note in your own words and keeps it with the
@@ -1045,12 +1064,16 @@ src/gt7endurance/tools/
     follow.py       the console found and followed, and sessions made, with nothing pressed
 src/gt7endurance/web/
     dashboard.html  the dashboard page
+    guide.md        the user guide, read here and under Help in the app
+    walkthroughs.json        the walkthroughs, step by step
+    walkthrough_states.json  the moments of a recorded race they are given on
     local.py        web server for the dashboard on this computer
     share.py        web server for the phone view
     phone.html      the phone page
 calibration/        the 34 laps the sector map was built from
-packaging/          pyinstaller recipe and a check for built apps
-tests/              869 tests and an eight-hour simulated race, fixtures (including a
+packaging/          pyinstaller recipe, a check for built apps, and what records the
+                    walkthroughs' moments
+tests/              917 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why

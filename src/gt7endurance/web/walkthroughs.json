@@ -1,0 +1,62 @@
+[
+  {"id": "first-drive", "title": "Your first drive", "minutes": 2, "about": "From opening the tracker to the start of a race.",
+   "steps": [
+    {"show": {"watching": {"status": "silent", "power": "rest mode"}}, "at": "#watch", "title": "Open it", "say": "This is where the tracker opens. It has found the PlayStation and is waiting for it to wake. There is nothing to press."},
+    {"show": {"watching": {"status": "ready"}}, "at": "#watch", "title": "Start the game", "say": "The game is on and its telemetry is arriving. A session begins by itself when your car is on the road."},
+    {"show": "laps", "at": "[data-w=\"laps_to_go\"]", "title": "Drive", "say": "Three laps in, out of the pits, with no race on. The car, the track and every lap time came from the game."},
+    {"show": "laps", "at": "#pad-buttons", "title": "Say which tyres you are on", "say": "The one thing the game never tells. Tap **Racing Medium**.", "do": {"press": "#pad-buttons button[data-code]", "expect": {"cmd": "tyres", "compound": "RM"}, "hint": "The car in this recording was on mediums: tap the yellow RM."}},
+    {"show": "laps_tyres", "at": "#pad-status", "title": "That is all it needed", "say": "The laps are now on mediums. Tap again only when you change them."},
+    {"show": "laps_tyres", "at": "#kind-row", "title": "Practice or qualifying?", "say": "These laps show what both need. Press either to see one alone, now or later. Nothing about the recording changes."},
+    {"show": "grid", "at": "[data-w=\"laps_to_go\"]", "title": "A race is forming", "say": "The laps before are closed as a session of their own, and the page says **On the grid** about half a minute before the start."},
+    {"show": "grid", "at": "#length-row", "title": "How long is it?", "say": "A timed race does not say how long it is. This one was 40 minutes: type **40** and press **Set**.", "do": {"press": "#length-save", "use": "#length-row", "expect": {"cmd": "race_length", "minutes": 40}, "hint": "For this race, type 40 and leave it on minutes."}},
+    {"show": "race", "at": "[data-w=\"laps_to_go\"]", "title": "And the race is on", "say": "Lap 10 of the race, followed from its start with nothing else pressed. A race of laps would not even have asked."}
+   ]},
+  {"id": "race-page", "title": "Reading the race page", "minutes": 3, "about": "What each tile is for, on lap 10 of a 40-minute race.",
+   "steps": [
+    {"show": "race", "at": "[data-w=\"race_line\"]", "title": "The whole race", "say": "Start on the left, flag on the right, in laps. What has been driven is in the colour of the tyres. The amber mark is the lap you have to stop by."},
+    {"show": "race", "at": "[data-w=\"laps_to_go\"]", "title": "Laps to go", "say": "It is amber because it is worked out: the time left, at your pace, less the stops still to come. It settles as the race goes on."},
+    {"show": "race", "at": "[data-w=\"time_remaining\"]", "title": "Time remaining", "say": "The race's own clock. If it is a second off the game's, the two buttons under it put it right."},
+    {"show": "race", "at": "[data-w=\"next_stop\"]", "title": "Next stop", "say": "The last lap you can stop on, and whether fuel or tyres decide it. Under it, how far each of them goes."},
+    {"show": "race", "at": "[data-w=\"pace\"]", "title": "Last lap", "say": "Against your best, with your averages. The average is what the amber figures are worked out from."},
+    {"show": "race", "at": "[data-w=\"fuel_to_flag\"]", "title": "Fuel to the flag", "say": "How many litres short, or spare, you will be at the end with what is in the tank now."},
+    {"show": "race", "at": "[data-w=\"tyre_life\"]", "title": "Tyre life", "say": "The game does not report wear, so this counts down from the laps you say a set lasts. The − and + buttons set it."},
+    {"show": "race", "at": "[data-w=\"tyre_surface\"]", "title": "Tyre temperatures", "say": "Coloured against each tyre's own average on this set: blue is colder, red is hotter."},
+    {"show": "race", "at": "[data-w=\"live_delta\"]", "title": "Live delta", "say": "Ahead or behind your best lap on these tyres, at this point of the track. On the road it moves ten times a second."},
+    {"show": "race", "at": "[data-w=\"stint_delta\"]", "title": "Stint delta", "say": "Lap by lap and sector by sector, whether you are gaining or losing on these tyres. When three laps in a row get slower it says they are fading."}
+   ]},
+  {"id": "pit-stop", "title": "A pit stop", "minutes": 2, "about": "What to take on and what to fit, through a real stop.",
+   "steps": [
+    {"show": "before_stop", "at": "#s-stop-open", "title": "The lap before", "say": "Lap 14, and this race requires a set of softs. Press **What to do at a stop**.", "do": {"press": "#s-stop-open", "hint": "Press the button in the next stop tile."}},
+    {"show": "before_stop", "needs": {"open": "#stop-now", "by": "#s-stop-open"}, "at": "#stop-now", "title": "What is coming", "say": "The litres to leave the pits with, and the tyres to fit. You can look at this on any lap."},
+    {"show": "pits", "at": "#stop-now", "title": "Into the pits", "say": "Here the panel comes up by itself. The rest of the race takes 57 litres, and there are 43 on board."},
+    {"show": "pits", "at": "#sn-picks", "title": "Tell it the tyres", "say": "The softs are going on. Tap **Racing Soft**.", "do": {"press": "#sn-picks button[data-code]", "expect": {"cmd": "tyres", "compound": "RS"}, "hint": "The softs are required and not used yet: tap the red RS."}},
+    {"show": "pits_softs", "play": ["fuel_1", "fuel_2", "fuel_3", "fuel_4", "fuel_5"], "at": "#stop-now", "title": "Refuel", "say": "Watch the figure as the fuel goes in. It turns green when there is enough: that is when to go. This driver stayed longer and left with about 8 litres too many."},
+    {"show": "out", "at": "[data-w=\"race_line\"]", "title": "Drive off", "say": "The panel goes by itself. The race line now has a notch at the stop, and the next laps will be in the colour of the softs."},
+    {"show": "out", "at": "[data-w=\"live_delta\"]", "title": "New tyres, new target", "say": "Laps on the mediums say nothing about the softs, so there is no delta until a whole lap on them is done."},
+    {"show": "softs", "at": "[data-w=\"live_delta\"]", "title": "Three laps later", "say": "The best lap on the softs is now the one to beat."}
+   ]},
+  {"id": "practice", "title": "How long a set lasts", "minutes": 1, "about": "Two compounds driven until one faded.",
+   "steps": [
+    {"show": "practice", "at": "[data-w=\"practice\"]", "title": "Two stints", "say": "Fourteen laps on mediums, then thirteen on softs. The lower table has the stints and the upper one what they come to for each compound."},
+    {"show": "practice", "at": "[data-w=\"stint_delta\"]", "title": "Where the time went", "say": "This is how a fade is found: three laps in a row slower, or the last three well off the best three."},
+    {"show": "practice", "at": "[data-w=\"practice\"]", "title": "Take the suggestion", "say": "The mediums never faded, so 14 laps is the least they last. The softs held for 7. Press **Use 7**.", "do": {"press": "[data-w=\"practice\"] button", "expect": {"cmd": "tyre_life", "compound": "RS", "laps": 7}, "hint": "Press Use 7, in the row for Racing Soft."}},
+    {"show": "practice_life", "at": "[data-w=\"practice\"]", "title": "Ready for the race", "say": "The softs are down for 7 laps. When you next race this car at this track, the tracker offers you these figures."}
+   ]},
+  {"id": "phone", "title": "On your phone", "minutes": 1, "about": "The race and the tyre buttons, beside you.",
+   "steps": [
+    {"show": "race", "at": "#phone-button", "title": "Open the code", "say": "With a session on, press **Phone**.", "do": {"press": "#phone-button", "hint": "Press Phone, at the top."}},
+    {"show": "race", "needs": {"open": "#phone-panel", "by": "#phone-button"}, "at": "#phone-panel", "title": "Scan it", "say": "Scan the code with a phone on the same Wi-Fi, or type the address into its browser. These are only examples: yours appear when you are driving. The phone can tap tyres and change nothing else."}
+   ]},
+  {"id": "arrange", "title": "Making it yours", "minutes": 1, "about": "Moving, hiding and widening widgets.",
+   "steps": [
+    {"show": "race", "at": "#grid", "title": "Move something", "say": "Pick any widget up by its title and drop it on another one. Nothing you do here is kept.", "do": {"grab": "#grid", "stored": "layout.", "hint": "Press on a widget's title, hold, and drag it onto another widget."}},
+    {"show": "race", "at": "#layout-button", "title": "Show and hide", "say": "Press **Layout** for the rest.", "do": {"press": "#layout-button", "hint": "Press Layout, at the top."}},
+    {"show": "race", "needs": {"open": "#layout-dialog", "by": "#layout-button"}, "at": "#layout-list", "title": "Every widget there is", "say": "A tick shows or hides one, the arrows move it, and − and + set its width. **Back to the default** undoes everything. Each kind of session keeps its own arrangement."}
+   ]},
+  {"id": "simhub", "title": "Beside SimHub", "minutes": 1, "about": "When another program has the telemetry.",
+   "steps": [
+    {"show": {"watching": {"status": "port_taken"}}, "at": "#watch", "title": "Something else has it", "say": "Only one program on a computer can receive the game's telemetry, and here SimHub was first. Turn on UDP forwarding in SimHub's Gran Turismo 7 settings, to 127.0.0.1 and port 33741."},
+    {"show": {"watching": {"status": "port_taken"}}, "at": "#w-actions", "title": "Listen there instead", "say": "Then press **Listen on port 33741**.", "do": {"press": "#w-actions button", "expect": {"cmd": "follow", "relay_port": 33741}, "hint": "Press Listen on port 33741."}},
+    {"show": {"watching": {"status": "ready", "relay": 33741}}, "at": "#watch", "title": "Both run", "say": "The tracker takes what SimHub passes on, and remembers to next time. Start SimHub first."}
+   ]}
+]

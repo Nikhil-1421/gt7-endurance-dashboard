@@ -20,6 +20,7 @@ commands (fields in brackets are optional):
     {"cmd": "take_as_race"} or {"cmd": "take_as_laps"}
     {"cmd": "name", "as": "practice", "qualifying" or null, ["session_id"]}
     {"cmd": "follow", "ip": ..., ["hint": true]}
+    {"cmd": "guide"}
     {"cmd": "history"}
     {"cmd": "review", "session_id": ...}
     {"cmd": "race_length", "laps": ...} or {"cmd": "race_length", "minutes": ...}
@@ -143,6 +144,7 @@ import sqlite3
 import sys
 import time
 from fractions import Fraction
+from importlib.resources import files
 from pathlib import Path
 
 from gt7endurance import __build__, __version__
@@ -1124,6 +1126,14 @@ class Server:
         self.emit({"type": "lap_imported", "id": c.get("id"), "session": session_id, "lap_id": lap_id,
                    "new": new, "duration_ms": lap.duration_ms, "car": lap.car or None,
                    "track": lap.track or None, "from": lap.driver or None})
+
+    async def cmd_guide(self, c: dict) -> None:
+        """the user guide, and the walkthroughs with the recorded race they are given on."""
+        web = files("gt7endurance.web")
+        self.emit({"type": "guide", "id": c.get("id"),
+                   "text": web.joinpath("guide.md").read_text(encoding="utf-8"),
+                   "walkthroughs": json.loads(web.joinpath("walkthroughs.json").read_text(encoding="utf-8")),
+                   "moments": json.loads(web.joinpath("walkthrough_states.json").read_text(encoding="utf-8"))})
 
     async def cmd_history(self, c: dict) -> None:
         """the sessions there are to look back at, the newest first."""

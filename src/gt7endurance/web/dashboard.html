@@ -442,6 +442,36 @@ dialog.review[open] { display: flex; flex-direction: column; }
 .rv-plot svg, .rv-map svg { display: block; width: 100%; }
 .rv-plot text { fill: var(--dim); font-size: 10px; font-family: var(--body); }
 @media (max-width: 900px) { .rv-body { grid-template-columns: 1fr; } .rv-list { max-height: 180px; border-right: 0; border-bottom: 1px solid var(--line); } .rv-charts { grid-template-columns: 1fr; } .rv-map { max-width: 220px; } }
+/* the guide, and the walkthroughs laid over the page */
+.guide .rv-body { grid-template-columns: 250px minmax(0, 1fr); }
+.guide .rv-list { gap: 0; }
+.guide .rv-list button { text-align: left; border: 0; background: none; padding: 4px 8px; border-radius: 6px; font-size: 13px; color: var(--dim); }
+.guide .rv-list button:hover { color: var(--ink); background: var(--ground); }
+.guide .rv-list button.top { color: var(--ink); font-weight: 600; margin-top: 8px; }
+#guide-text { font-size: 15px; line-height: 1.55; }
+#guide-text > section { max-width: 68ch; scroll-margin-top: 12px; }
+#guide-text h2 { font-size: 24px; margin: 26px 0 6px; }
+#guide-text h3 { font-size: 18px; margin: 20px 0 4px; font-weight: 600; }
+.prose p, .prose ul, .prose ol { margin: 6px 0; }
+.prose ul, .prose ol { padding-left: 22px; }
+.prose table { border-collapse: collapse; margin: 8px 0; }
+.prose th, .prose td { text-align: left; vertical-align: top; padding: 5px 16px 5px 0; border-bottom: 1px solid var(--line); background: none; }
+.prose code { background: var(--ground); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: 0.92em; }
+#guide-walks { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin: 10px 0 4px; }
+#guide-walks button { text-align: left; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+#guide-walks small { color: var(--dim); font-size: 12px; }
+#co-ring { position: fixed; z-index: 60; border: 2px solid var(--projection); border-radius: 12px; box-shadow: 0 0 0 200vmax rgba(8, 9, 11, 0.62); pointer-events: none; }
+#co-ring.nudge { animation: co-nudge 0.35s 2; }
+@keyframes co-nudge { 50% { border-color: var(--ink); outline: 6px solid rgba(242, 169, 28, 0.35); } }
+#coach { position: fixed; z-index: 61; width: min(360px, calc(100vw - 24px)); background: var(--panel); border: 1px solid var(--dim); border-radius: 10px; padding: 14px 16px 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); font-size: 15px; line-height: 1.5; max-height: calc(100vh - 24px); overflow: auto; }
+#co-title { font-family: var(--display); font-size: 20px; font-weight: 600; }
+#co-hint { color: var(--projection); min-height: 0; }
+#co-foot { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+#co-count { color: var(--dim); font-size: 12px; margin-right: auto; }
+#walk-bar { position: sticky; top: 0; z-index: 62; display: flex; gap: 14px; align-items: center; padding: 6px 18px; background: var(--projection); color: #16130a; font-weight: 600; }
+#walk-bar button { background: none; border-color: #16130a; }
+body.pointing, body.pointing * { cursor: help !important; }
+@media (prefers-reduced-motion: reduce) { #co-ring.nudge { animation: none; } }
 </style>
 </head>
 <body>
@@ -459,6 +489,7 @@ dialog.review[open] { display: flex; flex-direction: column; }
   <button id="phone-button" class="hidden" type="button" aria-expanded="false">Phone</button>
   <button id="review-button" class="hidden" type="button" title="Look back at what was recorded: each session's laps and sectors, and two laps laid over each other">Sessions</button>
   <button id="feedback-button" class="hidden" type="button" title="Say what you saw, and copy the recordings for looking at">Feedback</button>
+  <button id="help-button" class="hidden" type="button" title="The user guide, and walkthroughs on a recorded race">Help</button>
   <button id="end-button" class="danger hidden" type="button">End session</button>
 </header>
 <div id="phone-panel" class="hidden">
@@ -501,6 +532,21 @@ dialog.review[open] { display: flex; flex-direction: column; }
     <p class="hint">Not asked for: Initial Fuel, because the fuel in the tank is read from the car.</p>
     <div class="row" style="align-items: center;"><button class="primary" type="submit">Save</button><button type="button" id="settings-cancel">Cancel</button><span id="set-problem"></span></div>
   </form>
+</dialog>
+<div id="walk-bar" class="hidden"><span id="walk-name"></span><button class="small" type="button" id="walk-leave">Leave</button></div>
+<div id="co-ring" class="hidden"></div>
+<div id="coach" class="hidden" role="group" aria-label="Help" tabindex="-1">
+  <div id="co-title"></div>
+  <div id="co-text" class="prose" aria-live="polite"></div>
+  <div id="co-hint" aria-live="polite"></div>
+  <div id="co-foot"><span id="co-count"></span><span class="row" id="co-actions"></span></div>
+</div>
+<dialog id="guide-dialog" class="review guide" aria-label="User guide">
+  <div class="rv-head"><h2>User guide</h2><span class="spacer"></span><input id="guide-find" type="search" placeholder="Find in the guide" autocomplete="off" style="width: 220px;"><button type="button" id="guide-what" title="Press this, then anything on the page, to read what it is">What is this?</button><button type="button" id="guide-close">Close</button></div>
+  <div class="rv-body">
+    <div class="rv-list" id="guide-list"></div>
+    <div class="rv-main"><div id="guide-walks"></div><div class="hint hidden" id="guide-none">Nothing in the guide says that. Try one word, such as fuel or phone.</div><div id="guide-text" class="prose"></div></div>
+  </div>
 </dialog>
 <dialog id="feedback-dialog">
   <form method="dialog">
@@ -572,6 +618,7 @@ dialog.review[open] { display: flex; flex-direction: column; }
       <button class="small" type="button" id="w-use">Listen to it</button>
     </div>
     <p class="hint" id="w-notes"></p>
+    <div class="row" id="w-new"><button class="small" type="button" id="w-walk">Show me around</button><span class="hint">New here? Two minutes on a recorded race, with nothing to turn on.</span></div>
     <div class="row"><button class="small" type="button" id="w-by-hand">Set up by hand</button><span class="hint">For a race prepared beforehand: its length, tyres and settings.</span></div>
     <p class="hint" id="w-build"></p>
   </section>
@@ -928,9 +975,12 @@ dialog.review[open] { display: flex; flex-direction: column; }
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script type="module">
 const $ = (id) => document.getElementById(id);
+// during a walkthrough nothing is read from or written to this device: what is changed on the
+// practice race is kept here and forgotten with it
+let walkStore = null;
 const store = {
-  get(key, fallback) { try { return localStorage.getItem("gt7." + key) ?? fallback; } catch { return fallback; } },
-  set(key, value) { try { localStorage.setItem("gt7." + key, value); } catch {} },
+  get(key, fallback) { if (walkStore) return walkStore.get(key) ?? fallback; try { return localStorage.getItem("gt7." + key) ?? fallback; } catch { return fallback; } },
+  set(key, value) { if (walkStore) { walkStore.set(key, value); walkStored(key); return; } try { localStorage.setItem("gt7." + key, value); } catch {} },
 };
 const app = { desktop: null, child: null, buffer: "", state: null, sample: false, calcId: 0, log: [], endArmed: false };
 
@@ -1393,6 +1443,7 @@ function renderStopNow(state) {
   const picks = codes.map((code) => {
     const button = el("button", chosen?.compound === code ? "on" : !chosen && wanted.has(code) ? "want" : "");
     button.type = "button";
+    button.dataset.code = code;
     button.dataset.tyre = tyreKind(code);
     button.append(ring(code), el("small", "", NAMES[code]));
     if (stop.why === "required" && wanted.has(code)) button.append(el("small", "tag-due", "must use"));
@@ -2482,13 +2533,14 @@ function render() {
   $("setup").classList.toggle("hidden", Boolean(state || !app.desktop?.fs || (app.byItself && !app.byHand)));
   $("setup-back-row").classList.toggle("hidden", !app.byItself);
   $("front").classList.toggle("hidden", Boolean(state) || !app.desktop?.fs);
-  showHome(!state && Boolean(app.desktop?.local) && !app.child);
+  showHome(!state && Boolean(app.desktop?.local) && (!app.child || app.byItself));
   $("dash").classList.toggle("hidden", !state);
   $("end-button").classList.toggle("hidden", !state || app.sample);
   $("settings-button").classList.toggle("hidden", !state);
   $("layout-button").classList.toggle("hidden", !state);
   $("feedback-button").classList.toggle("hidden", app.sample || !(app.desktop?.local || app.child));
   $("review-button").classList.toggle("hidden", app.sample || !(app.desktop?.local || app.child));
+  $("help-button").classList.toggle("hidden", app.sample || !(app.desktop?.local || app.child));
   $("pit-pill").classList.toggle("hidden", !state?.live?.in_pit);
   // shown only when the tracker says it could not: an older tracker says nothing either way
   $("sleep-pill").classList.toggle("hidden", !state || app.sample || state.session.status === "ended" || state.link.kept_awake !== null);
@@ -2877,10 +2929,12 @@ function showAnswer(reply) {
 // tracker process
 
 function send(command) {
+  if (walk.on) { walkSent(command); return; }
   if (!app.child) return;
   app.child.stdin.write(JSON.stringify(command) + "\n").catch((error) => logLine(`could not send: ${error.message}`));
 }
 function onMessage(message) {
+  if (walk.on && walkHeard(message)) return;
   if (message.type === "state") {
     // a session is being followed again: the note about the one that ended has had its say
     if (app.endedNote) { app.endedNote = false; banner(""); }
@@ -2909,6 +2963,8 @@ function onMessage(message) {
   } else if (message.type === "catalog") {
     app.catalog = message;
     render();
+  } else if (message.type === "guide") {
+    onGuide(message);
   } else if (message.type === "history") {
     onHistory(message);
   } else if (message.type === "review") {
@@ -3383,6 +3439,7 @@ $("su-save").onclick = () => {
 // feedback: a note in the driver's words, and a copy of everything for looking at. neither
 // needs a session, so on the tracker's own page they go to it directly
 function sendAlways(command) {
+  if (walk.on) { walkSent(command); return Promise.resolve(); }
   if (app.child) { send(command); return Promise.resolve(); }
   return fetch("/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) })
     .then((response) => response.json()).then((answer) => { if (!answer.ok) throw new Error(answer.error || "the tracker did not take it"); });
@@ -3420,7 +3477,7 @@ function channelsShown() {
 const svgEl = (tag, attrs = {}) => { const node = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value); return node; };
 // with no session being followed the page is not listening to the tracker, and the answers
 // would go unheard: it listens for these alone, for as long as the sessions are open
-const REVIEW_ANSWERS = ["history", "review", "trace", "comparison", "lap_file", "lap_imported", "race_estimate", "across", "marked"];
+const REVIEW_ANSWERS = ["history", "review", "trace", "comparison", "lap_file", "lap_imported", "race_estimate", "across", "marked", "guide"];
 // commands sent from the Sessions screen, whose refusals are said on it
 const REVIEW_COMMANDS = ["mark", "name", "lap_import", "lap_file", "compare", "trace", "review", "race_estimate"];
 function listenForReview() {
@@ -4325,6 +4382,331 @@ function localTracker() {
     install: { state: async () => "unavailable", request: nothing },
   };
 }
+
+// the user guide. its text, the walkthroughs and the moments they show come from the tracker,
+// so they are there with no internet and always those of this version
+const guide = { sections: [], about: new Map(), walks: [], moments: {}, then: null };
+async function withGuide(then) {
+  if (guide.sections.length) { then(); return; }
+  guide.then = then;
+  await listenForReview();
+  sendAlways({ cmd: "guide" }).catch((error) => banner(`The guide could not be opened: ${error.message}`, true));
+}
+function onGuide(message) {
+  if (!guide.sections.length) {
+    guide.sections = guideSections(message.text);
+    for (const section of guide.sections) for (const id of section.about) guide.about.set(id, section);
+    guide.walks = message.walkthroughs;
+    guide.moments = message.moments;
+    drawGuide();
+  }
+  const then = guide.then;
+  guide.then = null;
+  then?.();
+}
+// the guide is written in the plain part of markdown: headings, paragraphs, lists, tables,
+// bold and code. it is built as nodes, never as html
+function inline(text) {
+  return text.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/).filter(Boolean).map((part) =>
+    part.startsWith("**") ? el("b", "", part.slice(2, -2)) : part.startsWith("`") ? el("code", "", part.slice(1, -1))
+    : /^\*[^*]+\*$/.test(part) ? el("i", "", part.slice(1, -1)) : document.createTextNode(part));
+}
+function filled(tag, text) { const node = el(tag); node.append(...inline(text)); return node; }
+function blocks(text) {
+  return text.split(/\n{2,}/).map((block) => block.trim()).filter((block) => block && !block.startsWith("![")).map((block) => {
+    const lines = block.split("\n");
+    if (lines[0].startsWith("|")) {
+      const cells = (line) => line.split("|").slice(1, -1).map((cell) => cell.trim());
+      const row = (line, tag) => { const node = el("tr"); node.append(...cells(line).map((cell) => filled(tag, cell))); return node; };
+      const table = el("table");
+      table.append(row(lines[0], "th"), ...lines.slice(2).map((line) => row(line, "td")));
+      return table;
+    }
+    const mark = /^(- |\d+\. )/;
+    if (mark.test(lines[0])) {
+      const items = [];
+      for (const line of lines) if (mark.test(line)) items.push(line.replace(mark, "")); else items[items.length - 1] += ` ${line.trim()}`;
+      const list = el(lines[0].startsWith("-") ? "ul" : "ol");
+      list.append(...items.map((item) => filled("li", item)));
+      return list;
+    }
+    return filled("p", lines.map((line) => line.trim()).join(" "));
+  });
+}
+function guideSections(text) {
+  const sections = [];
+  let about = [], show = null;
+  for (const line of text.split("\n")) {
+    const note = line.match(/^<!-- (about|show): (.+?) -->$/), heading = line.match(/^(#{1,3}) (.+)$/);
+    if (note) { if (note[1] === "about") about = note[2].split(" "); else show = note[2]; }
+    else if (heading) { sections.push({ level: heading[1].length, title: heading[2], about, show, text: "" }); about = []; show = null; }
+    else sections[sections.length - 1].text += `${line}\n`;
+  }
+  return sections;
+}
+function drawGuide() {
+  const list = [], text = [];
+  for (const section of guide.sections) {
+    section.node = el("section");
+    const head = el(section.level === 3 ? "h3" : "h2", "", section.level === 1 ? "What it is" : section.title);
+    section.node.append(head, ...blocks(section.text));
+    if (section.show) {
+      const button = actionButton("Walk me through it", () => startWalk(section.show), "small");
+      head.after(button);
+    }
+    section.link = actionButton(section.level === 1 ? "What it is" : section.title, () => section.node.scrollIntoView({ block: "start" }), section.level === 3 ? "" : "top");
+    text.push(section.node);
+    list.push(section.link);
+  }
+  $("guide-list").replaceChildren(...list);
+  $("guide-text").replaceChildren(...text);
+  $("guide-walks").replaceChildren(...guide.walks.map((one) => {
+    const button = actionButton("", () => startWalk(one.id));
+    button.append(el("b", "", one.title), el("small", "", `${one.about} About ${plural(one.minutes, "minute")}.`));
+    return button;
+  }));
+}
+function openGuide(section) {
+  withGuide(() => {
+    findInGuide("");
+    if (!$("guide-dialog").open) $("guide-dialog").showModal();
+    if (section) section.node.scrollIntoView({ block: "start" }); else $("guide-dialog").querySelector(".rv-main").scrollTop = 0;
+  });
+}
+function findInGuide(text) {
+  if ($("guide-find").value.trim() !== text) $("guide-find").value = text;
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  let found = 0;
+  for (const section of guide.sections) {
+    const has = words.every((word) => `${section.title} ${section.text}`.toLowerCase().includes(word));
+    if (has) found += 1;
+    section.node.classList.toggle("hidden", !has);
+    section.link.classList.toggle("hidden", !has);
+  }
+  $("guide-walks").classList.toggle("hidden", words.length > 0);
+  $("guide-none").classList.toggle("hidden", found > 0);
+}
+$("guide-find").oninput = () => findInGuide($("guide-find").value.trim());
+$("guide-close").onclick = () => $("guide-dialog").close();
+$("help-button").onclick = () => { stopPointing(); openGuide(); };
+$("w-walk").onclick = () => withGuide(() => startWalk("first-drive"));
+$("guide-what").onclick = () => { $("guide-dialog").close(); startPointing(); };
+
+// the card that explains, beside what it is about. inside an open dialog when that is where
+// the thing is, because nothing outside one can be pressed or seen over it
+const coach = { at: null, frame: 0 };
+function showCoach({ title, nodes, at, count = "", actions }) {
+  const target = typeof at === "string" ? document.querySelector(at) : at;
+  const host = target?.closest("dialog[open]") || document.body;
+  if ($("coach").parentNode !== host) host.append($("co-ring"), $("coach"));
+  coach.at = at;
+  $("co-title").textContent = title;
+  $("co-text").replaceChildren(...nodes);
+  $("co-hint").textContent = "";
+  $("co-count").textContent = count;
+  $("co-actions").replaceChildren(...actions);
+  $("coach").classList.remove("hidden");
+  target?.scrollIntoView({ block: target.offsetHeight > innerHeight * 0.6 ? "start" : "center" });
+  cancelAnimationFrame(coach.frame);
+  placeCoach();
+}
+function hideCoach() {
+  cancelAnimationFrame(coach.frame);
+  coach.at = null;
+  $("coach").classList.add("hidden");
+  $("co-ring").classList.add("hidden");
+  document.body.append($("co-ring"), $("coach"));
+}
+// followed frame by frame: the page is drawn again under it, scrolls and changes size
+function placeCoach() {
+  coach.frame = requestAnimationFrame(placeCoach);
+  const card = $("coach"), ring = $("co-ring");
+  const target = typeof coach.at === "string" ? document.querySelector(coach.at) : coach.at;
+  const box = target?.getBoundingClientRect(), seen = Boolean(box && box.width && box.height);
+  ring.classList.toggle("hidden", !seen);
+  const wide = card.offsetWidth, tall = card.offsetHeight, gap = 14, edge = 12;
+  let left = innerWidth - wide - edge, top = innerHeight - tall - edge;
+  if (seen) {
+    Object.assign(ring.style, { left: `${box.left - 6}px`, top: `${box.top - 6}px`, width: `${box.width + 12}px`, height: `${box.height + 12}px` });
+    const beside = [[box.left, box.bottom + gap], [box.left, box.top - gap - tall], [box.right + gap, box.top], [box.left - gap - wide, box.top]]
+      .find(([x, y]) => y >= edge && y + tall <= innerHeight - edge && x >= edge && x + (y === box.top ? wide : 0) <= innerWidth - edge);
+    if (beside) [left, top] = beside;
+  }
+  card.style.left = `${Math.max(edge, Math.min(left, innerWidth - wide - edge))}px`;
+  card.style.top = `${Math.max(edge, Math.min(top, innerHeight - tall - edge))}px`;
+}
+
+// "what is this?": the next thing pressed is explained, and not pressed
+function startPointing() {
+  app.pointing = true;
+  document.body.classList.add("pointing");
+  showCoach({ title: "What is this?", nodes: blocks("Press anything on the page to read what it is. Nothing is set off by it."), at: null, actions: [actionButton("Done", stopPointing, "small")] });
+}
+function stopPointing() {
+  if (!app.pointing) return;
+  app.pointing = false;
+  document.body.classList.remove("pointing");
+  hideCoach();
+}
+function explain(target) {
+  for (let node = target; node && node !== document.body; node = node.parentElement) {
+    const section = guide.about.get(node.id) || guide.about.get(node.dataset?.w);
+    if (!section) continue;
+    showCoach({ title: section.title, nodes: blocks(section.text), at: node, actions: [
+      actionButton("Open in the guide", () => { stopPointing(); openGuide(section); }, "small"), actionButton("Done", stopPointing, "primary small")] });
+    return;
+  }
+}
+
+// a walkthrough: the real page, drawn from what the tracker said at moments of a recorded race.
+// while one is on, nothing pressed reaches the tracker, nothing is kept on this device, and a
+// session being followed goes on being recorded behind it
+const walk = { on: null, step: 0, state: null, watching: null, byItself: false, byHand: false, timer: 0 };
+function momentOf(name) {
+  const kept = guide.moments[name];
+  return kept.after ? { ...momentOf(kept.after), ...kept.state } : kept.state;
+}
+function startWalk(id) {
+  const one = guide.walks.find((each) => each.id === id);
+  if (!one) return;
+  stopPointing();
+  for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+  if (!walk.on) {
+    Object.assign(walk, { state: app.state, watching: app.watching || null, byItself: app.byItself, byHand: app.byHand });
+    walkStore = new Map();
+  }
+  walkStore.clear();
+  app.layoutFor = null;
+  app.onGrid = false;
+  walk.on = one;
+  $("walk-name").textContent = `Walkthrough: ${one.title}. A recorded race, so nothing you press is kept.`;
+  $("walk-bar").classList.remove("hidden");
+  showStep(0);
+}
+function endWalk(why) {
+  if (!walk.on) return;
+  clearInterval(walk.timer);
+  walkOpen(null);
+  walk.on = null;
+  walkStore = null;
+  hideCoach();
+  $("walk-bar").classList.add("hidden");
+  $("length-value").value = "";
+  app.layoutFor = null;
+  Object.assign(stopView, { was: false, asked: false, hidden: false, key: "" });
+  Object.assign(app, { state: walk.state, byItself: walk.byItself, byHand: walk.byHand });
+  if (!app.state && walk.watching) renderWatching(walk.watching); else render();
+  scrollTo(0, 0);
+  if (!why) return;
+  banner(why);
+  setTimeout(() => { if ($("banner-text").textContent === why) banner(""); }, 15000);
+}
+// what a step needs open is opened by the button that opens it, and anything else is shut
+function walkOpen(needs) {
+  const isOpen = (id) => { const node = document.querySelector(id); return node.tagName === "DIALOG" ? node.open : !node.classList.contains("hidden"); };
+  if (needs?.open !== "#layout-dialog") $("layout-dialog").close();
+  if (needs?.open !== "#phone-panel" && isOpen("#phone-panel")) $("phone-button").click();
+  if (needs?.open !== "#stop-now" && stopView.asked) $("s-stop-open").click();
+  if (needs && !isOpen(needs.open)) document.querySelector(needs.by).click();
+}
+function walkShow(show) {
+  if (typeof show === "string") { app.state = momentOf(show); render(); return; }
+  const { status, power = null, relay } = show.watching;
+  app.state = null;
+  app.byItself = true;
+  app.byHand = false;
+  renderWatching({ type: "watching", status, power, console: relay ? { relay_port: relay } : { ip: "192.168.1.42", id: null, name: "PS5" }, consoles: [], notes: [], port: relay || 33740, refused: 0 });
+}
+function showStep(number) {
+  clearInterval(walk.timer);
+  const { steps, title } = walk.on, step = steps[number];
+  walk.step = number;
+  if (!step) { finishWalk(); return; }
+  walkShow(step.show);
+  walkOpen(step.needs);
+  const actions = [];
+  if (number > 0) actions.push(actionButton("Back", () => showStep(number - 1), "small"));
+  actions.push(step.do ? actionButton("Do it for me", walkDo, "small") : actionButton(number + 1 < steps.length ? "Next" : "Finish", () => showStep(number + 1), "primary small"));
+  showCoach({ title: step.title, nodes: blocks(step.say), at: step.at, count: `${number + 1} of ${steps.length}`, actions });
+  if (!step.do) actions[actions.length - 1].focus({ preventScroll: true });
+  if (step.play) {
+    let frame = 0;
+    walk.timer = setInterval(() => { walkShow(step.play[frame]); frame += 1; if (frame === step.play.length) clearInterval(walk.timer); }, 1100);
+  }
+}
+function finishWalk() {
+  walkOpen(null);
+  const next = guide.walks[guide.walks.indexOf(walk.on) + 1];
+  const actions = [actionButton("Open the guide", () => { endWalk(); openGuide(); }, "small"), actionButton("Close", () => endWalk(), next ? "small" : "primary small")];
+  if (next) actions.push(actionButton(`Next: ${next.title}`, () => startWalk(next.id), "primary small"));
+  showCoach({ title: "That is it", nodes: blocks("**Help**, at the top, has the other walkthroughs and the whole guide."), at: null, actions });
+  actions[actions.length - 1].focus({ preventScroll: true });
+}
+function walkOnward(from) { setTimeout(() => { if (walk.on && walk.step === from) showStep(from + 1); }, 0); }
+function walkDo() {
+  const step = walk.on.steps[walk.step];
+  if (!step.do.expect && step.do.press) document.querySelector(step.do.press).click();
+  walkOnward(walk.step);
+}
+function walkHint() {
+  const step = walk.on.steps[walk.step];
+  if (step?.do) $("co-hint").textContent = step.do.hint;
+  $("co-ring").classList.remove("nudge");
+  void $("co-ring").offsetWidth;
+  $("co-ring").classList.add("nudge");
+}
+// a command the page would have sent: the one the step asks for moves it on
+function walkSent(command) {
+  const expect = walk.on.steps[walk.step]?.do?.expect;
+  if (!expect || command.cmd !== expect.cmd) return;
+  if (Object.entries(expect).every(([name, value]) => command[name] === value)) walkOnward(walk.step); else walkHint();
+}
+function walkStored(key) {
+  const wanted = walk.on?.steps[walk.step]?.do?.stored;
+  // not the page's own note of which arrangement it showed last
+  if (wanted && key.startsWith(wanted) && key !== "layout.last") walkOnward(walk.step);
+}
+// what the tracker says meanwhile is kept for afterwards. a car going out, a grid, or a stop is
+// not to be missed for a walkthrough: it ends there
+function walkHeard(message) {
+  if (message.type === "live") return true;
+  if (message.type === "watching") { walk.state = null; walk.watching = message; return true; }
+  if (message.type === "notice" && message.message === "session ended") { walk.state = null; logLine(message.message); return true; }
+  if (message.type !== "state") return false;
+  const was = walk.state?.session, now = message.session, same = was?.id === now.id;
+  const stopping = message.stop_now?.open && !walk.state?.stop_now?.open;
+  walk.state = message;
+  if ((now.status === "running" && !(same && was.status === "running")) || (now.on_grid && !(same && was.on_grid)) || stopping)
+    endWalk("The walkthrough was closed because you are on track. It is under Help when you want it again.");
+  return true;
+}
+$("walk-leave").onclick = () => endWalk();
+
+// during a walkthrough only the card and what the step is about can be pressed; while asking
+// what things are, nothing on the page can. clicks the page makes itself pass
+function onlyTheStep(event) {
+  if (!event.isTrusted || !(walk.on || app.pointing)) return;
+  if ($("coach").contains(event.target) || $("walk-bar").contains(event.target)) return;
+  const wanted = walk.on?.steps[walk.step]?.do, within = (selector) => Boolean(selector && event.target.closest?.(selector));
+  if (wanted && (within(wanted.press) || within(wanted.use) || within(wanted.grab))) {
+    if (event.type === "click" && within(wanted.press) && !wanted.expect) walkOnward(walk.step);
+    // a widget may be picked up, and what is on it is not to be pressed
+    if (!(event.type === "click" && within(wanted.grab) && !within(wanted.press))) return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.type !== "click") return;
+  if (app.pointing) explain(event.target); else walkHint();
+}
+for (const type of ["pointerdown", "mousedown", "click", "submit"]) document.addEventListener(type, onlyTheStep, true);
+document.addEventListener("keydown", (event) => {
+  if (!(walk.on || app.pointing)) return;
+  if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); if (app.pointing) stopPointing(); else endWalk(); }
+  else if (walk.on && !event.target.closest?.("input, select")) {
+    if (event.key === "ArrowRight" && !walk.on.steps[walk.step]?.do && walk.on.steps[walk.step]) showStep(walk.step + 1);
+    else if (event.key === "ArrowLeft" && walk.step > 0) showStep(walk.step - 1);
+  }
+}, true);
 
 const desktop = await (window.claude?.use ? window.claude.use("desktop").catch(() => null) : null) || localTracker();
 app.desktop = desktop;
