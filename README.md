@@ -862,9 +862,10 @@ python -m pytest -m soak
 
 ## Car and track database
 
-`src/gt7endurance/data/catalog.json` holds every car and layout in the game: 590 cars
+`src/gt7endurance/data/catalog.json` holds every car in the game, 597 of them,
 with maker, country and group, and 122 layouts with venue, country, length, corners and
-sector count. The tracker names the car from it, and when a track is not recognised
+sector count: all but those of SUGO and Autumn Ring, which the source does not have yet
+(2026-12-29). The tracker names the car from it, and when a track is not recognised
 from where the car drives, the dashboard offers the list to pick from.
 
 **A track picked once is known from then on.** Twenty layouts have no outline to be

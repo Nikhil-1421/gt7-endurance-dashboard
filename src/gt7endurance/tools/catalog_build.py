@@ -17,6 +17,7 @@ what comes from where:
 
 import csv
 import json
+import re
 import sys
 import time
 import urllib.request
@@ -30,6 +31,8 @@ from gt7endurance.tools import sector_capture
 
 SOURCE = "https://raw.githubusercontent.com/ddm999/gt7info/web-new/_data/db/"
 TABLES = ("cars", "maker", "country", "cargrp", "course", "crsbase")
+# makers the source has wrong, by car id: the u9 xtreme is a yangwang, listed there as a xiaomi
+MAKERS = {"3660": "165"}
 OUT = Path(str(files("gt7endurance.data").joinpath("catalog.json")))
 
 
@@ -62,12 +65,15 @@ def assemble(tables: dict[str, list[dict]], sector_map: SectorMap | None = None)
 
     cars = []
     for r in tables["cars"]:
-        maker = makers.get(r["Maker"], {})
+        maker = makers.get(MAKERS.get(r["ID"], r["Maker"]), {})
         car = {"id": int(r["ID"]), "maker": maker.get("Name", ""), "name": r["ShortName"]}
         if countries.get(maker.get("Country")):
             car["country"] = countries[maker["Country"]]
-        if groups.get(r["ID"]):
-            car["group"] = groups[r["ID"]]
+        # a car newer than the source's groups may still say its own: "Prelude Gr.3"
+        named = re.search(r"\bGr\.([1-4B])\b", r["ShortName"])
+        group = groups.get(r["ID"]) or (named and named[1])
+        if group:
+            car["group"] = group
         cars.append(car)
 
     calibrated = {} if sector_map is None else {t.slug: t.sectors for t in sector_map}
@@ -87,6 +93,9 @@ def assemble(tables: dict[str, list[dict]], sector_map: SectorMap | None = None)
         if _number(r["PitLaneDelta"]):
             track["pit_lane_delta_s"] = _number(r["PitLaneDelta"])
         key = slug(r["Name"])
+        if key not in calibrated:
+            plain = sector_capture.slugify(r["Name"])
+            key = slug(sector_capture.ALIASES.get(plain, plain))
         if key in calibrated:
             track["sectors"], track["sectors_from"] = calibrated[key], catalog.CALIBRATED
         elif key in listed:

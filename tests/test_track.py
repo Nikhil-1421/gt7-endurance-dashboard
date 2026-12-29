@@ -169,7 +169,7 @@ def test_every_bundled_layout_with_bounds_has_a_name_and_sane_geometry():
 def test_bundled_car_and_track_tables():
     assert catalog.car_name(3531) == "AMG GT3 '20"
     assert catalog.car_name(999_999_999) is None
-    assert len(catalog.cars()) == 590
+    assert len(catalog.cars()) == 597
     red_bull_ring = catalog.tracks()[470]
     assert (red_bull_ring.name, red_bull_ring.length_m, red_bull_ring.pit_lane_delta_ms) == (
         "Red Bull Ring", 4318, 25_000)

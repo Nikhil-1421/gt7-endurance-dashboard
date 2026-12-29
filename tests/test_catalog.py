@@ -48,7 +48,7 @@ def bundled_only():
 
 def test_the_bundled_database_names_every_car_and_track():
     assert catalog.problems(catalog.database()) == []
-    assert (len(catalog.cars()), len(catalog.tracks())) == (590, 122)
+    assert (len(catalog.cars()), len(catalog.tracks())) == (597, 122)
     car = catalog.car_list()[3531]
     assert (car.full_name, car.country, car.group_name) == ("AMG GT3 '20", "Germany", "Gr.3")
     daytona = catalog.tracks()[4]
@@ -61,7 +61,7 @@ def test_sector_counts_come_from_calibration_first_and_the_table_second():
     tracks = {t.name: t for t in catalog.tracks().values()}
     calibrated = [t for t in tracks.values() if t.sectors_from == catalog.CALIBRATED]
     listed = [t for t in tracks.values() if t.sectors_from == catalog.LISTED]
-    assert (len(calibrated), len(listed)) == (len(SectorMap.load()), 46)
+    assert (len(calibrated), len(listed)) == (len(SectorMap.load()), 48)
     # every calibrated layout carries the count the game showed on its calibration lap
     for track in SectorMap.load():
         assert (tracks[track.name].sectors, tracks[track.name].sectors_from) == (
@@ -90,6 +90,23 @@ def test_a_database_is_assembled_from_the_source_tables():
     assert (suzuka["sectors"], suzuka["sectors_from"]) == (4, "listed")
     # a venue the source does not list, and a layout nobody has counted sectors for
     assert "venue" not in high_speed_ring and "sectors" not in high_speed_ring
+
+
+def test_a_car_newer_than_the_sources_groups_is_put_in_the_one_it_is_named_for():
+    tables = copy.deepcopy(TABLES)
+    tables["cars"] += [{"ID": "3657", "ShortName": "Prelude Gr.3", "Maker": "28"},
+                       {"ID": "3659", "ShortName": "Prius Z '23", "Maker": "28"}]
+    cars = {c["id"]: c for c in catalog_build.assemble(tables)["cars"]}
+    assert cars[3657]["group"] == "3"
+    assert "group" not in cars[3659]
+
+
+def test_the_cars_of_update_1_73_are_in_the_shipped_database():
+    cars = catalog.car_list()
+    assert [cars[i].full_name for i in (865, 3448, 3657, 3658, 3659, 3660, 3661)] == [
+        "BMW M5 '05", "BMW 2002 Turbo '74", "HRC Prelude Gr.3", "Toyota GR86 Drift Car '24",
+        "Toyota Prius Z Plug-in Hybrid '23", "Yangwang U9 Xtreme '26", "HRC NSX Gr.4"]
+    assert (cars[3657].group_name, cars[3661].group_name) == ("Gr.3", "Gr.4")
 
 
 def test_a_build_numbers_itself_and_says_what_changed():
@@ -184,7 +201,7 @@ def test_a_newer_published_database_is_fetched_and_kept(tmp_path):
     catalog.use(tmp_path / "catalog.json")
     published = Published(newer())
     outcome, detail = updates.check(tmp_path, opener=published, now=1000.0)
-    assert (outcome, detail) == (updates.UPDATED, f"revision {SHIPPED + 1}: 591 cars, 122 tracks")
+    assert (outcome, detail) == (updates.UPDATED, f"revision {SHIPPED + 1}: 598 cars, 122 tracks")
     # in use at once, and still there the next time the app starts
     assert catalog.car_name(99_999) == "Test New Car '27"
     catalog.use(tmp_path / "catalog.json")
@@ -215,7 +232,7 @@ def test_a_database_that_has_lost_most_of_its_cars_is_not_taken(tmp_path):
     shrunk = newer()
     shrunk["cars"] = shrunk["cars"][:100]
     outcome, detail = updates.check(tmp_path, opener=Published(shrunk), now=1000.0)
-    assert (outcome, detail) == (updates.FAILED, "lists 100 cars where there were 590")
+    assert (outcome, detail) == (updates.FAILED, "lists 100 cars where there were 597")
     wrong_format = newer(format=2)
     assert updates.check(tmp_path, opener=Published(wrong_format), now=1000.0, force=True)[0] \
         == updates.FAILED

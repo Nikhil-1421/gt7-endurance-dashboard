@@ -5,7 +5,7 @@ and the track without asking.
 
 | File | Contents | Source | Licence of the source |
 | --- | --- | --- | --- |
-| `catalog.json` | The car and track database: 590 cars with maker, country and group; 122 layouts with venue, country, length, corners, pit-lane time loss and sector count | Built by `tools/catalog_build.py` from [ddm999/gt7info](https://github.com/ddm999/gt7info), `_data/db` (`cars`, `maker`, `country`, `cargrp`, `course`, `crsbase`), commit `bf52d98` (2026-12-04). Sector counts are this repository's own | MIT No Attribution |
+| `catalog.json` | The car and track database: 597 cars with maker, country and group; 122 layouts with venue, country, length, corners, pit-lane time loss and sector count | Built by `tools/catalog_build.py` from [ddm999/gt7info](https://github.com/ddm999/gt7info), `_data/db` (`cars`, `maker`, `country`, `cargrp`, `course`, `crsbase`), commit `4973bfd` (2026-12-29). Sector counts are this repository's own | MIT No Attribution |
 | `track_bounds.csv` | Finish-line segment, crossing direction and bounding box for 102 layouts | [Bornhall/gt7telemetry](https://github.com/Bornhall/gt7telemetry), `gt7trackdetect.csv`, commit `bf3dec0a` (2025-10-22), columns renamed, placeholder row 9999 dropped | GPL-3.0 |
 
 `track_bounds.csv` is taken from a GPL-3.0 project. Keep that in mind when choosing a
