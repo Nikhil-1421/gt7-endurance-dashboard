@@ -48,7 +48,7 @@ def bundled_only():
 
 def test_the_bundled_database_names_every_car_and_track():
     assert catalog.problems(catalog.database()) == []
-    assert (len(catalog.cars()), len(catalog.tracks())) == (597, 122)
+    assert (len(catalog.cars()), len(catalog.tracks())) == (597, 133)
     car = catalog.car_list()[3531]
     assert (car.full_name, car.country, car.group_name) == ("AMG GT3 '20", "Germany", "Gr.3")
     daytona = catalog.tracks()[4]
@@ -107,6 +107,18 @@ def test_the_cars_of_update_1_73_are_in_the_shipped_database():
         "BMW M5 '05", "BMW 2002 Turbo '74", "HRC Prelude Gr.3", "Toyota GR86 Drift Car '24",
         "Toyota Prius Z Plug-in Hybrid '23", "Yangwang U9 Xtreme '26", "HRC NSX Gr.4"]
     assert (cars[3657].group_name, cars[3661].group_name) == ("Gr.3", "Gr.4")
+
+
+def test_layouts_the_source_does_not_have_yet_are_added_and_it_is_said_when_it_has_them():
+    ours = catalog_build.NEW_TRACKS
+    tracks = catalog_build.assemble(TABLES, SectorMap.load(), ours)["tracks"]
+    assert len(tracks) == len(TABLES["course"]) + 11
+    sugo = next(t for t in tracks if t["name"] == "SUGO International Racing Course")
+    assert (sugo["venue"], sugo["length_m"], sugo["corners"], sugo["sectors"]) == (
+        "Sportsland SUGO", 3586, 13, 4)
+    assert catalog_build.now_in_source(TABLES) == []
+    tables = {**TABLES, "crsbase": TABLES["crsbase"] + [{"ID": "99", "Name": "Autumn Ring"}]}
+    assert catalog_build.now_in_source(tables) == ["Autumn Ring"]
 
 
 def test_a_build_numbers_itself_and_says_what_changed():
@@ -201,7 +213,7 @@ def test_a_newer_published_database_is_fetched_and_kept(tmp_path):
     catalog.use(tmp_path / "catalog.json")
     published = Published(newer())
     outcome, detail = updates.check(tmp_path, opener=published, now=1000.0)
-    assert (outcome, detail) == (updates.UPDATED, f"revision {SHIPPED + 1}: 598 cars, 122 tracks")
+    assert (outcome, detail) == (updates.UPDATED, f"revision {SHIPPED + 1}: 598 cars, 133 tracks")
     # in use at once, and still there the next time the app starts
     assert catalog.car_name(99_999) == "Test New Car '27"
     catalog.use(tmp_path / "catalog.json")
@@ -251,7 +263,7 @@ def test_the_tracker_lists_the_tracks_for_the_dashboard_to_offer(tmp_path, monke
     hello = asyncio.run(ask())
     assert hello["catalog"] == SHIPPED
     (message,) = said
-    assert (message["type"], message["revision"], len(message["tracks"])) == ("catalog", SHIPPED, 122)
+    assert (message["type"], message["revision"], len(message["tracks"])) == ("catalog", SHIPPED, 133)
     # grouped by venue for the picker
     venues = [track["venue"] for track in message["tracks"]]
     assert venues == sorted(venues)

@@ -1,0 +1,19 @@
+{
+  "track": "Autumn Ring - Mini Reverse",
+  "recorded": "20261231-133109",
+  "csv": "autumn-ring-mini-reverse_20261231-133109.csv",
+  "samples": 2490,
+  "laps": {
+    "1": 38.511
+  },
+  "best_lap_from_telemetry": 38.511,
+  "best_lap_as_shown": 38.511,
+  "sector_times": [
+    8.705,
+    15.64,
+    14.166
+  ],
+  "sector_count": 3,
+  "source": "lap 1 of session-49-20261231-133109.gt7cap, a session the tracker recorded",
+  "lap_clock": "counted from packets"
+}

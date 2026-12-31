@@ -1,0 +1,20 @@
+{
+  "track": "Autumn Ring - East Reverse",
+  "recorded": "20261231-133109",
+  "csv": "autumn-ring-east-reverse_20261231-133109.csv",
+  "samples": 7835,
+  "laps": {
+    "1": 127.597
+  },
+  "best_lap_from_telemetry": 127.597,
+  "best_lap_as_shown": 127.597,
+  "sector_times": [
+    19.351,
+    30.858,
+    45.554,
+    31.834
+  ],
+  "sector_count": 4,
+  "source": "lap 1 of session-49-20261231-133109.gt7cap, a session the tracker recorded",
+  "lap_clock": "counted from packets"
+}

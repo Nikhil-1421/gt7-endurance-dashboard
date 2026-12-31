@@ -71,7 +71,7 @@ def middle_five_seconds(lap):
 
 
 def test_every_recorded_layout_is_in_the_map(sector_map):
-    assert len(SESSIONS) == len(sector_map) == 34
+    assert len(SESSIONS) == len(sector_map) == 45
     assert {track.sectors for track in sector_map} == {2, 3, 4, 5, 6}
 
 
@@ -115,8 +115,9 @@ def test_attempts_that_were_abandoned_stay_on_the_reference_line(sector_map):
                 offsets.append(999.0 if position is None else position.offset_m)
                 hint = None if position is None else position.index
             assert sum(1 for o in offsets if o < 25.0) / len(offsets) > 0.95, meta["track"]
-    # eleven retries, and the end of the lap before the one taken from a race at the red bull ring
-    assert attempts == 12
+    # eleven retries, and for each layout taken from a session the tracker recorded, the road
+    # driven just before the lap: the red bull ring, sugo and the ten of autumn ring
+    assert attempts == 23
 
 
 def test_the_track_is_named_from_five_seconds_of_driving(sector_map):
@@ -132,7 +133,8 @@ def test_the_track_is_named_from_five_seconds_of_driving(sector_map):
             # naming the wrong one is only a fault if it claimed to be sure
             assert not match.certain, (meta["track"], match.track.name)
             unsure.append(meta["track"])
-    assert right >= 32 and len(unsure) <= 1
+    # the long layouts of autumn ring are made of its shorter ones
+    assert right >= 41 and len([name for name in unsure if "Autumn Ring" not in name]) <= 1
 
 
 def test_a_lap_driven_the_wrong_way_round_is_not_its_own_track(sector_map):

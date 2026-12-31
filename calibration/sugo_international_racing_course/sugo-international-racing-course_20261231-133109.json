@@ -1,0 +1,20 @@
+{
+  "track": "SUGO International Racing Course",
+  "recorded": "20261231-133109",
+  "csv": "sugo-international-racing-course_20261231-133109.csv",
+  "samples": 5196,
+  "laps": {
+    "1": 83.612
+  },
+  "best_lap_from_telemetry": 83.612,
+  "best_lap_as_shown": 83.612,
+  "sector_times": [
+    21.146,
+    24.444,
+    18.836,
+    19.186
+  ],
+  "sector_count": 4,
+  "source": "lap 1 of session-49-20261231-133109.gt7cap, a session the tracker recorded",
+  "lap_clock": "counted from packets"
+}

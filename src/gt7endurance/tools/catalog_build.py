@@ -11,6 +11,7 @@ publish it: the app fetches a newer one by itself (updates.py).
 what comes from where:
 
     cars, makers, countries, car groups, tracks    ddm999/gt7info, _data/db (mit no attribution)
+    sugo and autumn ring                           NEW_TRACKS below, until the source has them
     sectors of a calibrated layout                 this repository's sector map
     sectors of a layout that does not have three   the table in tools/sector_capture.py
 """
@@ -33,6 +34,22 @@ SOURCE = "https://raw.githubusercontent.com/ddm999/gt7info/web-new/_data/db/"
 TABLES = ("cars", "maker", "country", "cargrp", "course", "crsbase")
 # makers the source has wrong, by car id: the u9 xtreme is a yangwang, listed there as a xiaomi
 MAKERS = {"3660": "165"}
+# layouts in the game that the source does not have yet: id, name, length, corners, reverse. the
+# game sends no track id, so these are this repository's own, well clear of the source's
+AUTUMN_RING, SUGO = "Autumn Ring", "Sportsland SUGO"
+NEW_TRACKS = [
+    (90001, SUGO, "SUGO International Racing Course", 3586, 13, False),
+    (90002, AUTUMN_RING, "Autumn Ring", 2950, 17, False),
+    (90003, AUTUMN_RING, "Autumn Ring Reverse", 2950, 17, True),
+    (90004, AUTUMN_RING, "Autumn Ring - Mini", 1265, 11, False),
+    (90005, AUTUMN_RING, "Autumn Ring - Mini Reverse", 1265, 11, True),
+    (90006, AUTUMN_RING, "Autumn Ring - East", 5323, 27, False),
+    (90007, AUTUMN_RING, "Autumn Ring - East Reverse", 5323, 27, True),
+    (90008, AUTUMN_RING, "Autumn Ring - West", 6350, 32, False),
+    (90009, AUTUMN_RING, "Autumn Ring - West Reverse", 6350, 32, True),
+    (90010, AUTUMN_RING, "Autumn Ring - Grand Prix", 8723, 42, False),
+    (90011, AUTUMN_RING, "Autumn Ring - Grand Prix Reverse", 8723, 42, True),
+]
 OUT = Path(str(files("gt7endurance.data").joinpath("catalog.json")))
 
 
@@ -56,8 +73,9 @@ def _number(text, kind=float):
         return None
 
 
-def assemble(tables: dict[str, list[dict]], sector_map: SectorMap | None = None) -> dict:
-    """the database's cars and tracks from the source tables. no revision yet."""
+def assemble(tables: dict[str, list[dict]], sector_map: SectorMap | None = None,
+             new_tracks=()) -> dict:
+    """the database's cars and tracks from the source tables and new_tracks. no revision yet."""
     countries = {r["ID"]: r["Name"] for r in tables["country"]}
     makers = {r["ID"]: r for r in tables["maker"]}
     groups = {r["ID"]: r["Group"] for r in tables["cargrp"]}
@@ -102,8 +120,25 @@ def assemble(tables: dict[str, list[dict]], sector_map: SectorMap | None = None)
             track["sectors"], track["sectors_from"] = listed[key], catalog.LISTED
         tracks.append(track)
 
+    for track_id, venue, name, length_m, corners, reverse in new_tracks:
+        track = {"id": track_id, "name": name, "length_m": length_m, "venue": venue,
+                 "country": "Japan", "category": "circuit" if venue == SUGO else "original",
+                 "reverse": reverse, "oval": False, "corners": corners}
+        if slug(name) in calibrated:
+            track["sectors"], track["sectors_from"] = calibrated[slug(name)], catalog.CALIBRATED
+        tracks.append(track)
+
     return {"cars": sorted(cars, key=lambda c: c["id"]),
             "tracks": sorted(tracks, key=lambda t: t["id"])}
+
+
+def now_in_source(tables: dict[str, list[dict]]) -> list[str]:
+    """the layouts of NEW_TRACKS that the source has caught up with, by venue.
+
+    they are not swapped by themselves: sessions are kept under the ids given here.
+    """
+    venues = " ".join(row["Name"].lower() for row in tables["crsbase"])
+    return [name for name, word in ((SUGO, "sugo"), (AUTUMN_RING, "autumn ring")) if word in venues]
 
 
 def unplaced(body: dict, sector_map: SectorMap | None = None) -> list[str]:
@@ -134,9 +169,9 @@ def changes(old: dict | None, new: dict) -> list[str]:
 
 
 def build(tables: dict[str, list[dict]], old: dict | None, sector_map: SectorMap | None,
-          today: str) -> tuple[dict | None, list[str]]:
+          today: str, new_tracks=()) -> tuple[dict | None, list[str]]:
     """the next database and what changed; no database when nothing did."""
-    body = assemble(tables, sector_map)
+    body = assemble(tables, sector_map, new_tracks)
     said = changes(old, body)
     if old is not None and not said:
         return None, []
@@ -154,8 +189,11 @@ def build(tables: dict[str, list[dict]], old: dict | None, sector_map: SectorMap
 def main() -> None:
     tables = read(Path(sys.argv[1])) if len(sys.argv) > 1 else fetch()
     old = json.loads(OUT.read_text("utf-8")) if OUT.exists() else None
+    for venue in now_in_source(tables):
+        print(f"the source has {venue} now: move its sessions to the source's ids, then take it "
+              "out of NEW_TRACKS")
     sector_map = SectorMap.load()
-    payload, said = build(tables, old, sector_map, time.strftime("%Y-%m-%d"))
+    payload, said = build(tables, old, sector_map, time.strftime("%Y-%m-%d"), NEW_TRACKS)
     if payload is None:
         print(f"nothing changed: still revision {old['revision']}, "
               f"{len(old['cars'])} cars, {len(old['tracks'])} tracks")

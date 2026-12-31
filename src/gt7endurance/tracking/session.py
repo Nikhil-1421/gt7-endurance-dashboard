@@ -117,6 +117,10 @@ AFTER_A_RACE = (RACE_OVER, ANOTHER_CAR, CAR_CHANGED, ANOTHER_TRACK)
 ELSEWHERE_PACKETS = 300
 # how a track was named before a lap had been driven to bear it out
 CARRIED, ROAD_SO_FAR = "carried", "road so far"
+# the game's own laps behind a menu end with a packet or two marked as the driver's, the lap
+# counter still theirs, before his car is loaded. a counter that ran on while the car was not
+# his is believed once he has been on the road this long
+MENU_LAPS_PACKETS = 30
 GRID_STOOD_PACKETS = 60
 GRID_MOVED_M = 12.0
 # where the game puts the car down with the lap counter at 0: this near the road the laps
@@ -382,6 +386,8 @@ class SessionTracker:
         self._road_driven: RacingLine | None = None
         # when the car was last taken off the road, and the latest packet since; None on it
         self._off_road_ns: tuple[int, int] | None = None
+        # packets still to be seen before the lap counter is taken to be the driver's again
+        self._menu_laps = 0
         self._read_what_it_follows()
         started = store.last_event(session_id, "session_started")
         # the lap the session joined on, when it did not see the start; else None
@@ -579,8 +585,14 @@ class SessionTracker:
             # a menu's demonstration lap or a replay: the lap counter runs, the car is not his
             since = sample.received_ns if self._off_road_ns is None else self._off_road_ns[0]
             self._off_road_ns = since, sample.received_ns
+            if sample.packet.lap_count != self.laps.lap_count:
+                self._menu_laps = MENU_LAPS_PACKETS
             self._off_the_road()
             return
+        if self._menu_laps and sample.packet.lap_count > 0:
+            self._menu_laps -= 1
+            return
+        self._menu_laps = 0
         self._on_road = True
         self._off_road_ns = None
         self._note_motion(sample)

@@ -1,6 +1,7 @@
 """calibrating a layout from a lap of a session the tracker recorded."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -79,6 +80,19 @@ def test_a_lap_that_will_not_do_is_refused_with_the_reason(tmp_path, trial_mount
     else:
         with pytest.raises(ValueError, match=said):
             tool.calibration(*arguments)
+
+
+def test_of_several_laps_with_one_number_the_one_timed_at_the_sector_times_is_taken():
+    def lap(count, last_ms):
+        return [SimpleNamespace(lap_count=count, last_lap_ms=last_ms)] * 3
+
+    # three runs in one recording, a lap 1 in each
+    seen = lap(0, None) + lap(1, None) + lap(2, 70_000) + lap(0, None) + lap(1, None) \
+        + lap(2, 71_500) + lap(0, None) + lap(1, None) + lap(2, 69_000)
+    assert tool.the_lap(seen, 1, 70.0) == (3, 6)
+    assert tool.the_lap(seen, 1, 71.5) == (12, 15)
+    # none was timed at that: the last is taken, and refused when its time is looked at
+    assert tool.the_lap(seen, 1, 60.0) == (21, 24)
 
 
 def test_the_track_has_to_be_one_layout_of_the_list():

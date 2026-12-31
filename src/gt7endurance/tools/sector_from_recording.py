@@ -14,6 +14,9 @@ for example
 it writes the lap into calibration/ in the capture tool's own format. run
 tools/sector_build.py afterwards to put the layout into the sector map.
 
+the lap is found by the sector times: of the laps with that number, the one the game
+timed at what they add up to, so a recording of a whole evening will do.
+
 the lap is checked before anything is written: every packet of it has to be
 there, and the sector times typed have to add up to the lap time the game
 reported for it, which catches a wrong lap number as well as a mistyped time.
@@ -54,14 +57,20 @@ def packets(recording) -> list:
     return out
 
 
-def the_lap(seen: list, number: int) -> tuple[int, int]:
-    """where the lap begins and ends in the recording: the last time it was driven whole."""
+def the_lap(seen: list, number: int, lap_s: float) -> tuple[int, int]:
+    """where the lap begins and ends in the recording.
+
+    a recording can hold many laps of one number, one for each race or restart in it. the one
+    the game timed at lap_s is taken; with none, the last driven whole.
+    """
     found = None
     for at in range(1, len(seen)):
         if seen[at].lap_count == number and seen[at - 1].lap_count == number - 1:
             end = next((i for i in range(at, len(seen)) if seen[i].lap_count != number), None)
             if end is not None and seen[end].lap_count == number + 1:
                 found = (at, end)
+                if abs((seen[end].last_lap_ms or 0) / 1000 - lap_s) <= ADDS_UP_S:
+                    break
     if found is None:
         raise ValueError(f"lap {number} is not in the recording from its start to its end")
     return found
@@ -79,7 +88,7 @@ def track_named(name: str):
 
 def calibration(seen: list, number: int, sectors: list[float]) -> tuple[list[dict], float]:
     """the rows to write for one lap, and the lap time the game reported; raises if it will not do."""
-    start, end = the_lap(seen, number)
+    start, end = the_lap(seen, number, sum(sectors))
     lap = seen[start:end]
     ids = [p.packet_id for p in lap]
     if ids != list(range(ids[0], ids[0] + len(ids))) or seen[end].packet_id != ids[-1] + 1:

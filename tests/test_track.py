@@ -156,7 +156,7 @@ def test_le_mans_with_chicanes_is_told_from_the_layout_without():
 def test_every_bundled_layout_with_bounds_has_a_name_and_sane_geometry():
     tracks = catalog.tracks()
     bounds = catalog.track_bounds()
-    assert len(bounds) == 102 and len(tracks) == 122
+    assert len(bounds) == 102 and len(tracks) == 133
     assert len({b.track_id for b in bounds}) == len(bounds)
     for b in bounds:
         assert b.track_id in tracks

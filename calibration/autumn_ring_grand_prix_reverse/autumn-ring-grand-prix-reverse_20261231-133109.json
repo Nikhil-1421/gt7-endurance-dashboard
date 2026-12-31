@@ -1,0 +1,21 @@
+{
+  "track": "Autumn Ring - Grand Prix Reverse",
+  "recorded": "20261231-133109",
+  "csv": "autumn-ring-grand-prix-reverse_20261231-133109.csv",
+  "samples": 12202,
+  "laps": {
+    "1": 200.37
+  },
+  "best_lap_from_telemetry": 200.37,
+  "best_lap_as_shown": 200.37,
+  "sector_times": [
+    48.741,
+    44.783,
+    30.624,
+    44.75,
+    31.472
+  ],
+  "sector_count": 5,
+  "source": "lap 1 of session-49-20261231-133109.gt7cap, a session the tracker recorded",
+  "lap_clock": "counted from packets"
+}

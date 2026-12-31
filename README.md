@@ -863,9 +863,10 @@ python -m pytest -m soak
 ## Car and track database
 
 `src/gt7endurance/data/catalog.json` holds every car in the game, 597 of them,
-with maker, country and group, and 122 layouts with venue, country, length, corners and
-sector count: all but those of SUGO and Autumn Ring, which the source does not have yet
-(2026-12-29). The tracker names the car from it, and when a track is not recognised
+with maker, country and group, and every layout, 133 of them, with venue, country, length,
+corners and sector count. SUGO and Autumn Ring are not in the source yet (2026-12-31) and
+are written out in `tools/catalog_build.py`, under ids of this repository's own; the build
+says so when the source has caught up. The tracker names the car from it, and when a track is not recognised
 from where the car drives, the dashboard offers the list to pick from.
 
 **A track picked once is known from then on.** Twenty layouts have no outline to be
@@ -903,15 +904,13 @@ file is newer than the one it has, and keeps a newer one in its data folder
 What comes back is used only if it is a sound database of the same format, newer, and
 not missing a tenth or more of its cars or tracks.
 
-This only works while the file can be fetched without signing in. **The repository is
-private, so today the check finds nothing** and a new list reaches people with the next
-release instead. Making the repository public, or pointing `URL` in `updates.py` at a
-public copy of the file, turns it on.
+This works because the repository is public: the file on `main` can be fetched without
+signing in. A sector map is part of the program and comes with a release.
 
 ## The game's sectors
 
 GT7 sends no sector times and no distance round the lap. `src/gt7endurance/sectors/`
-supplies both for the 34 layouts that have been calibrated, each from a lap recorded on
+supplies both for the 45 layouts that have been calibrated, each from a lap recorded on
 a PS5 with the sector times the game showed for it typed in afterwards. Replaying those
 laps gives back the game's own sector times to within 4 ms.
 
@@ -945,7 +944,9 @@ python -m gt7endurance.tools.sector_build
 The recordings are in the app's data folder, under `data/captures/`. The lap is checked
 first: every packet of it has to be there, and the sector times have to add up to the
 lap time the game reported, which catches a wrong lap number as well as a mistyped
-time. The Red Bull Ring was mapped this way, from lap 2 of a five-minute race on
+time. Where a recording has several laps of that number, the one the game timed at that is
+taken. SUGO and the ten layouts of Autumn Ring were mapped from one recording of an
+afternoon, on 2026-12-31. The Red Bull Ring was mapped this way, from lap 2 of a five-minute race on
 2026-12-04, and a recording of an online lobby there a week earlier is then recognised
 as that layout throughout.
 
@@ -965,7 +966,7 @@ them all the way round, the right way, and no other, the tracker:
   those bests add up to. A sector the start, the pit lane or an excursion touched is
   timed but is not a best.
 
-Replaying all 34 recordings through the tracker as telemetry, with nothing told to it,
+Replaying all 45 recordings through the tracker as telemetry, with nothing told to it,
 names every layout correctly and gives the game's sector times to within 4 ms.
 
 A layout that is not calibrated keeps the tracker's own equal-time gates, as before.
@@ -1071,10 +1072,10 @@ src/gt7endurance/web/
     local.py        web server for the dashboard on this computer
     share.py        web server for the phone view
     phone.html      the phone page
-calibration/        the 34 laps the sector map was built from
+calibration/        the 45 laps the sector map was built from
 packaging/          pyinstaller recipe, a check for built apps, and what records the
                     walkthroughs' moments
-tests/              917 tests and an eight-hour simulated race, fixtures (including a
+tests/              945 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why

@@ -27,12 +27,16 @@ from gt7endurance.storage.store import PRACTICE, QUALIFYING, SessionConfig, Stor
 from gt7endurance.telemetry.pipeline import TelemetryPipeline
 from gt7endurance.telemetry.receiver import TelemetryReceiver
 from gt7endurance.tools import serve
+from gt7endurance.tracking.clock import RUNNING
 from gt7endurance.tracking.session import JOIN_STEADY_PACKETS, SessionTracker
 
 CAPTURES = Path(__file__).parent / "fixtures" / "captures"
 BEFORE_THE_START = CAPTURES / "ps5-before-the-start-20261204.gt7p"
 JOINED_ON_LAP_2 = CAPTURES / "ps5-joined-on-lap-2-20261204.gt7p"
 RACE_RESTARTED = CAPTURES / "ps5-race-restarted-20261204.gt7p"
+# a lap of sugo, the menus after it with the game driving laps of its own, and the start of a
+# run at autumn ring, 2026-12-31
+MENU_LAPS = CAPTURES / "ps5-menu-laps-20261231.gt7p"
 # laps in an online lobby with no race on: the red bull ring in an amg gt3, 2026-11-27
 IN_THE_ROOM = CAPTURES / "ps5-20261127-154926.gt7cap"
 
@@ -116,6 +120,31 @@ def notices(said):
 
 
 # before the start
+
+def test_the_games_own_laps_behind_the_menu_are_not_laps_of_the_session_before_them(tmp_path):
+    """sugo driven, then the menus of autumn ring, then its start. two packets carry the driver's
+    flag and the menu's lap counter, on lap 4 with a 1:13.010 done."""
+    store, session, said, send, time = tracker(tmp_path, SessionConfig(duration_ms=None))
+    datagrams = packed.datagrams(MENU_LAPS)
+    before_the_car = datagrams[:-160]
+    send(before_the_car)
+    assert session.clock.status == RUNNING
+    assert [lap.duration_ms for lap in store.laps(session.session_id)] == [83_612]
+    send(datagrams[-160:])
+    assert [lap.duration_ms for lap in store.laps(session.session_id)] == [83_612]
+    # lap 1 of the next run is being driven, with nothing carried over from the menu
+    assert (session.laps.lap_count, session.laps.run) == (1, 2)
+
+
+def test_a_lap_counter_that_ran_on_is_believed_once_the_car_is_back_on_the_road(tmp_path):
+    store, session, said, send, time = tracker(tmp_path)
+    send(packets([(0, None, 90), (1, None, 60), (2, 80_000, 60)]))
+    send(packets([(3, 81_000, 60)], first_id=1210, flags=IN_A_MENU))
+    send(packets([(3, 81_000, 30)], first_id=1270))
+    assert [lap.duration_ms for lap in store.laps(session.session_id)] == [80_000]
+    send(packets([(3, 81_000, 1)], first_id=1300))
+    assert [lap.duration_ms for lap in store.laps(session.session_id)] == [80_000, 81_000]
+
 
 def test_the_car_driving_itself_behind_the_menu_starts_nothing(tmp_path):
     store, session, said, send, time = tracker(tmp_path)
