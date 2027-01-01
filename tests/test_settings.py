@@ -7,7 +7,9 @@ def test_nothing_entered_is_no_rules():
     assert parse(None) == parse({}) == RaceSettings()
     assert RaceSettings().as_dict() == {
         "usable_tyres": [], "required_tyres": [], "min_pit_stops": 0, "refuel_lps": None,
-        "stop_loss_ms": None, "tyre_wear": None, "fuel_use": None, "start": None}
+        "stop_loss_ms": None, "tyre_wear": None, "fuel_use": None, "start": None,
+        "weather_method": None, "weather": None, "weather_blocks": [], "equal_conditions": None,
+        "time_of_day": None, "time_multiplier": None}
 
 
 def test_settings_round_trip_through_what_is_stored():

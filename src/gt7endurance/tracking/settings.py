@@ -9,6 +9,7 @@ lap.
 
 from dataclasses import asdict, dataclass
 
+from gt7endurance.tracking import weather as weather_rules
 from gt7endurance.tracking.tyres import COMPOUNDS
 
 MAX_RATE = 50
@@ -35,6 +36,19 @@ class RaceSettings:
     fuel_use: int | None = None
     # 'start type': a grid or a rolling start. None when not given
     start: str | None = None
+    # 'weather selection method': preset (one value) or custom (a value for each five
+    # minutes of a timed race). None when nothing about the weather was given
+    weather_method: str | None = None
+    # the preset value, by its code: "S01"
+    weather: str | None = None
+    # custom weather: the value of each block, in order
+    weather_blocks: tuple[str, ...] = ()
+    # 'equal conditions', which the game offers with preset weather only
+    equal_conditions: bool | None = None
+    # 'time of day', by the game's name for it
+    time_of_day: str | None = None
+    # 'variable time speed ratio': how many times faster than the clock the day passes
+    time_multiplier: int | None = None
 
     def as_dict(self) -> dict:
         return {key: list(value) if isinstance(value, tuple) else value
@@ -71,11 +85,58 @@ def _start(value) -> str | None:
     return value
 
 
+def _weather(data: dict) -> tuple:
+    """the method, the preset value and the custom blocks, each checked against the game's
+    lists and against each other."""
+    method = data.get("weather_method") or None
+    code = data.get("weather") or None
+    blocks = tuple(str(value) for value in (data.get("weather_blocks") or ()))
+    if method is not None and method not in weather_rules.METHODS:
+        raise ValueError(f"the weather is chosen as one of {', '.join(weather_rules.METHODS)}")
+    unknown = [value for value in (code, *blocks) if value is not None
+               and value not in weather_rules.WEATHER]
+    if unknown:
+        raise ValueError(f"{unknown[0]} is not a weather value: they run S01 to S18, "
+                         f"C01 to C06 and R01 to R08")
+    if code and blocks:
+        raise ValueError("the weather is one preset value or custom blocks, not both")
+    if method is None:
+        method = weather_rules.PRESET if code else weather_rules.CUSTOM if blocks else None
+    if method == weather_rules.PRESET and blocks:
+        raise ValueError("preset weather is one value: the blocks belong to custom weather")
+    if method == weather_rules.CUSTOM and code:
+        raise ValueError("custom weather is given block by block, not as one value")
+    if len(blocks) > weather_rules.MAX_BLOCKS:
+        raise ValueError(f"custom weather has {weather_rules.MAX_BLOCKS} blocks at most")
+    return method, code, blocks
+
+
+def _equal(value, method: str | None) -> bool | None:
+    if value is None or value == "":
+        return None
+    if not isinstance(value, bool):
+        raise ValueError("equal conditions is on or off")
+    if method == weather_rules.CUSTOM:
+        raise ValueError("equal conditions is offered with preset weather only")
+    return value
+
+
+def _time_of_day(value) -> str | None:
+    if value is None or value == "":
+        return None
+    if value not in weather_rules.TIMES:
+        raise ValueError(f"the time of day is one of {', '.join(weather_rules.TIMES)}")
+    return value
+
+
 # the car's own settings that a driver changes between runs or from the cockpit. none of
 # them is in the telemetry, so they are entered; all are optional
 ABS = ("default", "weak", "off")
 # the two of the lobby's settings that decide how long tyres and fuel last
 LOBBY_CONDITIONS = ("tyre_wear", "fuel_use")
+# whether the track is dry or wet: what the weather entered makes it, or what the driver says.
+# one sunny value against another is not taken to matter, so the value itself is not a condition
+SURFACE = "surface"
 
 
 def parse_setup(data: dict | None) -> dict:
@@ -104,8 +165,10 @@ def parse_setup(data: dict | None) -> dict:
 
 
 def describe(conditions: dict) -> str:
-    """conditions in a few words, for a table: 'wear 5x, TC 2, BB +1'."""
+    """conditions in a few words, for a table: 'wet, wear 5x, TC 2, BB +1'."""
     parts = []
+    if conditions.get(SURFACE):
+        parts.append(conditions[SURFACE])
     for key, label in (("tyre_wear", "wear"), ("fuel_use", "fuel")):
         if conditions.get(key) is not None:
             parts.append(f"{label} off" if conditions[key] == 0 else f"{label} {conditions[key]}x")
@@ -132,6 +195,7 @@ def parse(data: dict | None) -> RaceSettings:
     if banned:
         raise ValueError(f"required tyres {', '.join(banned)} are not among the usable tyres")
     stop_loss = _number(data.get("stop_loss_ms"), "time lost at a stop", 1_000, 600_000, True)
+    method, code, blocks = _weather(data)
     return RaceSettings(
         usable_tyres=usable,
         required_tyres=required,
@@ -141,4 +205,11 @@ def parse(data: dict | None) -> RaceSettings:
         tyre_wear=_number(data.get("tyre_wear"), "tyre wear rate", 0, MAX_RATE, True),
         fuel_use=_number(data.get("fuel_use"), "fuel consumption rate", 0, MAX_RATE, True),
         start=_start(data.get("start")),
+        weather_method=method,
+        weather=code,
+        weather_blocks=blocks,
+        equal_conditions=_equal(data.get("equal_conditions"), method),
+        time_of_day=_time_of_day(data.get("time_of_day")),
+        time_multiplier=_number(data.get("time_multiplier"), "the time multiplier",
+                                weather_rules.MULTIPLIERS[0], weather_rules.MULTIPLIERS[-1], True),
     )

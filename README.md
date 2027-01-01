@@ -801,10 +801,42 @@ none of them, so they are copied in. All are optional.
 | Refuelling Speed | costs the refuelling at stops still to come, until a stop has been measured |
 | Tyre Wear Rate, Fuel Consumption Rate | kept with the session; they change no figure |
 | Start Type, as grid or rolling | kept with the session; it changes no figure yet (see the roadmap, step 5) |
+| Weather Selection Method, the weather, Equal Conditions | rain makes the track wet and anything else dry, from the lap it is entered on; wet laps are kept apart from dry ones |
+| Time of Day, Variable Time Speed Ratio | kept with the session; they change no figure |
 
 Two more fields are not game settings: the time a stop costs before refuelling, used
 until a stop has been measured, and the laps a set of each tyre lasts, which is the same
 tyre life that can be set during the race.
+
+**Weather.** Preset weather is one of the game's values, S01 to S18, C01 to C06 and R01 to
+R08, always shown with its code because three pairs share their words. Custom weather is a
+value for each five minutes of a timed race; the page says which block the race is in and
+what comes next. At a track that has been named only what its layout offers is listed: the
+car and track database says for each layout whether it can rain and its earliest and latest
+time of day (`tools/every_track.csv`, from Nikhil's sheet).
+
+**Dry and wet.** A line above the dashboard says which the track is. The weather entered
+sets it: a rain value is wet, anything else dry, from the lap in progress, and with custom
+weather from the first lap begun in a block that changes it. **dry** and **wet** on that
+line say otherwise, for a drying track say, and what is said stands until the weather
+entered next goes from dry to rain or back. Once either has been said, the lap to beat is
+one driven on a track like it, the projection's pace is of laps on a track like it when
+there are any, practice keeps a row for each, and a race is offered practice stints from a
+track like its own. The game says nothing about how wet the track is, so a lap is wet or dry
+by what was entered and no other way.
+
+**Saved settings.** At the top of the form, settings are kept under a name with the laps a
+set lasts, the race's length and, from a session, its track and car. They are in the
+session database, not in the browser. Picking a name fills the form on the start screen;
+a session being followed is given them at once, and the race's length with them where
+the game has said none and none was typed. A warm-up given saved settings stays a warm-up:
+the length is kept for the race that follows. A session that began by itself offers them
+by name.
+
+**The race's length without a keyboard.** The start screen has the usual lengths a tap
+each, and a minus and a plus on hours, minutes and laps. Where a running race asks how long
+it is, the lengths are offered there too, in minutes: a race of laps gets its length from
+the game.
 
 Initial Fuel is not asked for, because the fuel in the tank is read from the car. The
 fuel consumption rate needs no entry either: it shows in the fuel used per lap. Tyre
@@ -1037,6 +1069,7 @@ src/gt7endurance/tracking/
     progress.py     how far round the lap the car is, from speed
     pits.py         pit stops, from what happens while the car stands still, and the pit lane
     settings.py     the game's race settings, as entered
+    weather.py      the game's weather values and times of day, and what a layout offers
 src/gt7endurance/calc/
     pace.py         averages, fastest, which laps count
     prediction.py   remaining laps, required pace
@@ -1045,7 +1078,7 @@ src/gt7endurance/calc/
                     and the length practice points to
     scenarios.py    comparisons and what-ifs
 src/gt7endurance/storage/
-    store.py        SQLite: sessions, laps, pit stops, tyre sets, audit log
+    store.py        SQLite: sessions, laps, pit stops, tyre sets, saved settings, audit log
 src/gt7endurance/sectors/     the game's sectors: map, positioning, delta, slip (not yet wired in)
 src/gt7endurance/catalog.py   the car and track database
 src/gt7endurance/updates.py   fetch a newer database when one is published
@@ -1058,6 +1091,7 @@ src/gt7endurance/tools/
     track.py        track a session in the terminal
     serve.py        the tracker driven by the dashboard, over a pipe or over http
     catalog_build.py    rebuild the car and track database after a game update
+    every_track.csv     nikhil's sheet, a row a layout: rain, times of day, sectors
     sector_capture.py   record a calibration lap and the sector times the game showed
     sector_build.py     build the sector map from the calibration laps
     sector_from_recording.py  a calibration lap taken from a race the tracker recorded
@@ -1075,7 +1109,7 @@ src/gt7endurance/web/
 calibration/        the 45 laps the sector map was built from
 packaging/          pyinstaller recipe, a check for built apps, and what records the
                     walkthroughs' moments
-tests/              945 tests and an eight-hour simulated race, fixtures (including a
+tests/              972 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why

@@ -16,7 +16,7 @@ from gt7endurance.calc import pace as pace_calc
 from gt7endurance.calc.stint import practice_life
 from gt7endurance.calc.stops import FuelLap, fuel_use
 from gt7endurance.tracking import tyres as tyre_rules
-from gt7endurance.tracking.settings import describe
+from gt7endurance.tracking.settings import SURFACE, describe
 
 
 @dataclass(frozen=True)
@@ -147,9 +147,11 @@ def starting_figures(found: Findings, compound: str | None = None,
                      lobby: dict | None = None) -> dict:
     """what a practice session offers a race: tyre life, fuel a lap, a lap time to expect.
 
-    lobby is the race's own wear and fuel rates where they were entered: stints
-    driven under other rates say nothing about it. without them, the stints
-    under the conditions practice ended on are used. the lap time is the one on
+    lobby is the race's own wear and fuel rates where they were entered, and
+    whether its track is dry or wet: stints driven under other rates, or in
+    the wet for a race in the dry, say nothing about it. stints driven before
+    dry or wet was ever said are not taken to be either. without any of that,
+    the stints under the conditions practice ended on are used. the lap time is the one on
     the compound the race starts on when that was practised, otherwise on the
     compound with the most laps.
     """
@@ -157,7 +159,9 @@ def starting_figures(found: Findings, compound: str | None = None,
 
     def fits(c: CompoundFinding) -> bool:
         if lobby:
-            return all(c.conditions.get(key) == value for key, value in lobby.items())
+            return all(c.conditions.get(key) == value
+                       or (key == SURFACE and c.conditions.get(key) is None)
+                       for key, value in lobby.items())
         return c.current
 
     usable = [c for c in found.compounds if fits(c)]

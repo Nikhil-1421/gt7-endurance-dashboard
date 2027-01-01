@@ -117,11 +117,16 @@ computer and the console have to be on the same network.
 The pill in the header says whether telemetry is arriving. **Find the PS5** appears there
 when it stops.
 
-<!-- about: setup setup-back find-button settings-open start-button -->
+<!-- about: setup setup-back find-button settings-open start-button length-picks saved-start -->
 ### Set up by hand
 
 The full form, for a race prepared beforehand: its length, starting tyres and settings, or a
 practice or qualifying session of its own. You do not need it to start driving.
+
+The race's length needs no keyboard: tap one of the usual lengths under the form, or use the
+**−** and **+** beside hours, minutes and laps. Typing still works. Where you have kept a
+race's settings under a name, **Use saved settings** beside the settings button fills in the
+settings and the length in one go.
 
 <!-- about: home -->
 ### What has been driven
@@ -153,6 +158,30 @@ them. All are optional. The ones that change most are the **usable tyres**, whic
 those buttons and lets the tracker work out more by itself; the **required tyres**; the
 **minimum pit stops**; and the **refuelling speed**, which costs a stop before you have made
 one. The last ones you entered are offered to each new session.
+
+<!-- about: set-block-add set-block-less -->
+### Weather, time of day and time speed
+
+Under **Weather and time** in Race settings, as the lobby has them. **Preset weather** is one
+value for the whole race; each is shown with the game's code, because three pairs of values
+share their words. **Custom weather** is a value for each five minutes of a timed race: **Add
+five minutes** adds a block like the one before it, and **Take the last away** removes one.
+**Equal conditions** goes with preset weather only. The **time of day** and the **variable
+time speed ratio** (x1 to x30) are kept with the session.
+
+At a track the tracker has named, only what that layout offers is listed: no rain values where
+it cannot rain, and the times of day between its earliest and its latest.
+
+<!-- about: saved-pick saved-keep saved-drop -->
+### Saved settings
+
+At the top of Race settings. Type a name and press **Keep under this name**: the settings
+below it, the laps a set lasts and the race's length are kept by the tracker, for practice,
+qualifying and the race alike. Picking a name later fills everything in from it; with a
+session being followed it is given those settings at once, and the race's length too where the
+game has not said one. Keeping under a name you have used replaces what was there.
+**Forget** removes the one picked. A session that began by itself offers your saved settings
+by name, and takes none unasked.
 
 <!-- about: phone-button phone-panel -->
 ### Phone
@@ -200,13 +229,13 @@ The whole race as one line, in laps. What you have driven is in the colour of th
 driven on, with a notch at each stop. The dashed amber mark is the lap you have to stop by,
 and the right-hand end is the flag.
 
-<!-- about: laps_to_go length-save length-row -->
+<!-- about: laps_to_go length-save length-row length-quick -->
 ### Laps to go
 
 How many more times you will cross the line, counting the lap you are on. In a race of laps it
 is counted. In a timed race it is worked out from the time left and your pace, less the time
-the stops still to come will cost, and is amber. If the page asks how long the race is, type it
-here.
+the stops still to come will cost, and is amber. If the page asks how long the race is, tap
+one of the lengths under the question, or type it.
 
 With no race on, the tile counts the laps you have done.
 
@@ -317,6 +346,23 @@ keeps a lap and stops it counting towards anything. A lap with all four wheels o
 tagged **off track**: it stays in the averages and is not taken as your best, unless you press
 **Allow as best**.
 
+## Dry and wet
+
+<!-- about: track-row -->
+### The track is dry or wet
+
+A line above the dashboard, once weather has been entered or wherever the track is one that
+can have rain. It shows the weather in force as you entered it and, with custom weather, which
+block the race is in and what comes next. Rain makes the track **wet** and anything else
+**dry**, from the lap it is entered on. Tap **dry** or **wet** when the track is not what the
+weather makes it, a drying track after rain for one: what you say stands until the weather
+entered next goes from dry to rain or back.
+
+Wet laps are kept apart from dry ones. The lap to beat is one on the same tyres on a track
+like this one; the pace the laps to go are worked out from is of laps on a track like this
+one, once there is one; practice has a row for each; and a wet lap is marked **wet** in the
+lap list. The game does not say how wet the track is, so this is as good as what is entered.
+
 ## Laps with no race on
 
 <!-- about: kind-row -->
@@ -369,4 +415,5 @@ The tracker shows only what the game sends or you enter. The game does not send:
 - which tyre compound is fitted, or how worn it is;
 - tyre pressures;
 - how long a timed race is, or any of the race's settings;
+- the weather, the time of day, or whether the track is wet;
 - penalties and flags.

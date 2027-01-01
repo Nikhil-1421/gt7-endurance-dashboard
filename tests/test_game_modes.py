@@ -683,7 +683,7 @@ def test_the_best_lap_of_an_earlier_session_is_the_lap_to_beat_only_when_chosen(
     assert earlier["reference"]["session"] is None and earlier["reference"]["ms"] == best_before
     # on lap 1 of the new session there is nothing to beat, though the track was driven before
     assert unasked["delta"] is None
-    assert unasked["delta_waits"] == {"compound": None, "elsewhere": False}
+    assert unasked["delta_waits"] == {"compound": None, "elsewhere": False, "surface": None}
     # that lap can still be asked for, and the car is behind it, being ten percent slower
     # over three quarters of a lap
     assert chosen["reference"] == {**earlier["reference"], "session": 1, "chosen": True}

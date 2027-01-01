@@ -47,8 +47,9 @@ from gt7endurance.tracking.roads import KnownRoad, RoadFinder
 from gt7endurance.tracking.line import same_road as one_road
 from gt7endurance.tracking.pits import PitDetector, PitLane, PitService, PitVisit
 from gt7endurance.tracking.progress import LapProgress
+from gt7endurance.tracking import weather as weather_rules
 from gt7endurance.tracking.settings import (
-    LOBBY_CONDITIONS, RaceSettings, parse as parse_settings, parse_setup,
+    LOBBY_CONDITIONS, SURFACE, RaceSettings, parse as parse_settings, parse_setup,
 )
 from gt7endurance.tracking.beside import Beside
 from gt7endurance.tracking.offroad import OffRoad
@@ -158,6 +159,10 @@ class Outlook:
     # the compound entered as fitted now, and whether the pace above is from laps on it
     compound: str | None = None
     pace_on_compound: bool = False
+    # dry or wet, where the weather or the driver has said, and whether the pace above is
+    # from laps on a track like that
+    surface: str | None = None
+    pace_on_surface: bool = False
     # time taken off the projection for pit stops still to come
     pits: tuple[int, ...] = ()
     # how many of those are stops the tracker worked out are needed
@@ -283,6 +288,10 @@ class SessionTracker:
         # been it were left aside for being on another
         self.beat_on: str | None = None
         self.beat_elsewhere = False
+        # dry or wet, as the lap to beat has to have been; None while nothing says which
+        self.beat_surface: str | None = None
+        # the surface the block of custom weather last looked at makes the track
+        self._block_surface: str | None = None
 
         session = store.session(session_id)
         self.config = session.config
@@ -679,6 +688,7 @@ class SessionTracker:
                 self._progress.lost()
                 self._recorder.lost()
             self._calibrate_clock(laps, elapsed_ms)
+            self._weather_moves_on(laps, elapsed_ms)
             self._choose_reference(traces)
             # a lap is done: what names the track now is the lap
             self._road_finder, self._roads_tried = None, True
@@ -1487,9 +1497,11 @@ class SessionTracker:
         # whatever laps come next for that race
         self._length_means_race = why not in AFTER_A_RACE
 
-    def set_race_length(self, laps: int | None = None, duration_ms: int | None = None) -> None:
+    def set_race_length(self, laps: int | None = None, duration_ms: int | None = None,
+                        as_race: bool = True) -> None:
         """the driver says how long the race is, with the session already under way. a
-        warm-up given a length is the race."""
+        warm-up given a length is the race, unless the length is for the race still to come
+        (as_race false): then it is kept for that race and the warm-up stays one."""
         if self.config.mode != RACE:
             raise ValueError("only a race has a length")
         if self.clock.status == ENDED:
@@ -1503,7 +1515,8 @@ class SessionTracker:
             self.store.set_duration(self.session_id, duration_ms, {"by": "driver"}, elapsed)
             self.clock.set_duration(duration_ms)
         self.config = self.store.session(self.session_id).config
-        self.take_as_race()
+        if as_race:
+            self.take_as_race()
 
     def set_expected(self, lap_ms: int | None, fuel_per_lap: float | None, payload: dict) -> None:
         """the lap time and fuel a lap to go by until this session has measured its own."""
@@ -1642,13 +1655,27 @@ class SessionTracker:
         # than recent laps on whatever was fitted before
         on_now = tyre_rules.fitted(sets, *lap_in_progress(self.store, self.session_id))
         chosen_from, on_compound = summary, False
+        pool = counted
         if on_now is not None and mode == pace_calc.ROLLING:
             same = [l for l in counted
                     if (f := tyre_rules.fitted(sets, l.run, l.lap_number)) is not None
                     and f.compound == on_now.compound]
             on_tyres = pace_calc.summarise(same, self.config.rolling_window)
             if on_tyres.eligible_laps:
-                chosen_from, on_compound = on_tyres, True
+                chosen_from, on_compound, pool = on_tyres, True, same
+        # and laps on a track as it is now, dry or wet, more than laps on it as it was
+        said = [e for e in self.store.conditions(self.session_id) if e.kind == "track"]
+        surface_now = self.conditions_now().get(SURFACE) if said else None
+        on_surface = False
+        if said and mode == pace_calc.ROLLING:
+            alike = [l for l in pool
+                     if self.conditions_at(l.run, l.lap_number, said).get(SURFACE) == surface_now]
+            if len(alike) < len(pool):
+                as_now = pace_calc.summarise(alike, self.config.rolling_window)
+                if as_now.eligible_laps:
+                    chosen_from, on_surface = as_now, True
+            else:
+                on_surface = bool(chosen_from.eligible_laps)
         choice = pace_calc.choose(chosen_from, mode, self.config.expected_lap_ms, manual_pace_ms)
         # a warm-up counts nothing down, whatever length the race it precedes was given
         remaining = None if self.warm_up else self.clock.remaining_ms()
@@ -1745,6 +1772,8 @@ class SessionTracker:
             clock_mode=self.clock_mode,
             compound=None if on_now is None else on_now.compound,
             pace_on_compound=on_compound,
+            surface=surface_now,
+            pace_on_surface=on_surface,
             pits=tuple(pits),
             stops_included=stops_included,
             stop_loss_ms=loss,
@@ -1772,7 +1801,8 @@ class SessionTracker:
 
     def set_settings(self, entered: dict) -> RaceSettings:
         settings = parse_settings(entered)
-        before = self.settings.as_dict()
+        earlier = self.settings
+        before = earlier.as_dict()
         self.store.set_race_settings(self.session_id, settings.as_dict(),
                                      self.clock.real_elapsed_ms())
         lobby = {key: getattr(settings, key) for key in LOBBY_CONDITIONS
@@ -1781,7 +1811,62 @@ class SessionTracker:
             # the wear or fuel rate was changed: laps from here are driven under the new one
             self.store.set_conditions(self.session_id, *self._applies_from(), "lobby", lobby,
                                       self.clock.real_elapsed_ms())
+        was, now = self.weather_now(earlier), self.weather_now(settings)
+        if now is not None and (was is None
+                                or weather_rules.surface(now) != weather_rules.surface(was)):
+            # the weather entered makes the track dry or wet from here on
+            self._track_is(weather_rules.surface(now))
+        self._block_surface = None
         return settings
+
+    # the weather and the track
+
+    def weather_now(self, settings: RaceSettings | None = None,
+                    elapsed_ms: int | None = None) -> str | None:
+        """the weather value in force as it was entered: the preset, or the block of custom
+        weather the race clock is in. before a race has started that is the first block,
+        and so it is for laps with no race on. None when no weather was entered."""
+        settings = self.settings if settings is None else settings
+        if settings.weather:
+            return settings.weather
+        if not settings.weather_blocks:
+            return None
+        if elapsed_ms is None:
+            elapsed_ms = self.clock.elapsed_ms() if self.clock.status == RUNNING else 0
+        at = elapsed_ms if self.racing else 0
+        return settings.weather_blocks[weather_rules.block_at(settings.weather_blocks, at or 0)]
+
+    def _track_is(self, surface: str) -> None:
+        if self.conditions_now().get(SURFACE) != surface:
+            self.store.set_conditions(self.session_id, *self._applies_from(), "track",
+                                      {SURFACE: surface}, self.clock.real_elapsed_ms())
+            self._choose_reference()
+
+    def set_surface(self, surface: str) -> None:
+        """the driver says the track is dry or wet from here on. it stands until the weather
+        entered next goes from dry to rain or back."""
+        if surface not in weather_rules.SURFACES:
+            raise ValueError(f"the track is one of {', '.join(weather_rules.SURFACES)}")
+        self._track_is(surface)
+
+    def _weather_moves_on(self, laps: list[LapEvent], elapsed_ms: int) -> None:
+        """a lap has begun in a race with custom weather: when the block it begins in makes
+        the track other than the block the lap before began in did, the track is that from
+        this lap. what the driver said meanwhile stands until then."""
+        blocks = self.settings.weather_blocks
+        if not blocks or not self.racing:
+            return
+        at = self.clock.scale(elapsed_ms)
+        now = weather_rules.surface(blocks[weather_rules.block_at(blocks, at)])
+        was = self._block_surface
+        if was is None:
+            # not followed from the start, as after the app was closed: by where the lap
+            # just ended began
+            lasted = sum(lap.duration_ms or 0 for lap in laps)
+            was = weather_rules.surface(blocks[weather_rules.block_at(blocks, at - lasted)])
+        self._block_surface = now
+        if now != was:
+            self._track_is(now)
 
     # what a run is driven under
 
@@ -1800,11 +1885,11 @@ class SessionTracker:
         return setup
 
     def conditions_at(self, run: int, lap: int, entries=None) -> dict:
-        """the lobby's rates and the car's settings in force on a lap. they carry from run
-        to run until changed."""
+        """the lobby's rates, the track's surface and the car's settings in force on a lap.
+        they carry from run to run until changed."""
         entries = self.store.conditions(self.session_id) if entries is None else entries
         merged = {}
-        for kind in ("lobby", "car"):
+        for kind in ("lobby", "track", "car"):
             earlier = [e for e in entries if e.kind == kind and (e.run, e.from_lap) <= (run, lap)]
             if earlier:
                 merged.update(max(earlier, key=lambda e: (e.run, e.from_lap)).settings)
@@ -1915,7 +2000,8 @@ class SessionTracker:
 
     def _choose_reference(self, fresh: dict | None = None) -> None:
         """set the lap in progress against the fastest lap of this session on the compound now
-        on the car, of those that count and were seen whole. a session is one car's.
+        on the car, of those that count and were seen whole. a session is one car's. once the
+        track has been said to be dry or wet, a lap in the one is no lap to beat in the other.
 
         a new run on a compound keeps the best on it. a compound with no such lap yet has
         nothing to be set against, whatever was driven on another. where no tyres were ever
@@ -1944,8 +2030,13 @@ class SessionTracker:
             return
         self.reference_session = None
         self.beat_on = tyre_rules.compound_on(sets, *lap_in_progress(self.store, self.session_id))
+        # and in the wet only a lap in the wet, in the dry only one in the dry
+        entries = [e for e in self.store.conditions(self.session_id) if e.kind == "track"]
+        self.beat_surface = self.conditions_now().get(SURFACE) if entries else None
         on_these = [lap for lap in eligible
-                    if tyre_rules.compound_on(sets, lap.run, lap.lap_number) == self.beat_on]
+                    if tyre_rules.compound_on(sets, lap.run, lap.lap_number) == self.beat_on
+                    and (not entries or self.conditions_at(lap.run, lap.lap_number, entries)
+                         .get(SURFACE) == self.beat_surface)]
         self.beat_elsewhere = len(on_these) < len(eligible)
         for best in on_these:
             if self._reference_lap is not None and best.id == self._reference_lap.id:

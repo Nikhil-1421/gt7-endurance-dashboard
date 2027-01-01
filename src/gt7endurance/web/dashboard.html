@@ -98,6 +98,22 @@ main { flex: 1 0 auto; padding: 16px 18px 18px; display: flex; flex-direction: c
 #watch input { width: 160px; }
 #kind-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
 #kind-row .modes button { padding: 5px 12px; font-size: 14px; }
+#track-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
+#track-row .modes button { padding: 5px 14px; font-size: 14px; }
+#track-row .modes button[data-surface="wet"][aria-pressed="true"] { background: #4a90d9; border-color: #4a90d9; color: #fff; }
+#track-weather { font-size: 14px; }
+.stepper { display: inline-flex; align-items: stretch; gap: 4px; }
+.stepper button { min-width: 38px; padding: 4px 0; font-size: 18px; line-height: 1; }
+.stepper input { flex: 1; min-width: 0; text-align: center; }
+.quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; align-items: center; }
+.quick button { padding: 6px 12px; font-size: 14px; }
+.quick button[aria-pressed="true"] { background: var(--ink); color: #14161b; border-color: var(--ink); font-weight: 600; }
+#set-blocks { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; max-height: 180px; overflow-y: auto; }
+#set-blocks label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--dim); }
+#set-blocks select { width: auto; padding: 3px 4px; }
+#saved-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#saved-row select, #saved-row input { width: auto; flex: 1; min-width: 150px; }
+.wet-tag { margin-left: 6px; border-radius: 4px; padding: 0 5px; font-size: 11px; background: #4a90d9; color: #fff; }
 #home { flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding-top: 6px; }
 #home h2 { font-family: var(--display); font-size: 20px; font-weight: 600; margin: 0; }
 #home .modes button { padding: 4px 11px; font-size: 13px; }
@@ -507,6 +523,16 @@ body.pointing, body.pointing * { cursor: help !important; }
       <p class="hint">Copy these from the race settings in the game. Everything here is optional and can be changed during the race. The game does not report any of it.</p>
     </div>
     <div>
+      <div class="eyebrow">Saved settings</div>
+      <div id="saved-row" style="margin-top: 8px;">
+        <select id="saved-pick" aria-label="Saved settings to fill this in from"></select>
+        <input id="saved-name" placeholder="a name, to keep these under" aria-label="A name to keep these settings under" autocomplete="off" maxlength="60">
+        <button class="small" type="button" id="saved-keep">Keep under this name</button>
+        <button class="small" type="button" id="saved-drop">Forget</button>
+      </div>
+      <p class="hint" id="saved-note" style="margin-top: 6px;">Pick a name to fill everything below from it. Keeping puts what is below, and the race's length, under the name for next time.</p>
+    </div>
+    <div>
       <div class="eyebrow">Usable tyres</div>
       <div class="picks" id="set-usable"></div>
       <p class="hint">Leave all off if any tyre is allowed. The tyre buttons show only the ones picked.</p>
@@ -524,6 +550,21 @@ body.pointing, body.pointing * { cursor: help !important; }
       <label>Fuel consumption rate<select id="set-fuel"></select></label>
     </div>
     <p class="hint">Refuelling speed and the time a stop costs are used to take stops still to come off the laps to go. Once a stop has been made, what was measured replaces them. The two rates are kept with the session and change no figure: fuel use is measured lap by lap, and tyre wear cannot be measured.</p>
+    <div>
+      <div class="eyebrow">Weather and time</div>
+      <div class="fields" style="margin-top: 8px;">
+        <label>Weather selection method<select id="set-weather-method"><option value="">Not given</option><option value="preset">Preset weather</option><option value="custom">Custom weather</option></select></label>
+        <label id="set-weather-field">Weather<select id="set-weather"></select></label>
+        <label id="set-equal-field">Equal conditions<select id="set-equal"><option value="">Not given</option><option value="on">On</option><option value="off">Off</option></select></label>
+        <label>Time of day<select id="set-time"></select></label>
+        <label>Variable time speed ratio<select id="set-multiplier"></select></label>
+      </div>
+      <div id="set-custom" class="hidden">
+        <div id="set-blocks"></div>
+        <div class="row" style="align-items: center;"><button class="small" type="button" id="set-block-add">Add five minutes</button><button class="small" type="button" id="set-block-less">Take the last away</button><span class="hint" id="set-blocks-note"></span></div>
+      </div>
+      <p class="hint" id="set-weather-note" style="margin-top: 6px;"></p>
+    </div>
     <div>
       <div class="eyebrow">Laps a set lasts</div>
       <div class="fields" id="set-life" style="margin-top: 8px;"></div>
@@ -636,14 +677,15 @@ body.pointing, body.pointing * { cursor: help !important; }
         <label>PS5 address<input id="ip" inputmode="decimal" placeholder="found for you, or 192.168.1.42" autocomplete="off"></label>
         <label id="relay-field" class="hidden" title="The port the other program passes the game's telemetry on to, on this computer. In SimHub: Gran Turismo 7's game settings, UDP forwarding, to 127.0.0.1 and this port.">Port the other program forwards to<input id="relay-port" inputmode="numeric" value="33741" autocomplete="off"></label>
         <label title="Only one program on a computer can receive the game's telemetry. If another one already does, such as SimHub, it can pass each packet on to this tracker.">Telemetry comes<select id="via"><option value="ps5">straight from the PS5</option><option value="relay">through another program (SimHub)</option></select></label>
-        <label id="hours-field">Race length, hours<input id="hours" inputmode="numeric" value="8"></label>
-        <label id="minutes-field"><span id="minutes-label">and minutes</span><input id="minutes" inputmode="numeric" value="0"></label>
-        <label id="laps-field" title="A race of a set number of laps needs nothing typed: the game says how many. Fill this in only to say so yourself.">or laps, read from the game<input id="race-laps" inputmode="numeric" placeholder="lap races: leave blank" autocomplete="off"></label>
+        <label id="hours-field">Race length, hours<span class="stepper" data-step="1" data-max="24"><button type="button" aria-label="An hour less">−</button><input id="hours" inputmode="numeric" value="8"><button type="button" aria-label="An hour more">+</button></span></label>
+        <label id="minutes-field"><span id="minutes-label">and minutes</span><span class="stepper" data-step="5" data-max="59"><button type="button" aria-label="Five minutes less">−</button><input id="minutes" inputmode="numeric" value="0"><button type="button" aria-label="Five minutes more">+</button></span></label>
+        <label id="laps-field" title="A race of a set number of laps needs nothing typed: the game says how many. Fill this in only to say so yourself.">or laps, read from the game<span class="stepper" data-step="1" data-max="9999" data-blank="1"><button type="button" aria-label="A lap less">−</button><input id="race-laps" inputmode="numeric" placeholder="lap races: leave blank" autocomplete="off"><button type="button" aria-label="A lap more">+</button></span></label>
         <label id="quali-field" class="hidden">Qualifying length, minutes<input id="quali-minutes" inputmode="numeric" placeholder="optional" autocomplete="off"></label>
         <label id="expected-field">Expected lap time, optional<input id="expected" placeholder="1:15.0" autocomplete="off"></label>
         <label><span id="compound-label">Starting tyres, optional</span><select id="compound"></select></label>
         <label class="wide" id="folder-field">Project folder<input id="folder" value="~/gt7-endurance-dashboard" autocomplete="off"></label>
       </div>
+      <div class="quick" id="length-picks" role="group" aria-label="The race's length, in one tap"></div>
       <div class="row" style="align-items: center; margin-top: 12px;">
         <button class="small" type="button" id="find-button">Find my PS5</button>
         <span class="hint" id="find-note">Asks this network which PlayStation is on it, so the address need not be typed.</span>
@@ -652,7 +694,7 @@ body.pointing, body.pointing * { cursor: help !important; }
       <p class="hint hidden" id="relay-note" style="margin-top: 12px;">The game sends its telemetry to one port, and only one program on a computer can receive it. With SimHub running here, leave SimHub to receive it: in SimHub open Gran Turismo 7's game settings, turn on UDP forwarding, and set it to 127.0.0.1 and the port above. The tracker then listens on that port, asks the PS5 for nothing, and does not need its address. Start SimHub first.</p>
     </div>
     <div class="panel">
-      <div class="row" style="align-items: center;"><span class="eyebrow">Race settings</span><button class="small" type="button" id="settings-open">Enter the race's settings</button></div>
+      <div class="row" style="align-items: center;"><span class="eyebrow">Race settings</span><button class="small" type="button" id="settings-open">Enter the race's settings</button><select id="saved-start" aria-label="Saved settings to use for this race" style="width: auto;"></select></div>
       <p class="hint" id="settings-summary" style="margin-top: 8px;"></p>
     </div>
     <div class="row">
@@ -697,6 +739,15 @@ body.pointing, body.pointing * { cursor: help !important; }
         <button type="button" data-as="qualifying">qualifying</button>
       </div>
       <span class="hint">Only the page changes. A race is followed by itself.</span>
+    </div>
+    <div id="track-row" class="hidden">
+      <span class="hint">The track is</span>
+      <div class="modes" id="track-picks" role="group" aria-label="Whether the track is dry or wet">
+        <button type="button" data-surface="dry">dry</button>
+        <button type="button" data-surface="wet">wet</button>
+      </div>
+      <span id="track-weather"></span>
+      <span class="hint" id="track-note"></span>
     </div>
     <div class="grid" id="grid">
       <div class="widget" data-w="practice">
@@ -771,6 +822,7 @@ body.pointing, body.pointing * { cursor: help !important; }
           <select id="length-unit" aria-label="Laps or minutes" style="width: auto; padding: 3px 6px;"><option value="laps">laps</option><option value="minutes">minutes</option></select>
           <button class="small" type="button" id="length-save">Set</button>
         </div>
+        <div class="quick hidden" id="length-quick" role="group" aria-label="The race's length, in one tap"></div>
       </div>
 
       <div class="widget tyres" data-w="tyre_surface">
@@ -1748,12 +1800,14 @@ function renderLiveDelta(delta, waits) {
   if (!delta) {
     showBehind(null);
     // a set of another compound has its own lap to beat, and none until a lap on it is done
-    const on = NAMES[waits?.compound];
-    $("ld-ref").textContent = on && waits.elsewhere ? `no lap to beat on ${on} yet` : "";
+    const on = NAMES[waits?.compound], track = waits?.surface ? ` in the ${waits.surface}` : "";
+    $("ld-ref").textContent = waits?.elsewhere && (on || track) ? `no lap to beat${on ? ` on ${on}` : ""}${track} yet` : "";
     $("ld-unpin").classList.add("hidden");
     $("ld-now").replaceChildren();
     $("ld-last").replaceChildren();
-    $("ld-note").textContent = on && waits.elsewhere
+    $("ld-note").textContent = waits?.elsewhere && track
+      ? `Your laps ${on ? "on other tyres, or " : ""}on a track that was ${waits.surface === "wet" ? "dry" : "wet"}, are not compared with these. Starts after the first whole lap${on ? ` on ${on}` : ""}${track}.`
+      : on && waits.elsewhere
       ? `Your laps on other tyres are not compared with these. Starts after the first whole lap on ${on}; the lap out of the pits does not count.`
       : "Starts once a lap that counts has been driven from start to finish. The fastest such lap on the same tyres is the one to beat.";
     return;
@@ -2068,15 +2122,29 @@ function renderTyreStints(state) {
   }
   $("ts-rows").replaceChildren(...rows);
 }
+// the weather a lobby offers, by the game's codes and words, the named times of day and the
+// time multiplier: the same lists the tracker checks what is entered against (a test holds
+// the two together). three pairs of values share their words, so the code is always shown
+const WEATHER_GROUPS = [
+  ["Sunny", [["S01", "Dry, Cloudless and Pleasant"], ["S02", "Dry and Pleasant with a Few Clouds"], ["S03", "Dry, Cloudy and Pleasant"], ["S04", "Dry, Cloudy and Sunny"], ["S05", "Misty, Cloudless and Sunny"], ["S06", "Humid, Cloudless and Pleasant"], ["S07", "Humid and Pleasant with a Few Clouds"], ["S08", "Humid, Sunny and Cloudy"], ["S09", "Humid and Sunny with Lots of Clouds"], ["S10", "Misty and Sunny with Lots of Clouds"], ["S11", "Sunny with Alpine Mist"], ["S12", "Sunny with Lots of Monsoon Clouds"], ["S13", "Sunny with a Few Monsoon Clouds"], ["S14", "Sunny with Lots of Monsoon Clouds"], ["S15", "Hazy, Cloudless and Pleasant"], ["S16", "Hazy and Sunny with a Few Clouds"], ["S17", "Hazy, Cloudy and Sunny"], ["S18", "Hazy, Cloudy and Sunny"]]],
+  ["Cloudy", [["C01", "Cloudy and Bright"], ["C02", "Cloudy and Warm"], ["C03", "Cloudy and Dark"], ["C04", "Cloudy and Chilly"], ["C05", "Cloudy"], ["C06", "Thick Clouds"]]],
+  ["Rain", [["R01", "Light Drizzle"], ["R02", "Cloudless with Warm Rain"], ["R03", "Light Rain"], ["R04", "Cloudy with Rain"], ["R05", "Cloudy with Rain"], ["R06", "Thick Cloud with Rain"], ["R07", "Cloudy with Torrential Rain"], ["R08", "Thick Cloud with Torrential Rain"]]],
+];
+const WEATHER = Object.fromEntries(WEATHER_GROUPS.flatMap(([, values]) => values));
+const TIMES_OF_DAY = ["Early Dawn", "Dawn", "Sunrise", "Early Morning", "Late Morning", "Afternoon", "Evening", "Sunset", "Twilight", "Night", "Midnight"];
+const MAX_MULTIPLIER = 30;
+const BLOCK_MINUTES = 5;
+const isRain = (code) => code?.[0] === "R";
 // race settings: the game's own settings, copied in by hand because the game does not report them
-const EMPTY_SETTINGS = { usable_tyres: [], required_tyres: [], min_pit_stops: 0, refuel_lps: null, stop_loss_ms: null, tyre_wear: null, fuel_use: null, start: null };
+const EMPTY_SETTINGS = { usable_tyres: [], required_tyres: [], min_pit_stops: 0, refuel_lps: null, stop_loss_ms: null, tyre_wear: null, fuel_use: null, start: null,
+  weather_method: null, weather: null, weather_blocks: [], equal_conditions: null, time_of_day: null, time_multiplier: null };
 function savedSettings() {
   try { return { ...EMPTY_SETTINGS, ...JSON.parse(store.get("settings", "{}")) }; } catch (error) { return { ...EMPTY_SETTINGS }; }
 }
 function savedLife() {
   try { return JSON.parse(store.get("life", "{}")) || {}; } catch (error) { return {}; }
 }
-const form = { usable: new Set(), required: new Set(), life: {} };
+const form = { usable: new Set(), required: new Set(), life: {}, blocks: [] };
 function lifeCodes() {
   if (form.usable.size) return COMPOUNDS.map(([code]) => code).filter((code) => form.usable.has(code));
   const some = new Set([...form.required, $("compound").value, ...Object.keys(form.life).filter((code) => form.life[code])].filter(Boolean));
@@ -2113,23 +2181,175 @@ function drawSettingsForm() {
     return label;
   }));
 }
-function rateOptions(select) {
-  select.replaceChildren(new Option("Not given", ""), new Option("Off", "0"), ...Array.from({ length: 50 }, (_, i) => new Option(`${i + 1}x`, String(i + 1))));
+// the weather part of the form. what this layout offers is known only while a session is
+// followed at a track that is named; otherwise everything is offered
+function weatherOffered() {
+  const known = app.state && !app.sample ? app.state.weather : null;
+  return { codes: new Set(known?.offered || Object.keys(WEATHER)), times: known?.times || TIMES_OF_DAY, rain: known?.rain ?? null };
 }
-function openSettings() {
-  const live = app.state && !app.sample;
-  const settings = live ? app.state.settings : savedSettings();
+function weatherOptions(select, chosen, short) {
+  const { codes } = weatherOffered();
+  const groups = WEATHER_GROUPS.map(([name, values]) => {
+    const group = document.createElement("optgroup");
+    group.label = name;
+    // a value already chosen stays to be seen, whatever the layout is listed as offering
+    for (const [code, words] of values) if (codes.has(code) || code === chosen) { const option = new Option(short ? code : `${code} ${words}`, code); option.title = `${code} ${words}`; group.append(option); }
+    return group;
+  }).filter((group) => group.children.length);
+  select.replaceChildren(...(short ? [] : [new Option("Not given", "")]), ...groups);
+  select.value = chosen || "";
+}
+function blockStart(index) { const minutes = index * BLOCK_MINUTES; return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`; }
+function drawWeatherForm() {
+  const method = $("set-weather-method").value, custom = method === "custom";
+  const { times, rain } = weatherOffered();
+  $("set-weather-field").classList.toggle("hidden", custom);
+  $("set-equal-field").classList.toggle("hidden", custom);
+  $("set-custom").classList.toggle("hidden", !custom);
+  weatherOptions($("set-weather"), $("set-weather").value);
+  const time = $("set-time").value;
+  $("set-time").replaceChildren(new Option("Not given", ""), ...TIMES_OF_DAY.filter((name) => times.includes(name) || name === time).map((name) => new Option(name, name)));
+  $("set-time").value = time;
+  $("set-blocks").replaceChildren(...form.blocks.map((code, index) => {
+    const label = el("label", "", blockStart(index));
+    const select = el("select");
+    select.setAttribute("aria-label", `Weather from ${blockStart(index)}`);
+    weatherOptions(select, code, true);
+    select.title = `${code} ${WEATHER[code]}`;
+    select.onchange = () => { form.blocks[index] = select.value; select.title = `${select.value} ${WEATHER[select.value]}`; };
+    label.append(select);
+    return label;
+  }));
+  const minutes = form.blocks.length * BLOCK_MINUTES;
+  $("set-blocks-note").textContent = form.blocks.length ? `${plural(form.blocks.length, "block")}, ${minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`}. Each is ${BLOCK_MINUTES} minutes of the race, from the time above it.` : `One value for each ${BLOCK_MINUTES} minutes of a timed race.`;
+  $("set-weather-note").textContent = `${rain === false ? "This layout is listed as having no rain, so the rain values are left out. " : ""}Rain makes the track wet and anything else dry, from the lap it is entered on, and wet laps are kept apart from dry ones. Say so on the dashboard when the track is not what the weather makes it.`;
+}
+function fillSettingsForm(settings, life) {
+  settings = { ...EMPTY_SETTINGS, ...settings };
   form.usable = new Set(settings.usable_tyres);
   form.required = new Set(settings.required_tyres);
-  form.life = { ...(live ? app.state.tyres.life : savedLife()) };
+  form.life = { ...(life || {}) };
+  form.blocks = [...(settings.weather_blocks || [])];
   $("set-min-stops").value = settings.min_pit_stops || "";
   $("set-refuel").value = settings.refuel_lps ?? "";
   $("set-loss").value = settings.stop_loss_ms == null ? "" : String(settings.stop_loss_ms / 1000);
   $("set-wear").value = settings.tyre_wear ?? "";
   $("set-fuel").value = settings.fuel_use ?? "";
+  $("set-weather-method").value = settings.weather_method || "";
+  weatherOptions($("set-weather"), settings.weather);
+  $("set-equal").value = settings.equal_conditions == null ? "" : settings.equal_conditions ? "on" : "off";
+  $("set-time").replaceChildren(...["", ...TIMES_OF_DAY].map((name) => new Option(name || "Not given", name)));
+  $("set-time").value = settings.time_of_day || "";
+  $("set-multiplier").value = settings.time_multiplier ?? "";
   $("set-problem").textContent = "";
   drawSettingsForm();
+  drawWeatherForm();
+}
+// race settings kept under a name by the tracker, to be picked again
+function drawSaved() {
+  const saved = app.saved || [];
+  const describe = (kept) => [kept.name, kept.race_laps ? plural(kept.race_laps, "lap") : kept.duration_ms ? raceLength(kept.duration_ms) : null, kept.track].filter(Boolean).join(" · ");
+  for (const [id, first] of [["saved-pick", saved.length ? "Pick saved settings…" : "None saved yet"], ["saved-start", "Use saved settings…"]]) {
+    $(id).replaceChildren(new Option(first, ""), ...saved.map((kept) => new Option(describe(kept), kept.name)));
+    $(id).value = "";
+  }
+  $("saved-start").classList.toggle("hidden", !saved.length);
+  $("saved-drop").disabled = true;
+}
+function raceLength(ms) { const minutes = Math.round(ms / 60000); return minutes >= 60 && minutes % 60 === 0 ? `${minutes / 60} h` : minutes > 90 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`; }
+function fillLength(kept) {
+  if (kept.race_laps) { $("race-laps").value = String(kept.race_laps); }
+  else if (kept.duration_ms) { const minutes = Math.round(kept.duration_ms / 60000); $("hours").value = String(Math.floor(minutes / 60)); $("minutes").value = String(minutes % 60); $("race-laps").value = ""; }
+  drawLengthPicks();
+}
+function formLength() {
+  const session = app.state && !app.sample ? app.state.session : null;
+  if (session) return session.mode === "race" && !session.warm_up ? (session.race_laps ? { laps: session.race_laps } : session.duration_ms ? { minutes: session.duration_ms / 60000 } : {}) : {};
+  if ((app.formMode || "race") !== "race") return {};
+  const laps = parseInt($("race-laps").value, 10), minutes = (parseInt($("hours").value, 10) || 0) * 60 + (Number($("minutes").value) || 0);
+  return laps > 0 ? { laps } : minutes > 0 ? { minutes } : {};
+}
+function pickSaved() {
+  const kept = (app.saved || []).find((one) => one.name === $("saved-pick").value);
+  $("saved-drop").disabled = !kept;
+  if (!kept) return;
+  $("saved-name").value = kept.name;
+  if (app.state && !app.sample) {
+    // a session being followed takes them whole, with the race's length where it has none
+    send({ cmd: "saved_use", name: kept.name });
+    $("settings-dialog").close();
+    return;
+  }
+  fillSettingsForm(kept.settings, kept.tyre_life);
+  fillLength(kept);
+  $("saved-note").textContent = `Filled in from ${kept.name}. Save to use them.`;
+}
+function keepSaved() {
+  const name = $("saved-name").value.trim().replace(/\s+/g, " ");
+  if (!name) { $("set-problem").textContent = "Give the settings a name to keep them under."; $("saved-name").focus(); return; }
+  let entered;
+  try { entered = readSettings(); } catch (error) { $("set-problem").textContent = error.message; return; }
+  const length = formLength();
+  sendAlways({ cmd: "save_as", name, settings: entered.settings, tyre_life: entered.life, ...length }).catch((error) => { $("set-problem").textContent = error.message; });
+  // shown at once; the tracker's own list follows and is what stands
+  const kept = { name, settings: entered.settings, tyre_life: entered.life, race_laps: length.laps || null, duration_ms: length.minutes ? Math.round(length.minutes * 60000) : null, track: null };
+  app.saved = [kept, ...(app.saved || []).filter((one) => one.name.toLowerCase() !== name.toLowerCase())];
+  drawSaved();
+  $("set-problem").textContent = "";
+  $("saved-note").textContent = `Kept as ${name}.`;
+}
+function dropSaved() {
+  const name = $("saved-pick").value;
+  if (!name) return;
+  sendAlways({ cmd: "saved_drop", name }).catch(() => {});
+  app.saved = (app.saved || []).filter((one) => one.name !== name);
+  drawSaved();
+  $("saved-note").textContent = `${name} is forgotten.`;
+}
+function useSavedOnStart() {
+  const kept = (app.saved || []).find((one) => one.name === $("saved-start").value);
+  if (!kept) return;
+  store.set("settings", JSON.stringify(kept.settings));
+  store.set("life", JSON.stringify(kept.tyre_life || {}));
+  fillLength(kept);
+  showSettingsSummary();
+  $("setup-note").textContent = `Using ${kept.name}.`;
+}
+// a race's length without a keyboard: the usual ones a tap each, and steppers on the fields
+const LENGTHS = [20, 30, 40, 60, 90, 120, 180, 240, 360, 480, 720, 1440];
+function drawLengthPicks() {
+  const now = parseInt($("race-laps").value, 10) > 0 ? null : (parseInt($("hours").value, 10) || 0) * 60 + (Number($("minutes").value) || 0);
+  $("length-picks").replaceChildren(...LENGTHS.map((minutes) => {
+    const button = actionButton(raceLength(minutes * 60000), () => { $("hours").value = String(Math.floor(minutes / 60)); $("minutes").value = String(minutes % 60); $("race-laps").value = ""; drawLengthPicks(); });
+    button.setAttribute("aria-pressed", String(now === minutes));
+    return button;
+  }));
+}
+function rateOptions(select) {
+  select.replaceChildren(new Option("Not given", ""), new Option("Off", "0"), ...Array.from({ length: 50 }, (_, i) => new Option(`${i + 1}x`, String(i + 1))));
+}
+function openSettings() {
+  const live = app.state && !app.sample;
+  fillSettingsForm(live ? app.state.settings : savedSettings(), live ? app.state.tyres.life : savedLife());
+  drawSaved();
+  $("saved-name").value = "";
+  $("saved-note").textContent = live ? "Pick a name to give this session its settings. Keeping puts what is below, and the race's length, under the name for next time."
+    : "Pick a name to fill everything below from it. Keeping puts what is below, and the race's length, under the name for next time.";
   $("settings-dialog").showModal();
+}
+function readWeather() {
+  let method = $("set-weather-method").value || null;
+  const custom = method === "custom";
+  const code = custom ? null : $("set-weather").value || null;
+  if (method === "custom" && !form.blocks.length) throw new Error("Custom weather needs a value for at least the first five minutes.");
+  if (method === "preset" && !code) throw new Error("Pick the preset weather, or set the method to Not given.");
+  if (!method && code) method = "preset";
+  return {
+    weather_method: method, weather: code, weather_blocks: custom ? [...form.blocks] : [],
+    equal_conditions: custom || $("set-equal").value === "" ? null : $("set-equal").value === "on",
+    time_of_day: $("set-time").value || null,
+    time_multiplier: $("set-multiplier").value === "" ? null : Number($("set-multiplier").value),
+  };
 }
 function readSettings() {
   const number = (id, label, low, high) => {
@@ -2159,6 +2379,7 @@ function readSettings() {
       fuel_use: $("set-fuel").value === "" ? null : Number($("set-fuel").value),
       // how a race starts is seen, not asked: what an older session was told is kept
       start: (app.state && app.state.settings && app.state.settings.start) || null,
+      ...readWeather(),
     },
     life,
   };
@@ -2182,6 +2403,11 @@ function settingsSummary(settings, life) {
   if (settings.stop_loss_ms != null) parts.push(`a stop costs ${settings.stop_loss_ms / 1000} s`);
   if (settings.tyre_wear != null) parts.push(`tyre wear ${settings.tyre_wear ? `${settings.tyre_wear}x` : "off"}`);
   if (settings.fuel_use != null) parts.push(`fuel ${settings.fuel_use ? `${settings.fuel_use}x` : "off"}`);
+  if (settings.weather) parts.push(`weather ${settings.weather} ${WEATHER[settings.weather] || ""}`.trim());
+  if (settings.weather_blocks?.length) parts.push(`custom weather ${settings.weather_blocks.slice(0, 6).join(" ")}${settings.weather_blocks.length > 6 ? ` and ${settings.weather_blocks.length - 6} more` : ""}`);
+  if (settings.equal_conditions != null) parts.push(`equal conditions ${settings.equal_conditions ? "on" : "off"}`);
+  if (settings.time_of_day) parts.push(settings.time_of_day.toLowerCase());
+  if (settings.time_multiplier) parts.push(`time x${settings.time_multiplier}`);
   const lives = Object.entries(life || {}).filter(([, laps]) => laps).map(([code, laps]) => `${code} ${laps}`);
   if (lives.length) parts.push(`laps a set lasts: ${lives.join(", ")}`);
   return parts.length ? parts.join(" · ") : "None entered. The tracker works without them, but cannot know the race's tyre and pit rules or cost a stop before one has been made.";
@@ -2457,21 +2683,45 @@ function renderOffer(state) {
     actionButton("No", () => send({ cmd: "decline_practice" }), "small"));
 }
 
+// dry or wet, and the weather in force as it was entered. shown once weather has been entered or
+// the track said to be either, and wherever the layout is one that can have rain
+function minutesSeconds(ms) { const seconds = Math.max(Math.ceil(ms / 1000), 0); return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`; }
+function renderTrack(state) {
+  const weather = state.weather, session = state.session;
+  const show = Boolean(weather) && !app.sample && session.status !== "ended" && Boolean(weather.now || weather.surface || weather.rain);
+  $("track-row").classList.toggle("hidden", !show);
+  if (!show) return;
+  for (const button of $("track-picks").children) button.setAttribute("aria-pressed", String(button.dataset.surface === weather.surface));
+  const parts = [];
+  if (weather.now) parts.push(`${weather.now.code} ${weather.now.words}`);
+  if (weather.blocks) parts.push(`block ${weather.block + 1} of ${weather.blocks}${weather.next ? `, then ${weather.next.code} ${weather.next.words}${weather.next.in_ms != null ? ` in ${minutesSeconds(weather.next.in_ms)}` : ""}` : ""}`);
+  if (state.settings.time_of_day) parts.push(state.settings.time_of_day);
+  if (state.settings.time_multiplier) parts.push(`time x${state.settings.time_multiplier}`);
+  $("track-weather").textContent = parts.join(" · ");
+  const made = weather.now?.surface;
+  $("track-note").textContent = weather.against?.length ? `${weather.against.join(". ")}.`
+    : weather.surface == null ? "Not said yet. Wet laps are kept apart from dry ones."
+    : made && made !== weather.surface ? `As you said: the weather entered would make it ${made}.`
+    : weather.now ? "From the weather entered. Tap if the track is not that." : "As you said.";
+}
+
 // a session that began by itself knows nothing of the race's settings. the ones entered last,
 // kept on this device, are offered and never taken unasked
 function renderLastSettings(state) {
   const { session } = state, bare = (settings) => JSON.stringify({ ...EMPTY_SETTINGS, ...settings }) === JSON.stringify(EMPTY_SETTINGS);
-  const kept = savedSettings(), life = savedLife();
-  const offer = !app.sample && session.by_itself && session.status !== "ended" && !app.settingsAnswered && !bare(kept) && bare(state.settings);
+  const kept = savedSettings(), life = savedLife(), named = (app.saved || []).slice(0, 4);
+  const offer = !app.sample && session.by_itself && session.status !== "ended" && !app.settingsAnswered && (!bare(kept) || named.length) && bare(state.settings);
   $("last-settings").classList.toggle("hidden", !offer);
   if (!offer) return;
-  const text = settingsSummary(kept, life);
-  if (text === app.lastSettingsText) return;
-  app.lastSettingsText = text;
-  $("ls-text").replaceChildren(el("b", "", "Same race settings as last time? "), document.createTextNode(text));
+  const text = bare(kept) ? "" : settingsSummary(kept, life), key = text + named.map((one) => one.name).join("|");
+  if (key === app.lastSettingsText) return;
+  app.lastSettingsText = key;
+  $("ls-text").replaceChildren(el("b", "", bare(kept) ? "Use saved race settings? " : "Same race settings as last time? "), document.createTextNode(text));
   const answer = (then) => () => { app.settingsAnswered = true; then?.(); $("last-settings").classList.add("hidden"); };
   $("ls-actions").replaceChildren(
-    actionButton("Use them", answer(() => send({ cmd: "settings", settings: kept, tyre_life: life })), "primary small"),
+    ...(bare(kept) ? [] : [actionButton("Use them", answer(() => send({ cmd: "settings", settings: kept, tyre_life: life })), "primary small")]),
+    // the ones kept under a name, which bring the race's length with them
+    ...named.map((one) => actionButton(one.name, answer(() => send({ cmd: "saved_use", name: one.name })), "small")),
     actionButton("No", answer(), "small"));
 }
 
@@ -2521,7 +2771,7 @@ function setMode(mode) {
   for (const button of $("mode-picks").children) button.setAttribute("aria-pressed", String(button.dataset.mode === app.formMode));
   [$("setup-title").textContent, $("setup-intro").textContent] = MODE_TEXT[app.formMode];
   const race = app.formMode === "race";
-  for (const id of ["hours-field", "minutes-field", "laps-field", "start-now-field"]) $(id).classList.toggle("hidden", !race);
+  for (const id of ["hours-field", "minutes-field", "laps-field", "start-now-field", "length-picks"]) $(id).classList.toggle("hidden", !race);
   $("quali-field").classList.toggle("hidden", app.formMode !== "qualifying");
   $("compound-label").textContent = race ? "Starting tyres, optional" : "Tyres on the car";
 }
@@ -2573,6 +2823,7 @@ function render() {
   if (live?.position) $("place-pill").textContent = `P${live.position}${live.cars ? ` / ${live.cars}` : ""}`;
   renderOffer(state);
   renderLastSettings(state);
+  renderTrack(state);
   $("kind-row").classList.toggle("hidden", !session.warm_up || Boolean(app.sample) || session.status !== "running");
   for (const button of $("kind-picks").children) button.setAttribute("aria-pressed", String(button.dataset.as === (session.named || "")));
   // the race is followed by itself from laps with no race on: there is nothing to hand over
@@ -2675,6 +2926,7 @@ function render() {
   if (noLength && session.on_grid && !app.onGrid) $("length-unit").value = "minutes";
   app.onGrid = session.on_grid;
   $("length-row").classList.toggle("hidden", !noLength);
+  $("length-quick").classList.toggle("hidden", !noLength);
   $("length-ask").textContent = session.warm_up ? "If this is the race, how long is it?" : session.on_grid ? "If it is a timed race, how long is it?" : "How long is this race?";
 
   // time
@@ -2843,6 +3095,7 @@ function renderLaps(laps, fastestMs) {
     if (item.kind !== "normal") tags.append(el("span", `tag ${item.kind}`, `${item.kind} lap`));
     else if (item.at_stop) tags.append(el("span", "tag change", "pit stop"));
     if (item.excluded) tags.append(el("span", "tag", "excluded"));
+    if (item.surface === "wet") { const wet = el("span", "wet-tag", "wet"); wet.title = "The track was wet, by the weather entered or by what you said"; tags.append(wet); }
     if (item.off_road_ms) tags.append(offTrackTag(item));
     if (item.corrected) tags.append(el("span", "tag", "corrected"));
     if (item.source === "missing" && item.duration_ms == null) tags.append(el("span", "tag", "time not received"));
@@ -2949,7 +3202,11 @@ function onMessage(message) {
     // between states, ten times a second
     if (app.state?.delta) showBehind(message.behind_ms);
     showBeside(message.beside);
+  } else if (message.type === "saved") {
+    app.saved = message.saved;
+    drawSaved();
   } else if (message.type === "hello") {
+    if (message.saved) { app.saved = message.saved; drawSaved(); }
     const handler = app.onNextHello || onHello;
     app.onNextHello = null;
     // a tracker already following a session says where from: a page with no memory of the
@@ -3404,12 +3661,43 @@ $("settings-open").onclick = openSettings;
 $("settings-button").onclick = openSettings;
 $("settings-cancel").onclick = () => $("settings-dialog").close();
 $("settings-form").onsubmit = saveSettings;
+$("set-multiplier").replaceChildren(new Option("Not given", ""), ...Array.from({ length: MAX_MULTIPLIER }, (_, i) => new Option(`x${i + 1}`, String(i + 1))));
+$("set-weather-method").onchange = () => {
+  // custom weather begins as the preset it takes over from, or as a clear sky
+  if ($("set-weather-method").value === "custom" && !form.blocks.length) form.blocks = [$("set-weather").value || "S01"];
+  drawWeatherForm();
+};
+$("set-block-add").onclick = () => { if (form.blocks.length < 288) form.blocks.push(form.blocks[form.blocks.length - 1] || "S01"); drawWeatherForm(); $("set-blocks").scrollTop = $("set-blocks").scrollHeight; };
+$("set-block-less").onclick = () => { form.blocks.pop(); drawWeatherForm(); };
+$("saved-pick").onchange = pickSaved;
+$("saved-keep").onclick = keepSaved;
+$("saved-drop").onclick = dropSaved;
+$("saved-start").onchange = useSavedOnStart;
+for (const button of $("track-picks").children) button.onclick = () => send({ cmd: "surface", surface: button.dataset.surface });
+for (const stepper of document.querySelectorAll(".stepper")) {
+  const input = stepper.querySelector("input"), step = Number(stepper.dataset.step), max = Number(stepper.dataset.max);
+  const [less, more] = stepper.querySelectorAll("button");
+  const move = (by) => () => {
+    const next = Math.min(Math.max((parseInt(input.value, 10) || 0) + by, 0), max);
+    // a field that may be left blank goes back to blank at nothing
+    input.value = next === 0 && stepper.dataset.blank ? "" : String(next);
+    drawLengthPicks();
+  };
+  less.onclick = move(-step);
+  more.onclick = move(step);
+  input.addEventListener("input", drawLengthPicks);
+}
+drawLengthPicks();
+drawSaved();
+// a race that has to be told its length is a timed one: a lap race's comes from the game
+$("length-quick").replaceChildren(el("span", "hint", "or"), ...[10, 15, 20, 30, 40, 60, 90, 120, 240, 480].map((minutes) => actionButton(raceLength(minutes * 60000), () => send({ cmd: "race_length", minutes }))));
 showSettingsSummary();
 $("life-down").onclick = () => nudgeLife(-1);
 $("life-up").onclick = () => nudgeLife(1);
 $("life-input").onchange = () => { const laps = parseInt($("life-input").value, 10); setLife(laps >= 1 ? laps : null); $("life-input").blur(); };
 $("s-stops-use").onclick = () => { $("c-stops").value = String(app.state?.stint?.stops_needed ?? 0); $("c-loss").focus(); askCalculator(); };
 for (const id of ["ip", "via", "relay-port", "hours", "minutes", "expected", "folder", "compound"]) $(id).value = store.get(id, $(id).value);
+drawLengthPicks();
 $("via").onchange = showVia;
 showVia();
 for (const button of $("mode-picks").children) button.onclick = () => setMode(button.dataset.mode);

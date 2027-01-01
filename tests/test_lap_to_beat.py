@@ -83,10 +83,10 @@ def test_each_compound_has_its_own_lap_to_beat_and_keeps_it(tmp_path):
         return seen, again.delta()["reference"]
 
     seen, stored = driven(tmp_path, scenario, compound="RM")
-    assert seen["at the start"] == (None, {"compound": "RM", "elsewhere": False})
+    assert seen["at the start"] == (None, {"compound": "RM", "elsewhere": False, "surface": None})
     first = seen["mediums"][0]
     assert seen["mediums"] == (first, "RM")
-    waiting = (None, {"compound": "RS", "elsewhere": True})
+    waiting = (None, {"compound": "RS", "elsewhere": True, "surface": None})
     assert seen["on softs"] == (waiting, None, None) and seen["after the out lap"] == waiting
     assert seen["a soft lap"][0] == (6, "RS") == seen["a slower one"]
     assert seen["mediums again"][0] == (first, "RM") and first < 4
@@ -105,7 +105,7 @@ def test_a_tap_put_right_puts_the_lap_to_beat_right(tmp_path):
         return before, wrong, beat(server)
 
     before, wrong, right = driven(tmp_path, scenario, compound="RM")
-    assert wrong == (None, {"compound": "RH", "elsewhere": True})
+    assert wrong == (None, {"compound": "RH", "elsewhere": True, "surface": None})
     assert before[1] == "RM" and right[1] == "RM"
 
 
@@ -131,7 +131,7 @@ def test_a_lap_chosen_by_hand_stays_through_a_change_of_tyres(tmp_path):
     chosen, after = driven(tmp_path, scenario, compound="RM")
     assert (chosen["lap"], chosen["chosen"], chosen["compound"]) == (3, True, None)
     # given up on tyres with no lap of their own yet, there is no lap to beat
-    assert after == (None, {"compound": "RS", "elsewhere": True})
+    assert after == (None, {"compound": "RS", "elsewhere": True, "surface": None})
 
 
 @pytest.mark.parametrize("run, lap, compound", [

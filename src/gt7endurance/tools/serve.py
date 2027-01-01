@@ -40,6 +40,11 @@ commands (fields in brackets are optional):
     {"cmd": "tyres_remove", "tyre_set_id": ...}
     {"cmd": "tyre_life", "compound": ..., "laps": ... or null}
     {"cmd": "settings", "settings": {...}, ["tyre_life": {compound: laps or null}]}
+    {"cmd": "surface", "surface": "dry" or "wet"}
+    {"cmd": "saved"}
+    {"cmd": "save_as", "name": ..., ["settings": {...}], ["tyre_life"], ["minutes"], ["laps"]}
+    {"cmd": "saved_use", "name": ...}
+    {"cmd": "saved_drop", "name": ...}
     {"cmd": "track", "track_id": ...}
     {"cmd": "reference", "lap_id": ... or null}
     {"cmd": "catalog"}
@@ -131,7 +136,17 @@ copies the sessions, the recordings and the notes to gt7-test-data in the
 Downloads folder, which is how they are handed over for looking at. neither
 needs a session.
 
-settings are the game's race settings, as tracking/settings.py lists them.
+settings are the game's race settings, as tracking/settings.py lists them. the weather
+among them makes the track dry or wet, and surface says so outright when the track is
+not what the weather entered makes it: either counts from the lap in progress, and
+laps in the wet are kept apart from laps in the dry. "weather" in the state says what
+is in force and what the layout offers.
+
+save_as keeps a race's settings under a name: those given, or with none given those
+of the session attached, with its tyre life, length, track and car. saved lists them
+in a "saved" message, as does any change to them. saved_use gives the session attached
+the settings kept under a name, and their race length where the session has none;
+saved_drop forgets them. none of this needs a session but saved_use.
     {"cmd": "calc", "id": ..., ["pace_ms"], ["laps"], ["pit_losses_ms"]}
 """
 
@@ -168,7 +183,10 @@ from gt7endurance.tracking.session import (
     ANOTHER_CAR, ANOTHER_TRACK, CAR_CHANGED, RACE_OVER, STANDING, WARM_UP_OVER,
     SessionTracker, lap_in_progress,
 )
-from gt7endurance.tracking.settings import LOBBY_CONDITIONS, describe, parse as parse_settings
+from gt7endurance.tracking import weather as weather_rules
+from gt7endurance.tracking.settings import (
+    LOBBY_CONDITIONS, SURFACE, describe, parse as parse_settings,
+)
 from gt7endurance.web.share import ShareServer, lan_address
 
 DATABASE = Path("data") / "sessions.db"
@@ -353,6 +371,8 @@ class Server:
             "listening": self.listening_to(),
             # sessions begin by themselves here: the page has nothing to start
             "by_itself": self.follower is not None,
+            # race settings kept under a name, to be picked on the start form or in a session
+            "saved": self.saved()["saved"],
             "running_session": None if running is None else {
                 "id": running.id, "car": running.config.car or None,
                 "track": running.config.track or None, "duration_ms": running.config.duration_ms,
@@ -869,7 +889,8 @@ class Server:
                 rates = session.settings.as_dict()
                 figures = practice.starting_figures(
                     found, None if on_now is None else on_now.compound,
-                    {key: rates.get(key) for key in LOBBY_CONDITIONS})
+                    {**{key: rates.get(key) for key in LOBBY_CONDITIONS},
+                     SURFACE: session.conditions_now().get(SURFACE)})
                 # a few laps before a race are not practice, unless they were called that or
                 # were enough to say how long a set lasts
                 if laps and not figures["tyre_life"] \
@@ -1215,6 +1236,82 @@ class Server:
             if current.get(code) != laps:
                 session.set_tyre_life(code, laps)
 
+    async def cmd_surface(self, c: dict) -> None:
+        """the track is dry or wet from here on, whatever the weather entered makes it."""
+        self.require_session().set_surface(c.get("surface"))
+
+    # race settings kept under a name
+
+    def saved(self) -> dict:
+        tracks, cars = catalog.tracks(), catalog.cars()
+        return {"type": "saved", "saved": [
+            {"name": kept.name, "settings": parse_settings(kept.settings).as_dict(),
+             "tyre_life": kept.tyre_life, "duration_ms": kept.duration_ms,
+             "race_laps": kept.race_laps, "track_id": kept.track_id,
+             "track": tracks[kept.track_id].name if kept.track_id in tracks else None,
+             "car": cars.get(kept.car_code), "saved_wall_ms": kept.saved_wall_ms}
+            for kept in self.store.kept_settings()]}
+
+    async def cmd_saved(self, c: dict) -> None:
+        self.emit(self.saved())
+
+    async def cmd_save_as(self, c: dict) -> None:
+        name = " ".join(str(c.get("name") or "").split())
+        if not 1 <= len(name) <= 60:
+            raise ValueError("give the settings a name of up to 60 characters")
+        session = self.session
+        if c.get("settings") is None and session is None:
+            raise ValueError("there are no settings to keep: enter some, or start a session")
+        minutes = float(c.get("minutes") or 0)
+        laps = int(c["laps"]) if c.get("laps") else None
+        duration_ms = round(minutes * 60_000) if minutes and laps is None else None
+        track_id = car_code = None
+        if c.get("settings") is not None:
+            settings = parse_settings(c["settings"])
+            tyre_life = self.checked_tyre_life(c.get("tyre_life"))
+        else:
+            stored = self.store.session(session.session_id)
+            settings, tyre_life = session.settings, stored.tyre_life
+            if stored.config.mode == RACE and not session.warm_up:
+                duration_ms, laps = stored.config.duration_ms, stored.config.race_laps
+        if session is not None:
+            track_id, car_code = session.track_id, session.car_code
+        if duration_ms is not None and not 0 < duration_ms <= 24 * 3_600_000:
+            raise ValueError("a race is 24 hours at most")
+        if laps is not None and not 0 < laps <= 9999:
+            raise ValueError("a race is from 1 to 9999 laps")
+        self.store.keep_settings(name, settings.as_dict(),
+                                 {code: life for code, life in tyre_life.items() if life},
+                                 duration_ms, laps, track_id, car_code)
+        self.emit(self.saved())
+
+    async def cmd_saved_drop(self, c: dict) -> None:
+        if not self.store.drop_settings(str(c.get("name") or "")):
+            raise ValueError(f"no settings are kept as {c.get('name')!r}")
+        self.emit(self.saved())
+
+    async def cmd_saved_use(self, c: dict) -> None:
+        """the settings kept under a name, given to the session attached. its race length
+        with them where this is a race that has none: what the game says, or the driver
+        has said, is not overridden."""
+        session = self.require_session()
+        kept = next((k for k in self.store.kept_settings()
+                     if k.name.lower() == str(c.get("name") or "").lower()), None)
+        if kept is None:
+            raise ValueError(f"no settings are kept as {c.get('name')!r}")
+        session.set_settings(parse_settings(kept.settings).as_dict())
+        current = self.store.session(session.session_id).tyre_life
+        for code, laps in self.checked_tyre_life(kept.tyre_life).items():
+            if laps is not None and current.get(code) != laps:
+                session.set_tyre_life(code, laps)
+        config = session.config
+        if config.mode == RACE and config.race_laps is None and config.duration_ms is None \
+                and (kept.race_laps or kept.duration_ms):
+            session.set_race_length(laps=kept.race_laps, duration_ms=kept.duration_ms,
+                                    as_race=not session.warm_up)
+        self.store.log_event(session.session_id, "saved_settings_used", {"name": kept.name},
+                             session.clock.real_elapsed_ms())
+
     async def cmd_setup(self, c: dict) -> None:
         """the car's own settings from here on: traction control, brake balance, abs, a note."""
         self.require_session().set_car_setup(c.get("setup"))
@@ -1389,6 +1486,13 @@ class Server:
                      # what the race allows, for the buttons; empty when nothing was given
                      "usable": list(settings.usable_tyres)}
         tracks = catalog.tracks()
+        track = tracks.get(session.track_id)
+        offered = weather_rules.offered(track)
+        said = [e for e in self.store.conditions(session.session_id) if e.kind == "track"]
+        blocks = settings.weather_blocks
+        race_ms = outlook.elapsed_ms if session.racing and outlook.status == RUNNING else None
+        block = weather_rules.block_at(blocks, race_ms or 0)
+        in_force = session.weather_now(settings, race_ms)
 
         def share(value):
             return None if value is None else round(float(value) * 100, 2)
@@ -1545,6 +1649,9 @@ class Server:
                  "off_road_ms": l.off_road_ms, "barred": l.barred,
                  "source": l.source, "fuel_level": l.fuel_level, "tyre_temps": l.tyre_temps,
                  "compound": compound(l),
+                 # dry or wet, where the weather or the driver had said by then
+                 "surface": session.conditions_at(l.run, l.lap_number, said).get(SURFACE)
+                 if said else None,
                  "at_stop": (l.run, l.lap_number) in at_stop,
                  "counts_for_pace": (l.run, l.lap_number) in counted,
                  # whether every packet of the lap was kept: {"cmd": "trace"} fetches it
@@ -1638,7 +1745,8 @@ class Server:
             # with no lap to beat: the compound one is waited for on, and whether there are
             # laps on another that are not it
             "delta_waits": None if delta is not None else {
-                "compound": session.beat_on, "elsewhere": session.beat_elsewhere},
+                "compound": session.beat_on, "elsewhere": session.beat_elsewhere,
+                "surface": session.beat_surface},
             # each lap through the game's own sectors, where the layout is calibrated
             "sector_times": recent(sector_times),
             # practice: each stint and each compound, with a stint length the pace points to
@@ -1712,6 +1820,23 @@ class Server:
             },
             # the game's race settings as entered, and where the race stands against them
             "settings": settings.as_dict(),
+            # the weather entered: what is in force, the track it makes and what the driver
+            # has said of it, and what this layout offers
+            "weather": {
+                "now": None if in_force is None else {
+                    "code": in_force, "words": weather_rules.WEATHER[in_force],
+                    "surface": weather_rules.surface(in_force)},
+                # custom weather: which block the race is in, and the one after it
+                "block": block, "blocks": len(blocks),
+                "next": None if block is None or block + 1 >= len(blocks) else {
+                    "code": blocks[block + 1], "words": weather_rules.WEATHER[blocks[block + 1]],
+                    "in_ms": None if race_ms is None
+                    else (block + 1) * weather_rules.BLOCK_MS - race_ms},
+                # dry or wet from the lap in progress; None while nothing has said
+                "surface": session.conditions_now().get(SURFACE) if said else None,
+                "rain": offered["rain"], "offered": offered["weather"], "times": offered["times"],
+                "against": weather_rules.against(settings, track),
+            },
             "rules": {
                 "required": [{"compound": code, "name": names[code],
                               "used": code in fitted_so_far}
@@ -1774,6 +1899,9 @@ class Server:
                 "pace_source": outlook.choice.source,
                 "compound": outlook.compound,
                 "pace_on_compound": outlook.pace_on_compound,
+                # dry or wet, and whether the pace is from laps on a track like that
+                "surface": outlook.surface,
+                "pace_on_surface": outlook.pace_on_surface,
                 # stops still needed that were taken off at the measured cost
                 "stops_included": outlook.stops_included,
                 "pace_laps": outlook.choice.laps_used,

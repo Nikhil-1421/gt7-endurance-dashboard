@@ -14,7 +14,7 @@ from gt7endurance.tracking.clock import ClockState, wall_clock_ms
 from gt7endurance.tracking.laps import LapEvent, TrackerState
 from gt7endurance.tracking.trace import FIRST as TRACE_FIRST, LapTrace
 
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 MAX_DURATION_MS = 24 * 60 * 60 * 1000
 MAX_RACE_LAPS = 2000
 # what a session is for. a race has a flag to reach; practice and qualifying are made of
@@ -165,6 +165,22 @@ _TANK = """
     alter table sessions add column fuel_capacity real;
 """
 
+# a race's settings kept under a name, to be picked again: the game's settings, the laps a
+# set lasts, the race's length, and the track and car where they were known. no session's
+_SAVED = """
+    create table if not exists saved_settings (
+        id integer primary key,
+        name text not null unique collate nocase,
+        settings text not null,
+        tyre_life text not null default '{}',
+        duration_ms integer,
+        race_laps integer,
+        track_id integer,
+        car_code integer,
+        saved_wall_ms integer not null
+    );
+"""
+
 _MIGRATIONS = {
     1: """
         alter table sessions add column car_code integer;
@@ -212,6 +228,7 @@ _MIGRATIONS = {
     14: _ASSUMED,
     15: _OFF_ROAD,
     16: _TANK,
+    17: _SAVED,
 }
 
 
@@ -357,6 +374,18 @@ class StoredEvent:
     payload: dict
 
 
+@dataclass(frozen=True)
+class SavedSettings:
+    name: str
+    settings: dict
+    tyre_life: dict
+    duration_ms: int | None
+    race_laps: int | None
+    track_id: int | None
+    car_code: int | None
+    saved_wall_ms: int
+
+
 class Store:
     def __init__(self, path: str | Path, wall_ms=wall_clock_ms):
         self._wall_ms = wall_ms
@@ -369,7 +398,7 @@ class Store:
         version = self._db.execute("pragma user_version").fetchone()[0]
         if version == 0:
             self._db.executescript(_SCHEMA + _TRACES + _RACE_LAPS + _MODE + _CONDITIONS
-                                   + _POSITION + _ASSUMED + _OFF_ROAD + _TANK)
+                                   + _POSITION + _ASSUMED + _OFF_ROAD + _TANK + _SAVED)
             version = SCHEMA_VERSION
         while version in _MIGRATIONS:
             self._db.executescript(_MIGRATIONS[version])
@@ -1038,6 +1067,38 @@ class Store:
         ]
 
     # audit log
+
+    # race settings kept under a name
+
+    def keep_settings(self, name: str, settings: dict, tyre_life: dict | None = None,
+                      duration_ms: int | None = None, race_laps: int | None = None,
+                      track_id: int | None = None, car_code: int | None = None) -> None:
+        """keep settings under a name, in place of any kept under it before. the caller has
+        validated them."""
+        with self._db:
+            self._db.execute(
+                "insert into saved_settings (name, settings, tyre_life, duration_ms, race_laps,"
+                " track_id, car_code, saved_wall_ms) values (?, ?, ?, ?, ?, ?, ?, ?)"
+                " on conflict (name) do update set name = excluded.name,"
+                " settings = excluded.settings, tyre_life = excluded.tyre_life,"
+                " duration_ms = excluded.duration_ms, race_laps = excluded.race_laps,"
+                " track_id = excluded.track_id, car_code = excluded.car_code,"
+                " saved_wall_ms = excluded.saved_wall_ms",
+                (name, json.dumps(settings), json.dumps(tyre_life or {}), duration_ms, race_laps,
+                 track_id, car_code, self._wall_ms()))
+
+    def kept_settings(self) -> list[SavedSettings]:
+        """every set of settings kept, the newest first."""
+        rows = self._db.execute(
+            "select * from saved_settings order by saved_wall_ms desc, id desc").fetchall()
+        return [SavedSettings(r["name"], json.loads(r["settings"]), json.loads(r["tyre_life"]),
+                              r["duration_ms"], r["race_laps"], r["track_id"], r["car_code"],
+                              r["saved_wall_ms"]) for r in rows]
+
+    def drop_settings(self, name: str) -> bool:
+        with self._db:
+            return self._db.execute("delete from saved_settings where name = ?",
+                                    (name,)).rowcount > 0
 
     def log_event(self, session_id: int, type: str, payload: dict, elapsed_ms=None) -> None:
         with self._db:
