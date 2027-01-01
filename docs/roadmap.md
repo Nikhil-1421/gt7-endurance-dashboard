@@ -13,6 +13,17 @@ download, sign in to, and share laps through.
 - A practice mode that helps a driver settle a stint length for each tyre.
 - Sector maps per track, and an analysis of where time is lost against a reference lap.
 - A car and track database, so nothing is typed by hand.
+- A race prepared before it starts: its settings kept to use again, a plan the driver
+  can give, and the fastest strategy worked out from what has been driven.
+- Car testing: several cars set against each other on pace, fuel and how long each
+  tyre lasts.
+- Nothing to set up before driving: the tracker is opened, and tells by itself what is
+  being driven.
+- A user guide and a demonstration covering everything the tracker does.
+- A new look, brand and name.
+- Spoken tyre and strategy calls.
+- A setup calculator that turns what the driver feels into changes to the car.
+- New releases noticed by the app and easy to install.
 - Accounts, and a shared store of laps that drivers can compare.
 - Apps for iOS, Android, tablets, Windows and Mac.
 
@@ -34,46 +45,97 @@ download, sign in to, and share laps through.
 | # | Step | Status |
 |---|---|---|
 | 1 | PS5 discovery and a connection that holds for the whole race | long-run tests built; checks on the PS5 outstanding |
-| 1b | First downloadable release | v0.3.0-beta1 released for macOS and Windows on 2026-12-04 and used by league members that night |
+| 1b | First downloadable release | v0.3.0-beta1 released for macOS and Windows on 2026-12-04 and used by league members that night; the newest is v0.3.0-b13 (2026-12-28; there is no b7 or b10), which has everything built but the cars of update 1.73 |
 | 2 | Car and track database | built; the repository is public, so updates can be fetched; not yet watched from an installed app |
 | 3 | Sector maps per track | built and run on the PS5; 34 layouts calibrated; the long packet still to be seen arriving |
 | 4 | Lap traces saved for every lap | built, with the live delta, and run on the PS5; a view to compare two laps comes with step 7 |
-| 5 | Session types: lap races, every game mode, practice and qualifying | built and used for a league night in a lobby (2026-12-04); that night's recording read and what it showed fixed (2026-12-05); the lobby hand-over from qualifying to the race and the modes not yet driven still wait on recordings |
-| 6 | Tyres without typing | built on 2026-12-06 as he chose it: assumed from the rules, asked at a stop where they do not settle it; not yet driven |
-| 7 | Home page, history and replay, traces, and the clean race dashboard | built but for other drivers' laps online (with step 8), penalties, and the rest of the home page; not yet driven on the PS5 |
+| 5 | Session types: lap races, every game mode, practice and qualifying | built and used for a league night in a lobby (2026-12-04); that night's recording read and what it showed fixed (2026-12-05); the lobby hand-over from qualifying to the race and the modes not yet driven still wait on recordings; the race started again on 2026-12-07 replayed and what was wrong fixed (2026-12-28, in b8) |
+| 6 | Tyres without typing | built on 2026-12-06 as he chose it: assumed from the rules, asked at a stop where they do not settle it; released in b6; at the one stop driven since (2026-12-07) he tapped the compound before stopping, so nothing was assumed or asked |
+| 7 | Home page, history and replay, traces, and the clean race dashboard | built but for other drivers' laps online (with step 8), penalties, and the rest of the home page; the race page driven for 40 minutes on 2026-12-07; what to do at this stop (in b9) and the live delta against the session's best on the same compound (in b11) built on 2026-12-28 |
 | 8 | Accounts and shared laps | not started |
 | 9 | Phone, tablet and desktop apps | not started |
+| 10 | Before the race: settings kept, a plan, and the fastest strategy | added 2026-12-07; not started |
+| 11 | The user guide and the demonstration | the guide built 2026-12-28, in the app with walkthroughs, in b13; the demonstration is mapped out once building is complete |
+| 12 | Car testing: several cars set against each other | added 2026-12-08; not started |
+| 13 | Session recaps and trace analysis, reworked | added 2026-12-08; made a complete rework, and put later, by Nikhil on 2026-12-28; to be planned with him; not started |
+| 14 | Open it and drive: sessions told apart with nothing filled in | added and built 2026-12-28; in b12, not driven; telling qualifying from practice unasked waits on a recording |
+| 15 | New UI, branding and name | added 2026-12-31; to be planned with him; not started |
+| 16 | Updates: the app checks for a new release, and installs it easily | added 2026-12-31; not started |
+| 17 | Voice calls for tyres and strategy | added 2026-12-31; not started |
+| 18 | Setup calculator: changes suggested from the driver's feedback, per car | added 2027-01-01; not started |
 
 ## Next steps
 
-Set on 2026-12-05, after the first league night. The order is Claude's proposal from
-Nikhil's notes of that night; it is his to change.
+Set again on 2026-12-28, when feedback from two league members was put in: Mower's list,
+as Nikhil summed it up, and another tester's that starting to track is too complicated.
+Items 2, 5 and 6, the tyre buttons in item 3 and much of item 11 come from it. The same day
+Nikhil put all of the trace analysis off to a later step, because how it works now needs
+reworking completely (item 15). "Point" below still means a point of Nikhil's own note.
+On 2026-12-31 he added steps 15, 16 and 17 and dropped driver stint timers; where the three
+sit in the order below is Claude's proposal.
 
-1. **Read the night's recordings and feedback.** Done on 2026-12-05 for Nikhil's own
-   recording: see "From the recording of the first league night" under step 5. Other
-   testers' recordings have not been seen; if their laps were off in some other way,
-   theirs will show it (Feedback, then Copy everything to Downloads).
-2. **The Safari fault**, if the fix is easy. Some testers still had it. Safari cannot
-   be run where the tracker is built, so this starts with what they saw and on which
-   macOS, and is looked at on Nikhil's Mac. Until then testers can open the dashboard in
-   Chrome or Edge. It matters only while the dashboard is a page in a browser: the apps
-   of step 9 do not use Safari.
-3. **Widgets moved by dragging** on the race dashboard (see step 7). Built on
-   2026-12-05, on every kind of page. Tried in Chrome with a mouse and with touch; not
-   yet seen in Safari.
-4. **Traces, taken further** (see step 7). The session at Nikhil's laptop was held on
-   2026-12-05: Coach Dave Delta and the Traces application were gone through, and what
-   they do and what is proposed from it is listed under step 7. He said to go ahead
-   with all of it in the order listed, with two changes of his own (the wording of the
-   findings, and live feedback against a reference lap). Being built in that order.
-5. The two items left in step 5: knowing the track before the first lap is over, and a
-   warm-up split when the room moves to another track. Both built on 2026-12-05 (see
-   step 5).
-6. Step 6, tyres without typing. Then the rest of step 7, then 8 and 9. He asked for
-   the race dashboard ahead of step 6 on 2026-12-05, and it was built the next day
-   (see step 7).
+First set on 2026-12-08, from the note Nikhil left with the Feedback button after the evening
+of 2026-12-07 (six points, from a 40-minute lobby race at Interlagos in the Nissan
+R92CP on b6) and his request the next day for a user guide and a demonstration. The
+order is Claude's proposal; it is his to change.
 
-More feedback from the night is still to come from testers, and may change this order.
+Where things stand on 2027-01-01: `main` and `next-steps` are at `f3c909a`, released as
+`v0.3.0-b14`, with items 1 to 6 below, the seven cars of update 1.73, and SUGO and Autumn
+Ring with a fix (see "New cars and tracks" under step 2). 945 tests pass; storage is schema
+17. The Start Here page is where a new chat begins.
+
+1. **Built, in b8: a race started again, and the session clock did not start** (his point
+   1). See "From the evening of 2026-12-07" under step 5.
+2. **Built, in b8: a lap with a penalty was taken as the fastest lap** (Mower). As far as
+   it can be without a recording of a penalty: "Penalties and flags", under step 7.
+3. **Built, in b9: what to do at this stop** (point 5): the litres to
+   leave the pits with and the tyres to fit, said plainly when the car enters the pit
+   lane, with the tyre choice on the same panel (Mower). Under step 7.
+4. **Built, in b11: the live delta against the session's best lap in the
+   same car on the same compound**, not the best of every session (point 2, as he settled
+   it on 2026-12-08). Under step 7.
+5. **Built, in b12: open it and drive** (a tester, and Nikhil): the tracker finds the PS5,
+   follows it and tells sessions apart with nothing filled in. Step 14. Before the race
+   settings, because it decides what is left for a form to ask.
+6. **Built, in b13: the user guide**, with short how-tos (asked for again
+   by Mower) and, as Nikhil asked that day, walkthroughs in the app. Step 11. Moved up
+   on 2026-12-28 from after everything else, because testers are asking for it now; it
+   follows 5 because that changes the first screen it has to explain. Later items add
+   their own pages to it, and comparing laps is left out of it until item 15 is done.
+7. **Race settings, fuller and kept** (point 3): weather, the time of day and the time
+   multiplier, a race's settings saved to use again, and the race's length set without
+   a keyboard. Step 10. The weather choices, the times of day, which tracks can have rain
+   and the multiplier's choices (x1 to x30) are all in hand, in the sheet described under
+   step 2, so nothing here waits on him.
+8. **A notice of a new release** (added 2026-12-31). The first part of step 16. It needs
+   no developer account, and testers on old builds gain from it early.
+9. **New UI, branding and name** (added 2026-12-31). Step 15. Planned with him. Before the
+   new pages of items 10 to 15, so that they are built once.
+10. **Car testing** (added 2026-12-08): a new kind of session that sets several cars
+    against each other. Step 12. It rests on the per-compound best lap of item 4 and on
+    the conditions of item 7, and what it measures of a tyre is what the strategy of
+    item 13 needs.
+11. **Setup calculator** (added 2027-01-01). Step 18. After car testing, whose laps show
+    whether a change to a car made it faster.
+12. **"What's your plan?"** (point 4): the tyre to start on and for how long, offered
+    and never required. Step 10.
+13. **The fastest strategy from what has been driven** (point 6), on a planning page
+    before the race. Step 10.
+14. **Voice calls for tyres and strategy** (added 2026-12-31). Step 17.
+15. **Session recaps and trace analysis, reworked completely** (his word, 2026-12-28).
+    Step 13. It is planned with him before anything is built, and nothing is added to the
+    present screens for it meanwhile. Mower's points on Sessions are part of it.
+16. Then as before: the Safari fault, when a tester's account of it or a look on his
+    Mac allows; what is left of step 7 (the home page leading to car and track
+    information, a whole session saved as a file);
+    step 8 when there is somewhere to host it; step 9, and with its developer accounts
+    the easy install of step 16.
+17. **The demonstration**, last: mapped out once building is complete (his word,
+    2026-12-08), and added then to what he tests.
+
+The steps set on 2026-12-05 are done, but for the Safari fault, which still waits on
+what testers saw and their macOS version. Other testers' recordings of the first league
+night have not been seen.
 
 ### 1. Discovery and a connection that holds
 
@@ -137,16 +199,43 @@ Built on 2026-12-04:
   can be fetched. That has not been watched happening from an installed app.
 - When the track is not recognised after the first lap, the dashboard offers the whole
   list, grouped by venue.
-- Sector counts are in the database for 79 of the 122 layouts: 33 from calibration laps
-  and 46 from Nikhil's table. The other 43 have none recorded.
+- Sector counts are in the database for 93 of the 133 layouts: 45 from calibration laps
+  and 48 from Nikhil's table. The other 40 have none recorded; three is assumed when one
+  of them is calibrated.
+
+New cars and tracks (asked for by Nikhil on 2026-12-28):
+
+- **The seven cars of update 1.73** (10 December) are in revision 3 of the database, 597
+  cars. The source has the U9 Xtreme under the wrong maker and gives no group yet for the
+  Prelude Gr.3 and NSX Gr.4; the build puts both right.
+- **SUGO** (one layout, update 1.72) **and Autumn Ring** (ten, update 1.73), built on
+  2026-12-31 from Nikhil's laps that day (session 49 of his recordings) and the sector times
+  he gave. All eleven are in the database (revision 4, 133 layouts) and the sector map (45
+  layouts). His sector times add up to the game's lap time to the millisecond on each.
+  Played back with nothing told to it, the tracker names all eleven. The source does not
+  have them yet, so they carry ids of this repository's own, 90001 to 90011
+  (`NEW_TRACKS` in `tools/catalog_build.py`); the build says when it does.
+- **Found in that recording and fixed: laps nobody drove.** Going from a track's menu to the
+  car, the game marks two packets as the driver's while the lap counter is still that of the
+  laps it drives itself behind the menu. b13 kept a 1:13.010 that way in the session before
+  (session 50 on his computer, lap 3), which could have become a best lap. A counter that ran
+  on while the car was not his is now believed only after half a second on the road.
+- **The sheet**: "GT7 Endurance Tracker: tracks, cars and race settings",
+  https://docs.google.com/spreadsheets/d/1K3eEsJE_nJu-9LW4XDL5w3M9gaZkqDt08z6StIne46s/edit
+  "Every track" has one row for each layout: rain, earliest and latest time of day, sectors.
+  What is left on it is the sectors of 40 layouts. Rain was checked on 2026-12-31 against
+  the source's own flag (`NoRain` in `course.csv`) and agrees on all 122 of its layouts, so
+  step 10 can take rain from there. The source also has clock limits for each layout
+  (`MinTime`, `MaxTime`); they do not map onto the game's named times of day, so those come
+  from the sheet.
 
 Still to do:
 
 - The GPL-3.0 track-bounds file is still what recognises a layout that is not
   calibrated. Since step 3 a calibrated layout is named from its own map, so the file
   can go once every layout in use is mapped.
-- Three names in the sector table match no layout in the source: Broad Bean Raceway,
-  its reverse, and Nurburgring Endurance II.
+- One name in the sector table matches no layout in the source: Nurburgring Endurance II.
+  (Broad Bean Raceway and its reverse are there as BB Raceway, and matched since revision 3.)
 
 ### 3. Sector maps per track
 
@@ -223,7 +312,8 @@ Not built here:
 - The live delta against a reference lap. It needs each lap's trace, so it is built
   with step 4.
 - Leaving the track from the surface under each wheel. That field of the long packet
-  has not been confirmed, so it waits for a session on the PS5.
+  had not been confirmed. Read in recordings on 2026-12-28, it behaves as expected: see
+  "Penalties and flags" under step 7.
 - A layout is placed once, from the first whole lap. If that lap fits no layout, or
   two equally, the session keeps the tracker's own gates to the end.
 
@@ -450,7 +540,8 @@ For Friday-night sprint races in a lobby (asked for on 2026-12-04, built the sam
   and not a race of their own: see "Warm-up laps" in the README. The race that forms
   out of one is a new session that takes the track with it, for the first lap to bear
   out, rename or drop.
-- **A lap to beat from lap 1.** The live delta is against the fastest whole lap in this
+- **A lap to beat from lap 1.** (No longer what happens unasked, since 2026-12-28: see
+  the live delta under step 7.) The live delta is against the fastest whole lap in this
   car at this track from any session, so a race has one from its first lap when the
   warm-up before it, or an earlier night, had a whole lap. A lap is read over the road
   driven since it began, because lap 1 never begins at the line: 27 m and 120 m past it
@@ -471,8 +562,7 @@ The two things left over here were built on 2026-12-05:
 - **The track, known during lap 1.** With no track yet, the places the car has been
   are set beside every road whose shape and height are known: the 34 layouts with a
   sector map, and roads driven before under a name. When only one has been under the
-  car for twenty seconds, at its own height, that is the track, and a race with no laps
-  before it has its lap to beat from there on. The end of the lap bears the name out or
+  car for twenty seconds, at its own height, that is the track. The end of the lap bears the name out or
   takes it back. On the league night's recording five sessions are named this way, 20
   to 27 s into lap 1, all rightly.
   - It was first tried on eight seconds and the map alone, and named Sardegna as
@@ -544,6 +634,46 @@ races". Replayed through the tracker of that night, and through today's:
 - Still unknown, because not driven that night: a lobby race from a grid start, a
   timed lobby race, qualifying in a lobby, a penalty.
 
+From the evening of 2026-12-07: a lobby at Interlagos in the Nissan R92CP, on b6.
+Nikhil's note and `sessions.db` were read on 2026-12-08, and the recordings (sessions 35,
+36 and 37) were replayed on 2026-12-28.
+
+- **As meant, by what was stored:**
+  - Session 35's laps out of the pits were taken as a warm-up, with no length typed.
+    He said he liked that.
+  - The track was named 20 to 23 s into lap 1 in all three sessions and borne out at
+    the end of the lap. It is the first time naming a track during lap 1 has run on
+    the PS5.
+  - The race clocks of sessions 36 and 37 began 3.3 s before the line, as a lobby's
+    rolling start does.
+  - Session 37 is the first timed lobby race recorded: 40 minutes, 28 laps, the place
+    kept with every lap, one stop on lap 15 seen whole (22.2 l added, tyres changed,
+    8.3 s in the box, 49.6 s in the pit lane), and 8.3 l in the tank at the end.
+- **What looked like a clock that did not start** (his point 1). He was back in the pits
+  from 19:30. The race's grid formed at 19:37:26 and its start was called off 19 seconds
+  later, before the line, so there was no race yet to time; he ended the session 7 seconds
+  after that. A timed race gives no distance, so all that while the page said "Warm-up"
+  and gave no sign that a race was forming. The race he did start by hand was timed right,
+  then stopped by the room on its second lap. Played into the b6 code as one evening with
+  nothing pressed, every race was followed and timed: the clock was not at fault, the page
+  was. **Built on 2026-12-28:**
+  - A timed race's grid is told by where the game puts the car down: on the road the laps
+    were on, where a pit box is beside it. On 15 grids recorded that was within 6.9 m of
+    the road, and no pit box was nearer than 10.6 m. The warm-up ends there and the page
+    says **On the grid**, about half a minute before the start.
+  - The race's length can be given on the grid. He had been ending and starting sessions
+    by hand to do that.
+  - A race still running that the game has taken the car out of says so, and that nothing
+    needs pressing.
+  - Limits: it needs one lap of the warm-up finished at speed past the line. With none,
+    the page says it is waiting for the race to start, and still follows it.
+  - Tried on both evenings' recordings whole, on the league night with its lap counts
+    taken out so that every race looked like a timed one, and in Chrome. Not driven.
+- **Not tried by it: tyres without typing.** With three compounds usable he tapped the
+  soft on the lap in, before the stop, so nothing was assumed and nothing asked.
+- His other five points are things to build, not faults: two under step 7 and three
+  that make step 10.
+
 ### 6. Tyres without typing
 
 The game does not report the compound: across the soft-to-medium stop recorded at Le
@@ -553,7 +683,8 @@ unnecessary to enter in most cases.
 1. **Race plan.** The strategy is entered once before the race. Tyre changes are
    already detected, so the tracker moves to the next compound at each stop. One tap
    corrects it. **Not built: Nikhil did not want a plan entered before the race**
-   (2026-12-05).
+   (2026-12-05). On 2026-12-07 he asked for it back as something offered and never
+   required: see "What's your plan?" under step 10.
 2. **Deduction from the rules.** One usable compound: nothing is asked. Two: each
    change is taken as a swap to the other.
 3. **Inference from grip**, once shared laps exist to compare against (after step 8).
@@ -784,10 +915,66 @@ the first league night, and are taken ahead of the rest (see "Next steps").
     one; an arrangement of the race page saved earlier is not carried over.
   - "Stint" is left meaning the laps on one set of tyres, as the Stint delta and Tyre
     stints widgets use it. The project's first brief used it for a driver's time in
-    the car; that sense comes back with driver changes, which are not built.
+    the car; driver stint timers were dropped on 2026-12-31.
   - Tried in Chrome at 1440, 1024, 820 and 390 wide, on the sample race and by playing
     his Interlagos and Nürburgring GP races and his practice session into the app.
     Not seen in Safari, and not driven.
+- **What to do at this stop.** Added by Nikhil on 2026-12-07 (point 5 of his note). In
+  the 40-minute race the fuel tile read about −14 l as he came in, meaning 14 l short
+  of the flag. He could not tell what to do with that, took 22.2 l, and left the pits
+  8 l over. **Built on 2026-12-28** (`stop_fuel` in `calc/stops.py`, `stop_now` in
+  `tracking/session.py`), as below. Played through that same race it says 57 litres as the
+  car comes in, where the race went on to use 56.9. Tried in Chrome and on the phone page
+  with that recording; not driven. Two things differ from the plan: the panel goes when
+  the car is driven off at speed, not when it is back on the racing line, which at
+  Interlagos is 15 seconds later; and where no rule asks for a change and no tyre life has
+  been given it says the choice is the driver's. As planned:
+  - When the car is seen to enter the pit lane (the header already says so), a panel
+    comes up over the dashboard and on the phone page and stays until the car is back
+    on the track. It leads with one figure, **the litres to leave the pits with**,
+    with the litres to add beside it, and **the tyres to fit**. His word on
+    2026-12-08: the tank reads 100 l, so litres and per cent are the same number and
+    one figure serves for both.
+  - The fuel is what the rest of the race needs less what is in the tank, as fuel to
+    the flag works it out now. Where that is more than the tank holds: a full tank,
+    and the stops still to come. Beside it, what it rests on (fuel a lap, laps to go)
+    and what one lap more would take.
+  - The tyres are a required compound not yet used, the plan's next compound where a
+    plan was given (step 10), or "no change needed" where the set fitted reaches the
+    flag.
+  - **The tyre choice is made on this panel** (added 2026-12-28, from Mower: choosing
+    tyres at a stop should be simpler). One large button for each compound the race
+    allows, with the one the tracker would assume already marked, so that a tap is
+    needed only when it is wrong. The bar above the dashboard then asks only when the
+    car has left the pits with the question still open. What b6 does already is under
+    step 6; whether Mower was on b6 is not known.
+  - The same panel can be opened on the lap before, from the next stop tile.
+  - Fuel to the flag stops showing a signed number and says "14.1 l short" or
+    "8.1 l spare".
+  - The tank's size arrives in every packet and is not kept with a session today.
+    Kept from now on, it caps what the panel can ask for and lets the race estimate in
+    Sessions answer in stops.
+- **The live delta against the session's best in the same car on the same compound.**
+  Changed by Nikhil on 2026-12-07 (point 2): a delta against the best lap of every
+  earlier session was confusing. Settled by him on 2026-12-08. **Built on 2026-12-28**
+  (`_choose_reference` in `tracking/session.py`, `compound_on` in `tracking/tyres.py`), as
+  below. Played through his race of 2026-12-07: the mediums' best stood at lap 12
+  (1:25.315) until the stop on lap 14; there was no delta on laps 15 and 16; the softs
+  then had their own, from lap 16 (1:24.961). Watched in Chrome with that recording; not
+  driven. The lap out of the pits does not count, so a new compound has its first delta
+  on its third lap. As planned:
+  - The lap to beat is the fastest lap that counts in this session on the compound
+    now on the car. A session is already one car's. A new run on the same compound
+    keeps the session's best on it.
+  - With no change of compound indicated, laps count towards the compound already
+    on the car. After a change to another compound, that compound has its own best,
+    and the tile shows no delta and says so until it has a whole lap.
+  - Where no tyres were entered at all, the session's laps count as one compound.
+  - This is what the tracker picks unasked. A lap picked by hand in Sessions with
+    **Make lap A the lap to beat**, from another session or another car, stays, and
+    the tile says which lap it is. Taken as read until he says otherwise.
+  - "Against the lap to beat, at this place" follows the same lap.
+  - This overturns "A lap to beat from lap 1" under step 5 as what happens unasked.
 - **Penalties and flags.** The game sends neither. The packet's flag field holds twelve
   known bits, all about the car (on track, paused, loading, in gear, turbo, rev limiter,
   handbrake, lights, ASM, TCS), and in the 144,771 packets of 2026-12-04 no other bit
@@ -796,6 +983,29 @@ the first league night, and are taken ahead of the rest (see "Next steps").
   anything in the telemetry that moves with it; if nothing does, penalties are entered
   with a tap (seconds, and served or added to the result) and counted into the outlook.
   Yellow and other flags are in the same position.
+
+  **From Mower, 2026-12-28: his fastest lap was a lap with a penalty, and it was not
+  marked invalid.** Nothing in b6 knows of penalties, so such a lap counted like any
+  other. **Built on 2026-12-28, but for the penalty itself:**
+  - **Leave out and Count it in Sessions**, for any lap of any session. The lap is kept
+    and tagged, and the change is recorded, as on the dashboard.
+  - **Laps that left the track, marked by the tracker** (`tracking/offroad.py`). The long
+    packet carries the surface under each wheel (0x158). Over the league night and the
+    evening of 2026-12-07 it has all four wheels off the tarmac and kerbs only where the
+    car went off. A lap with that for a tenth of a second or more is tagged "off track"
+    and is not taken as the fastest lap, the best of a run or the lap to beat, unless
+    **Allow as best** is pressed. It still counts towards the averages.
+  - Laps already recorded are told from their recordings when the app starts. On his copy
+    that marked ten laps in six seconds and changed one best: the race at Eiger Nordwand
+    on 2026-12-04, from 1:09.455 to 1:09.921. On the 1:09.455 all four wheels were off for
+    0.28 s at a steady 116 km/h, which is what a cut corner would look like.
+  - What that does not catch: a cut across tarmac outside the lines, a penalty for
+    contact, and any session with the short packet. What the game itself calls a
+    penalty is still not known to be in the telemetry.
+  - **The penalty itself** waits on a recording of one. Mower no longer has the data from
+    that session (2026-12-28), so it is the penalty taken on purpose on Nikhil's test
+    list. If something moves with it, the lap is marked from that. If nothing does, the
+    tap described above.
 
 ### 8. Accounts and shared laps
 
@@ -812,6 +1022,309 @@ A phone cannot run the Python tracker, so the phone app receives and decodes tel
 itself. `gt7-race-engineer` settled on Flutter with the logic ported from Python and
 checked against it by parity tests; that remains the plan unless something better
 appears by then.
+
+### 10. Before the race: settings kept, a plan, and the fastest strategy
+
+Added by Nikhil on 2026-12-07 (points 3, 4 and 6 of his note). Not started. Three
+parts, each of use without the next, built in this order.
+
+Race settings, fuller and kept (point 3):
+
+- **Weather, the time of day and the time multiplier** join the settings copied from
+  the game. The game reports none of them. Like the tyre wear and fuel rates they are
+  part of what a run was driven under, so laps in the wet are not averaged with laps
+  in the dry; weather that changes during a session is entered when it changes, as a
+  lobby's rates are.
+- The weather settings of an online lobby, as Nikhil gave them on 2026-12-08:
+  - **Weather selection method**: preset weather (one value from the list below), or
+    custom weather (blocks of five minutes each, for timed races).
+  - **Equal conditions**: on or off. Offered only with preset weather.
+  - **Time of day**: varies by track. His list is to come.
+  - **The weather values**, read from his two recordings of the game's list. Which
+    are offered varies by whether the track can have rain. His list is to come.
+    - Sunny: S01 Dry, Cloudless and Pleasant · S02 Dry and Pleasant with a Few Clouds
+      · S03 Dry, Cloudy and Pleasant · S04 Dry, Cloudy and Sunny · S05 Misty,
+      Cloudless and Sunny · S06 Humid, Cloudless and Pleasant · S07 Humid and Pleasant
+      with a Few Clouds · S08 Humid, Sunny and Cloudy · S09 Humid and Sunny with Lots
+      of Clouds · S10 Misty and Sunny with Lots of Clouds · S11 Sunny with Alpine Mist
+      · S12 Sunny with Lots of Monsoon Clouds · S13 Sunny with a Few Monsoon Clouds ·
+      S14 Sunny with Lots of Monsoon Clouds · S15 Hazy, Cloudless and Pleasant · S16
+      Hazy and Sunny with a Few Clouds · S17 Hazy, Cloudy and Sunny · S18 Hazy, Cloudy
+      and Sunny
+    - Cloudy: C01 Cloudy and Bright · C02 Cloudy and Warm · C03 Cloudy and Dark · C04
+      Cloudy and Chilly · C05 Cloudy · C06 Thick Clouds
+    - Rain: R01 Light Drizzle · R02 Cloudless with Warm Rain · R03 Light Rain · R04
+      Cloudy with Rain · R05 Cloudy with Rain · R06 Thick Cloud with Rain · R07 Cloudy
+      with Torrential Rain · R08 Thick Cloud with Torrential Rain
+  - Three pairs carry the same words in the game: S12 and S14, S17 and S18, R04 and
+    R05. The code is what tells them apart, so the form shows the code with the words.
+  - Both recordings stop at the end of their list (C06 and R08): the row of pictures
+    no longer moves on. Taken as the whole list until he says there are more.
+  - The time multiplier is x1 to x30 in whole steps (Nikhil, 2026-12-31).
+- What counts as the same conditions when laps are set against each other: dry or wet
+  (S and C against R) is kept apart from the start. Whether one S value against
+  another matters is not known and is not assumed.
+- **A race's settings saved under a name** and picked from a list on the start form,
+  for practice, qualifying and the race alike, so that practising for a race does not
+  mean entering its settings each time. With them: the race's length, and the track
+  and car where they are known.
+- **The race's length set without a keyboard**: hours, minutes and laps on steppers or
+  a slider, with the usual lengths one tap each. Typing still works.
+
+"What's your plan?" (point 4):
+
+- A button on the start form and while a session waits for its start. Never required.
+- It asks, where more than one compound is usable, which tyre the race starts on, and
+  for how many laps if the driver knows. Left blank, the tracker says when to change
+  from the fuel, the tyre life and the pace, as the next stop tile does now.
+- With a plan given, new tyres at a stop are taken to be the plan's next compound and
+  marked as taken from the plan; one tap corrects it. This is item 1 of step 6, now
+  offered. With no plan, step 6 is unchanged.
+- The plan's stops are drawn on the race line, apart from the stops the tracker works
+  out, so the two can be seen to agree or not.
+- The plan is the race's. Laps before a lobby race stay a warm-up and do not use it.
+
+The fastest strategy (point 6):
+
+- A planning page before the race. From the race's saved settings (length, rates,
+  refuelling speed, required tyres, minimum stops) and from what has been driven in
+  this car at this track under those conditions (for each compound its pace, how it
+  fades and how long a set lasts; fuel a lap; what a stop costs), it sets out the ways
+  the race can be run: the stops, the compound and laps of each stint, the fuel at
+  each stop, and the race time or laps each comes to, fastest first.
+- Each is a projection and is shown as one, with the figures it rests on beside it. A
+  compound with no laps driven under these conditions is left out, and the page says
+  which. Nothing is filled in by guesswork.
+- Choosing one makes it the plan above.
+- It needs two things not measured today: how much a set loses a lap once it fades
+  (practice finds where a fade begins, not how steep it is), and what a stop costs at
+  a track where none has been made (the car and track database has a pit lane figure
+  for 117 of the 122 layouts, not yet set against a measured stop).
+- Worked out by pure functions in `calc/`, with tests, like the rest.
+- Not allowed for until asked: weather changing during the race, traffic, damage, a
+  second driver.
+
+### 11. The user guide and the demonstration
+
+Added by Nikhil on 2026-12-08, and asked for by Mower on 2026-12-28 as a user guide and
+how-tos. **The guide was built on 2026-12-28**, inside the app and with interactive
+instruction, as Nikhil asked that day:
+
+- **Help** in the header opens it, with a search. One file
+  (`src/gt7endurance/web/guide.md`), read on GitHub too. Three pictures, not one for each
+  part: in the app the real page is shown instead.
+- **Seven walkthroughs** on the real page: a first drive, the race page, a pit stop, how long
+  a set lasts, the phone, arranging the dashboard, and SimHub. Each points at a control and
+  waits for it to be pressed. They are drawn from the tracker's own messages at moments of
+  his evening of 2026-12-07 (`packaging/walkthrough_states.py`), and nothing pressed is kept.
+  One closes itself when a car goes out.
+- **What is this?** explains whatever is pressed next.
+- **Show me around** on the opening page starts the first one.
+- Every walkthrough was taken from start to finish in Chrome. Not seen in Safari.
+
+It goes some way towards the demonstration; what that still needs is his to say. As planned:
+
+- **How-tos first.** One short page for each thing a driver sets out to do: track a race,
+  settle a stint length in practice, change tyres at a stop, run beside SimHub. Each is a
+  few steps with a picture, and leads into the guide for the rest. Comparing two laps and
+  sending one to someone are written after the rework of step 13.
+
+- **The guide.** Every function of the tracker, in the order a driver meets them:
+  getting it and finding the PS5, with SimHub or without; starting a session and the
+  race settings; the race page and the short-race page, widget by widget; pit stops,
+  fuel and tyres; practice; qualifying; the lap to beat and the live delta; Sessions
+  (comparing two laps, corners, findings, replay, lap files, CSV, the race estimate);
+  what has been driven; the phone page; arranging the dashboard; Feedback; and what
+  the game does not tell the tracker. Each with a picture of the screen taken from a
+  real recording. It lives in the repository (`docs/guide.md`), is shipped inside the
+  app as a Help page that needs no internet, and is linked from the Quickstart, which
+  stays the one-page start.
+- **The demonstration.** His word on 2026-12-08: it is mapped out after building is
+  complete, and is then added to what he tests. Nothing about its form is settled.
+  What was proposed, to start that from: in the app, with no PlayStation, a recorded
+  race played into the tracker at real speed or faster, with every page live and a
+  short caption at each stage; written to a data folder of its own, so no
+  demonstration lap is ever mixed with a driver's own.
+- **Kept true.** A test fails when a page, widget or button of the dashboard has no
+  entry in the guide, and the guide is revised in the commit that changes the
+  feature, so it cannot fall behind a release.
+
+### 12. Car testing: several cars set against each other
+
+Added by Nikhil on 2026-12-08. Not started.
+
+- A new kind of session beside race, practice and qualifying. A car test holds
+  several cars, and may hold more than one track.
+- Under it, each car at each track is still a session of its own: a session is one
+  car's (step 5), and a change of car begins the next one. The test is what holds
+  them together, so everything that works on a session works on each part of a test.
+- Within a test each car and compound has its own best lap. With no tyre change
+  indicated, laps count towards the compound already on the car.
+- **A leaderboard of the cars in the test**, weighing three measures: the fastest lap
+  at each track, the fuel a lap, and each compound's effective window, which is the
+  laps on a set before the fade, found as practice finds it.
+
+Taken as read until he says otherwise (the first two were asked of him on 2026-12-08
+and not yet answered):
+
+- The weights start equal and are his to set in the app, and the three figures are
+  always shown beside the rank, so the rank can be checked against what it rests on.
+- Cars are ranked against each other on the same compound.
+- Over several tracks, a car's pace is its gap to the fastest car at each track as a
+  percentage, averaged over the tracks both were driven at.
+- Laps driven under different lobby rates or weather are not set against each other.
+- A car with no laps on a compound or at a track is shown as not driven there, and is
+  not ranked last for it.
+
+### 13. Session recaps and trace analysis, reworked
+
+Added by Nikhil on 2026-12-08 as a revisit: the base functions are all there, and the
+screens could do more for a driver. **On 2026-12-28 he made it a complete rework of how
+trace analysis functions, for a later step.** Not started, and not planned: what follows
+is what goes into the planning, not a design. What the rework keeps of the present
+comparison, corners, findings and replay is open.
+
+**What Mower asked for on 2026-12-28**, and what the present screen does:
+
+- **A page, not a box.** Sessions is a box over the dashboard today, at most 1,320 pixels
+  wide, with chart labels at 10 pixels and most text at 12 or 13. It becomes a page using
+  the whole window, with larger text and taller charts, and the list of sessions folds
+  away once one is open. A session being followed carries on behind it.
+- **The map stays in view.** It sits at the top of a column beside the charts and scrolls
+  away with them, so the lower charts are read without it. It is to stay put while the
+  charts scroll, and be larger. (Taken as what he meant.)
+- **Zoom.** Today the only way in is to click a corner. To add: drag across any chart to
+  zoom to that stretch, the wheel or a pinch to go in and out, a drag to move along, one
+  button back to the whole lap. Every chart and the map show the same stretch.
+- **Mini-sector times.** The tracker times and keeps every part of a lap (S1.1, S1.2) and
+  shows the times poorly: the Stint delta table gives the difference in each cell and the
+  time only on hovering, and Sessions gives the game's sectors alone where the layout is
+  mapped. To add: the times in both, with a switch between sectors and mini-sectors, and
+  the best of each. The parts are stored with each lap, so sessions already recorded have
+  them too.
+- **Sectors and mini-sectors on the map**: a line across the road where each ends, with
+  its name, and a click to zoom to it as for a corner. The map shows only lap A's corner
+  numbers today.
+- Whether he also wants a map on the dashboard while driving is asked of him. There is
+  none today.
+
+**How it begins:**
+
+- With what he finds wrong in how it functions now, and his notes from using Sessions on
+  his own laps (the checks under "At the computer afterwards" in his test document), then
+  a sitting together like the one of 2026-12-05 to decide what it should do.
+- What is recorded stays as it is: every lap goes on being kept packet by packet, so laps
+  driven before the rework can be looked at after it.
+- To settle with him first: his condition of 2026-12-05 was that findings say only
+  what the two traces measure, with no advice. "Improvement for drivers" may mean
+  that changes, for instance by saying where the most time is. It is his to say.
+
+### 14. Open it and drive: sessions told apart with nothing filled in
+
+Added by Nikhil on 2026-12-28, from a tester who found starting to track too
+complicated: people should be able to start the tool, and it should tell the sessions
+apart by itself. **Built on 2026-12-28** (`tools/follow.py`), in the form below, which was
+Claude's proposal. Both recorded evenings were played into an app that had only been
+opened: the eleven lobby races of 2026-12-04 and the three of 2026-12-07 were each found as
+a race of its own, with the laps between them as laps. Tried in Chrome with the start of
+2026-12-07. Not driven, and finding a real PS5 this way is untried. Beyond the plan:
+
+- **Nobody has to end a session.** One whose car has not been on the road for an hour is
+  ended as of when it last was, but not a timed race with time left. The same for one left
+  running when the app was closed. After End session the next begins with the next time out.
+- **This is not a race**: a car the game puts on the road already moving is taken to be
+  starting a race, and a time trial may begin that way too.
+- A timed race whose start was not seen is laps until its length is given, or it is said to
+  be the race; its clock is then put on by the laps before, as an estimate.
+- The next race is offered figures from laps never called practice only when they were
+  enough to say how long a compound lasts.
+- `GT7_BY_HAND=1` opens the app as it was before.
+
+What was automatic already: the car, the track, a lap race's length, the start of the
+clock, a race told from the laps before it, a race begun again, the next race of a night,
+a change of car, and a change of track between races. What is not: finding the PS5 and
+starting to track are each a button, and race, practice or qualifying is chosen before
+anything is driven.
+
+- **On opening, it finds the PS5 and follows it**, the last one used first, or the port a
+  program such as SimHub forwarded to last time. The page says what it is doing. A
+  session is made when the car is first on the road, so opening the app and not driving
+  leaves nothing behind.
+- **A race is a race when the game shows one**, by the rules under step 5.
+- **Everything else is "laps"**, one kind of session in place of the warm-up, practice
+  and qualifying. It works out both what practice shows (stints on each compound, the
+  suggested length) and what qualifying shows (runs, the best lap, the best sectors
+  together), so nothing is lost by not choosing. A tap says "practice" or "qualifying" at
+  any time, during or afterwards, and changes only which page is shown.
+- **Telling qualifying from practice unasked** waits on a recording of a lobby going from
+  qualifying to the race, which is on his test list. So does handing over to the race
+  with nothing pressed.
+- **What the game does not send is asked for while it runs, never before**: how long a
+  timed race is (the headline asks already), the tyres, the race's settings. Until they
+  are given, what depends on them says so. Saved settings (step 10) are offered, not
+  applied unasked.
+- **The start form stays, behind "Set up by hand"**, for an address typed in or a race
+  prepared beforehand.
+- Not yet recorded, so not promised: a Sport mode race, a time trial, a lobby race from a
+  grid start.
+
+### 15. New UI, branding and name
+
+Added by Nikhil on 2026-12-31: the entire UI, the branding and the naming are to be
+updated. Planned with him before anything is built: the name first, then the look.
+
+- The name is settled before developer accounts and store listings (step 9). One that
+  does not lean on "GT7" or "Gran Turismo", which are Sony's marks, is safer there.
+- Covers every page, the phone page, the icon, the downloads, the guide and its
+  walkthroughs, and the README.
+
+### 16. Updates
+
+Added by Nikhil on 2026-12-31: a way to make sure software updates are checked for and
+easily installed, probably after there are developer accounts. Today the app fetches only
+newer car and track lists (step 2); it does not look for a newer release.
+
+- **First:** the app checks GitHub for a newer release and says so, with the download.
+- **With developer accounts (step 9):** installed from inside the app, signed.
+
+### 17. Voice calls for tyres and strategy
+
+Added by Nikhil on 2026-12-31: voice communication for tyre and strategy calls, in the app.
+Taken as the tracker speaking the calls (box this lap, litres, tyres, the plan's next
+stop) until he says whether the driver should also be able to talk to it.
+
+### 18. Setup calculator
+
+Added by Nikhil on 2027-01-01: a setup calculator that gives the ideal setup from driver
+feedback, for different cars. Not started. The intent, in his words of that day: use
+knowledge of the game's physics, the tuning variables, the car's and the track's
+characteristics and the driver's feel to suggest changes that guide drivers to a more
+optimal setup.
+
+- It starts from a setup the driver enters, or suggests one for the chosen car and track.
+- The driver says what the car does and where (understeer or oversteer on entry,
+  mid-corner or exit, braking, kerbs, traction). It suggests different changes, a few at a
+  time, with what each is meant to do. The driver tries them, reports back, and so on.
+- Setups are kept per car and track. The ranges the game offers for a car, and the setup
+  itself, are not in the telemetry and are entered.
+- A suggestion is not a proven ideal: it is judged by the laps driven on it.
+
+What it needs that is not there yet:
+
+- **Physics and tuning rules for the current version of the game**, to be researched and
+  written down with their sources, and looked at again when an update changes the physics.
+- **Car characteristics.** The database has a car's maker, name, country and group only.
+  Drivetrain, engine position, weight, power and aero need a source or entering.
+- **Track characteristics.** The database has length, corners and whether it is an oval;
+  how fast the corners are can be read from laps driven there.
+
+## Asked for and not to be built
+
+- **Multiple driver stint timers** (in the first brief; dropped by Nikhil on 2026-12-31 as
+  no longer relevant). Driver rotation, handoffs and team totals are not planned.
+- **Tyre pressure** (Mower, 2026-12-28). The game does not send it; the only pressures in
+  the telemetry are the engine's oil and boost. Any figure shown would be made up. Tyre surface
+  temperature, which it does send, is on the dashboard and in the traces.
 
 ## Open questions
 

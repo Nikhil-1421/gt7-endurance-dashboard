@@ -61,7 +61,8 @@ def test_sector_counts_come_from_calibration_first_and_the_table_second():
     tracks = {t.name: t for t in catalog.tracks().values()}
     calibrated = [t for t in tracks.values() if t.sectors_from == catalog.CALIBRATED]
     listed = [t for t in tracks.values() if t.sectors_from == catalog.LISTED]
-    assert (len(calibrated), len(listed)) == (len(SectorMap.load()), 48)
+    # the 48 of his first table and the 39 he filled in on the sheet
+    assert (len(calibrated), len(listed)) == (len(SectorMap.load()), 87)
     # every calibrated layout carries the count the game showed on its calibration lap
     for track in SectorMap.load():
         assert (tracks[track.name].sectors, tracks[track.name].sectors_from) == (
@@ -69,9 +70,11 @@ def test_sector_counts_come_from_calibration_first_and_the_table_second():
     assert (tracks["Nurburgring 24h"].sectors, tracks["Nurburgring 24h"].sectors_from) == (
         16, catalog.LISTED)
     assert tracks["Suzuka Circuit"].sectors == sector_capture.sector_count("Suzuka Circuit")[0] == 4
-    # most layouts have three, but nobody has counted this one, so it claims nothing
     assert (tracks["Fuji International Speedway"].sectors,
-            tracks["Fuji International Speedway"].sectors_from) == (None, None)
+            tracks["Fuji International Speedway"].sectors_from) == (3, catalog.LISTED)
+    # most layouts have three, but nobody has counted this one, so it claims nothing
+    assert (tracks["Special Stage Route X 400"].sectors,
+            tracks["Special Stage Route X 400"].sectors_from) == (None, None)
 
 
 def test_a_database_is_assembled_from_the_source_tables():

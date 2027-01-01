@@ -1,0 +1,134 @@
+id,track,layout,rain,earliest,latest,sectors
+152,Autodromo de Interlagos,Full Course,No,Early Dawn,Twilight,3
+356,Blue Moon Bay Speedway,Oval,No,Dawn,Night,2
+449,Blue Moon Bay Speedway,Oval Reverse,No,Dawn,Night,2
+820,Blue Moon Bay Speedway,Infield A,No,Dawn,Night,3
+822,Blue Moon Bay Speedway,Infield A Reverse,No,Dawn,Night,3
+819,Blue Moon Bay Speedway,Infield B,No,Dawn,Night,2
+823,Blue Moon Bay Speedway,Infield B Reverse,No,Dawn,Night,2
+2004,Circuit Gilles-Villeneuve,Full Course,No,Early Morning,Twilight,3
+372,Colorado Springs,Lake,No,Early Dawn,Midnight,3
+600,Colorado Springs,Lake Reverse,No,Early Dawn,Midnight,3
+4,Daytona,Tri-Oval,No,Early Dawn,Midnight,3
+1163,Daytona,Road Course,No,Early Dawn,Midnight,5
+353,Fisherman's Ranch,Full Course,No,Early Morning,Twilight,5
+443,Fisherman's Ranch,Reverse,No,Early Morning,Twilight,5
+1292,Grand Valley,Highway 1,No,Sunrise,Night,3
+1293,Grand Valley,Highway 1 Reverse,No,Sunrise,Night,3
+1299,Grand Valley,South,No,Sunrise,Night,3
+1300,Grand Valley,South Reverse,No,Sunrise,Night,3
+41,Laguna Seca,Full Course,No,Early Morning,Twilight,3
+1309,Lake Louise,Long Track,No,Early Dawn,Night,3
+1318,Lake Louise,Long Track Reverse,No,Early Dawn,Night,3
+1308,Lake Louise,Short Track,No,Early Dawn,Night,2
+1317,Lake Louise,Short Track Reverse,No,Early Dawn,Night,2
+1273,Lake Louise,Tri-Oval,No,Early Dawn,Night,3
+1316,Lake Louise,Tri-Oval Reverse,No,Early Dawn,Night,3
+354,Northern Isle Speedway,Oval,No,Early Dawn,Midnight,2
+1007,Road Atlanta,Full Course,No,Early Dawn,Midnight,3
+1260,Special Stage Route X,Full Course,No,Early Dawn,Midnight,6
+1261,Special Stage Route X,400,No,Early Dawn,Midnight,
+1262,Special Stage Route X,1000,No,Early Dawn,Midnight,6
+1024,Trial Mountain,Full Course,No,Dawn,Night,3
+1034,Trial Mountain,Reverse,No,Dawn,Night,3
+1240,Watkins Glen,Long Course,No,Early Dawn,Night,4
+1264,Watkins Glen,Short Course,No,Early Dawn,Night,3
+122,Willow Springs,Big Willow,No,Early Morning,Night,3
+123,Willow Springs,Streets of Willow,No,Early Morning,Night,4
+598,Willow Springs,Streets of Willow Reverse,No,Early Morning,Night,4
+125,Willow Springs,Horse Thief Mile,No,Early Morning,Evening,2
+452,Willow Springs,Horse Thief Mile Reverse,No,Early Morning,Evening,2
+454,24 Heures du Mans,Full Course,Yes,Early Dawn,Midnight,7
+854,24 Heures du Mans,No Chicane,Yes,Early Dawn,Midnight,7
+358,Alsace,Village,No,Dawn,Night,3
+439,Alsace,Village Reverse,No,Dawn,Night,3
+1224,Alsace,Test Course,No,Dawn,Night,2
+1225,Alsace,Test Course Reverse,No,Dawn,Night,2
+365,Lago Maggiore,Full Course,No,Sunrise,Twilight,4
+602,Lago Maggiore,Full Course Reverse,No,Sunrise,Twilight,4
+1226,Lago Maggiore,East,No,Early Morning,Sunset,3
+1231,Lago Maggiore,East Reverse,No,Early Morning,Sunset,3
+1232,Lago Maggiore,West,No,Early Morning,Sunset,3
+1233,Lago Maggiore,West Reverse,No,Early Morning,Sunset,3
+793,Lago Maggiore,Centre,No,Sunrise,Sunset,2
+791,Lago Maggiore,Centre Reverse,No,Sunrise,Sunset,2
+795,Lago Maggiore,East End,No,Sunrise,Sunset,2
+790,Lago Maggiore,East End Reverse,No,Sunrise,Sunset,2
+792,Lago Maggiore,West End,No,Sunrise,Sunset,2
+794,Lago Maggiore,West End Reverse,No,Sunrise,Sunset,2
+469,Monza,Full Course,No,Early Morning,Sunset,3
+742,Monza,No Chicane,No,Early Morning,Sunset,3
+874,Barcelona-Catalunya,Grand Prix,No,Early Morning,Night,3
+1249,Barcelona-Catalunya,Grand Prix No Chicane,No,Early Morning,Night,3
+1250,Barcelona-Catalunya,National,No,Early Morning,Night,2
+1265,Barcelona-Catalunya,Rallycross,No,Early Morning,Night,2
+119,Brands Hatch,Grand Prix,No,Early Morning,Sunset,5
+346,Brands Hatch,Indy,No,Early Morning,Sunset,3
+51,Deep Forest Raceway,Full Course,No,Dawn,Night,3
+747,Deep Forest Raceway,Reverse,No,Dawn,Night,3
+363,Dragon Trail,Seaside,No,Sunrise,Night,3
+601,Dragon Trail,Seaside Reverse,No,Sunrise,Night,3
+847,Dragon Trail,Gardens,Yes,Sunrise,Night,3
+853,Dragon Trail,Gardens Reverse,Yes,Sunrise,Night,3
+2001,Eiger Nordwand,Full Course,No,Dawn,Night,4
+2002,Eiger Nordwand,Reverse,No,Dawn,Night,4
+154,Goodwood,Full Course,No,Early Morning,Sunset,3
+349,Nürburgring,Grand Prix,Yes,Early Morning,Sunset,4
+1248,Nürburgring,Sprint,Yes,Early Morning,Sunset,3
+95,Nürburgring,Nordschleife,Yes,Sunrise,Twilight,12
+347,Nürburgring,Nordschleife Tourist,Yes,Sunrise,Twilight,12
+1247,Nürburgring,Endurance,Yes,Sunrise,Twilight,15
+348,Nürburgring,24h,Yes,Early Dawn,Midnight,16
+470,Red Bull Ring,Full Course,Yes,Dawn,Night,3
+846,Red Bull Ring,Short Track,Yes,Dawn,Night,2
+825,Sainte-Croix,A,No,Sunrise,Night,6
+826,Sainte-Croix,A Reverse,No,Sunrise,Night,6
+827,Sainte-Croix,B,No,Sunrise,Night,5
+828,Sainte-Croix,B Reverse,No,Sunrise,Night,5
+829,Sainte-Croix,C,No,Sunrise,Night,6
+830,Sainte-Croix,C Reverse,No,Sunrise,Night,6
+921,Sardegna - Road Track,A,No,Early Morning,Sunset,3
+922,Sardegna - Road Track,A Reverse,No,Early Morning,Sunset,3
+841,Sardegna - Road Track,B,No,Early Morning,Sunset,3
+839,Sardegna - Road Track,B Reverse,No,Early Morning,Sunset,3
+843,Sardegna - Road Track,C,No,Early Morning,Sunset,2
+838,Sardegna - Road Track,C Reverse,No,Early Morning,Sunset,2
+453,Sardegna - Windmills,Full Course,No,Dawn,Night,4
+599,Sardegna - Windmills,Reverse,No,Dawn,Night,4
+462,Spa-Francorchamps,Full Course,Yes,Early Morning,Evening,3
+1269,Spa-Francorchamps,24h Layout,Yes,Early Dawn,Midnight,3
+2003,Yas Marina,Full Course,No,Early Dawn,Midnight,3
+896,Autopolis,Full Course,Yes,Dawn,Night,3
+898,Autopolis,Short Course,Yes,Dawn,Night,3
+90002,Autumn Ring,Full Course,No,Early Morning,Sunset,3
+90003,Autumn Ring,Reverse,No,Early Morning,Sunset,3
+90004,Autumn Ring,Mini,No,Early Morning,Sunset,3
+90005,Autumn Ring,Mini Reverse,No,Early Morning,Sunset,3
+90006,Autumn Ring,East,No,Early Morning,Sunset,4
+90007,Autumn Ring,East Reverse,No,Early Morning,Sunset,4
+90008,Autumn Ring,West,No,Early Morning,Sunset,4
+90009,Autumn Ring,West Reverse,No,Early Morning,Sunset,4
+90010,Autumn Ring,Grand Prix,No,Early Morning,Sunset,5
+90011,Autumn Ring,Grand Prix Reverse,No,Early Morning,Sunset,5
+357,Broad Bean Raceway,Full Course,No,Dawn,Night,2
+444,Broad Bean Raceway,Reverse,No,Dawn,Night,2
+16,Fuji,Full Course,Yes,Early Morning,Sunset,3
+837,Fuji,Short,Yes,Early Morning,Sunset,3
+11,High Speed Ring,Full Course,Yes,Sunrise,Twilight,3
+1069,High Speed Ring,Reverse,Yes,Sunrise,Twilight,3
+376,Kyoto Driving Park,Yamagiwa,No,Dawn,Night,4
+613,Kyoto Driving Park,Yamagiwa Reverse,No,Dawn,Night,4
+440,Kyoto Driving Park,Miyabi,No,Dawn,Night,3
+776,Kyoto Driving Park,Yamagiwa + Miyabi,No,Dawn,Night,7
+777,Kyoto Driving Park,Yamagiwa + Miyabi Reverse,No,Dawn,Night,7
+116,Mount Panorama,Full Course,No,Early Dawn,Midnight,4
+90001,SUGO,Full Course,Yes,Early Morning,Sunset,4
+10,Suzuka,Full Course,Yes,Sunrise,Night,4
+442,Suzuka,East Course,Yes,Sunrise,Night,4
+351,Tokyo Expressway,Central Clockwise,Yes,Early Dawn,Midnight,4
+450,Tokyo Expressway,Central Counterclockwise,Yes,Early Dawn,Midnight,4
+361,Tokyo Expressway,East Clockwise,Yes,Early Dawn,Midnight,5
+451,Tokyo Expressway,East Counterclockwise,Yes,Early Dawn,Midnight,5
+362,Tokyo Expressway,South Clockwise,No,Early Dawn,Midnight,3
+915,Tokyo Expressway,South Counterclockwise,No,Early Dawn,Midnight,3
+471,Tsukuba,Full Course,Yes,Dawn,Twilight,3

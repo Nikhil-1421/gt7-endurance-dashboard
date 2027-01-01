@@ -22,8 +22,8 @@ from pathlib import Path
 FORMAT = 1
 # the car groups as the game names them
 GROUPS = {"1": "Gr.1", "2": "Gr.2", "3": "Gr.3", "4": "Gr.4", "B": "Gr.B", "X": "Gr.X", "N": "N"}
-# how many sectors a layout has: from a calibration lap, or from nikhil's table of the
-# layouts that do not have three
+# how many sectors a layout has: from a calibration lap, or from nikhil's tables: the one of
+# the layouts that do not have three, and his sheet with a row for every layout
 CALIBRATED, LISTED = "calibrated", "listed"
 
 _override: Path | None = None
@@ -61,6 +61,11 @@ class Track:
     # None when nobody has counted them: most layouts have three, but that is an assumption
     sectors: int | None = None
     sectors_from: str | None = None
+    # what a lobby here offers: whether it can rain, and the first and last of the game's
+    # named times of day. None where nobody has said
+    rain: bool | None = None
+    earliest: str | None = None
+    latest: str | None = None
 
 
 @dataclass(frozen=True)
@@ -160,7 +165,8 @@ def tracks() -> dict[int, Track]:
             venue=row.get("venue"), country=row.get("country"), category=row.get("category"),
             reverse=bool(row.get("reverse")), oval=bool(row.get("oval")),
             corners=row.get("corners"), sectors=row.get("sectors"),
-            sectors_from=row.get("sectors_from"))
+            sectors_from=row.get("sectors_from"), rain=row.get("rain"),
+            earliest=row.get("earliest"), latest=row.get("latest"))
         for row in database()["tracks"]
     }
 
