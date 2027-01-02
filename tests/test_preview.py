@@ -22,7 +22,7 @@ def test_the_preview_is_the_page_with_its_screens_named(tmp_path):
     assert all(f'html[data-look="{look}"]' in page and f'data-look="{look}"' not in app
                for look, _ in preview.LOOKS if look)
     # and each way of drawing the name has its rule
-    assert 'id="pv-word"' in page and "#pv-word .streaks i" in page
+    assert '<svg id="pv-word"' in page and page.count("<path d=\"M") >= sum(len(tips) for _, tips in preview.SHEAVES)
     assert '<script>window.GT7_PREVIEW = "preview-data.json";</script>' in page
     assert f"<title>{preview.TITLE}</title>" in page and 'name="claude:search"' in page
     assert len(preview.SEARCH) < 600
