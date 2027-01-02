@@ -76,6 +76,11 @@ itself** and type the console's address.
 
 ## A newer download
 
+When a newer release is out the app says so, at the top of the dashboard and in its small
+window, within a day of it being published. **Download** on that bar fetches the zip for
+your computer; unzip it and open it as below. **Later** puts the bar away until the release
+after.
+
 Each download says which release it is: on the start screen, at the foot of the
 dashboard and in the app's small window (`v0.3.0-b3`, say). On Windows, press **Extract
 all** on the zip first and run the app from the extracted folder, not from inside the
@@ -94,8 +99,10 @@ its small window or from Task Manager, before the newer is opened again.
   a timed race with time left carries on however long it was.
 - Sessions and recordings are kept on your computer, in *GT7 Endurance Tracker* under
   `~/Library/Application Support` on a Mac and under `%APPDATA%` on Windows.
-- Once a day the app asks GitHub whether there is a newer list of cars and tracks. It
-  sends nothing about you or your sessions.
+- Once a day the app asks GitHub whether there is a newer list of cars and tracks, and
+  whether a newer release of the app is out. It sends nothing about you or your sessions.
+  A newer list is taken by itself. A newer release is only said, at the top of the page
+  and in the small window, with its download.
 - If the track is not recognised after the first lap, pick it from the list that appears
   at the top of the dashboard.
 - Only one PlayStation is followed at a time.

@@ -274,3 +274,122 @@ def test_the_tracker_lists_the_tracks_for_the_dashboard_to_offer(tmp_path, monke
     assert [t["name"] for t in le_mans] == ["24 Heures du Mans Racing Circuit",
                                             "24 Heures du Mans Racing Circuit No Chicane"]
     assert le_mans[0]["sectors"] == 7
+
+
+# a newer release of the app
+
+RELEASES = json.loads((Path(__file__).parent / "fixtures" / "github-releases.json").read_text())
+
+
+class Listed:
+    """github's answer to the question of which releases there are."""
+
+    def __init__(self, listed):
+        self.raw, self.asked = json.dumps(listed).encode(), []
+
+    def __call__(self, request, timeout=None):
+        self.asked.append((request.full_url, dict(request.header_items())))
+        return self
+
+    def read(self, limit=-1):
+        return self.raw[:limit] if limit >= 0 else self.raw
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *failure):
+        return False
+
+
+def test_githubs_list_of_releases_is_read_as_published():
+    read = updates.releases_read(RELEASES)
+    # as github lists them, which is not the order they were published in
+    assert [r["tag"] for r in read][:7] == ["v0.3.0-b15", "v0.3.0-b14", "v0.3.0-b13", "v0.3.0-b9",
+                                           "v0.3.0-b8", "v0.3.0-b12", "v0.3.0-b11"]
+    newest = read[0]
+    assert newest["page"] == "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/tag/v0.3.0-b15"
+    assert newest["downloads"] == {
+        name: f"https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-b15/{name}"
+        for name in ("GT7-Endurance-Tracker-macOS.zip", "GT7-Endurance-Tracker-Windows.zip")}
+    # nothing is kept of what is not as expected, and no link that leads anywhere else
+    base = {"tag_name": "v9", "published_at": "2027-02-01T00:00:00Z", "draft": False, "prerelease": False,
+            "html_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/tag/v9", "assets": []}
+    elsewhere = {"name": "GT7-Endurance-Tracker-macOS.zip", "state": "uploaded",
+                 "browser_download_url": "https://example.com/GT7-Endurance-Tracker-macOS.zip"}
+    assert updates.releases_read([
+        {**base, "draft": True}, {**base, "prerelease": True}, {**base, "tag_name": 9},
+        {**base, "published_at": "soon"}, {**base, "html_url": "https://example.com/v9"},
+        "v9", None]) == []
+    assert updates.releases_read([{**base, "assets": [elsewhere, "zip", {"name": 4}]}])[0]["downloads"] == {}
+    assert updates.releases_read({"message": "rate limit exceeded"}) == []
+
+
+def test_a_release_published_after_this_one_is_the_newer_one():
+    read = updates.releases_read(RELEASES)
+    page = "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/"
+    assert updates.newer_release(read, "v0.3.0-b14", "darwin") == {
+        "tag": "v0.3.0-b15", "have": "v0.3.0-b14", "published": "2027-01-01T22:23:11+00:00",
+        "page": page + "tag/v0.3.0-b15", "file": "GT7-Endurance-Tracker-macOS.zip",
+        "download": page + "download/v0.3.0-b15/GT7-Endurance-Tracker-macOS.zip"}
+    assert updates.newer_release(read, "v0.2.0", "win32")["file"] == "GT7-Endurance-Tracker-Windows.zip"
+    # the newest release is told nothing, nor is an app that is no release
+    assert updates.newer_release(read, "v0.3.0-b15", "darwin") is None
+    assert updates.newer_release(read, "", "darwin") is None
+    assert updates.newer_release(read, "main", "darwin") is None
+    # tags do not sort: beta2 was published before b3, and b9 before b11
+    only = lambda *tags: [r for r in read if r["tag"] in tags]
+    assert updates.newer_release(only("v0.3.0-beta2", "v0.3.0-b3"), "v0.3.0-beta2", "darwin")["tag"] == "v0.3.0-b3"
+    assert updates.newer_release(only("v0.3.0-beta2", "v0.3.0-b3"), "v0.3.0-b3", "darwin") is None
+    assert updates.newer_release(only("v0.3.0-b9", "v0.3.0-b11"), "v0.3.0-b9", "darwin")["tag"] == "v0.3.0-b11"
+    # a computer there is no download for is shown the release's page
+    other = updates.newer_release(read, "v0.3.0-b14", "linux")
+    assert (other["tag"], other["download"], other["file"]) == ("v0.3.0-b15", None, None)
+
+
+def test_a_release_is_offered_once_its_download_is_there():
+    read = updates.releases_read(RELEASES)
+    # b15 as it is while the mac build is still running: only the windows download is attached
+    building = [{**r, "downloads": {k: v for k, v in r["downloads"].items() if "Windows" in k}}
+                if r["tag"] == "v0.3.0-b15" else r for r in read]
+    assert updates.newer_release(building, "v0.3.0-b13", "darwin")["tag"] == "v0.3.0-b14"
+    assert updates.newer_release(building, "v0.3.0-b14", "darwin") is None
+    assert updates.newer_release(building, "v0.3.0-b14", "win32")["tag"] == "v0.3.0-b15"
+    # a release too old to be listed any more is older than all that are, when the list was cut off
+    assert updates.newer_release(read, "v0.1.0", "darwin") is None
+    assert updates.newer_release(read, "v0.1.0", "darwin", all_listed=False)["tag"] == "v0.3.0-b15"
+    assert updates.newer_release(read, "main", "darwin", all_listed=False) is None
+
+
+def test_github_is_asked_once_a_day_and_the_answer_is_kept(tmp_path):
+    github = Listed(RELEASES)
+    found = updates.release_check(tmp_path, "v0.3.0-b14", "darwin", opener=github, now=1000.0)
+    assert found["tag"] == "v0.3.0-b15"
+    (url, headers), = github.asked
+    assert url == updates.RELEASES and headers["Accept"] == "application/vnd.github+json"
+    # within the day it is not asked again, and the notice is still there
+    assert updates.release_check(tmp_path, "v0.3.0-b14", "darwin", opener=github, now=4600.0) == found
+    assert len(github.asked) == 1
+    # once the newer release is the one running there is nothing to say
+    assert updates.release_check(tmp_path, "v0.3.0-b15", "darwin", opener=github, now=4600.0) is None
+    # a day on it is asked again; an app that is no release never asks
+    updates.release_check(tmp_path, "v0.3.0-b14", "darwin", opener=github, now=1000.0 + 90_000)
+    assert len(github.asked) == 2
+    assert updates.release_check(tmp_path, "", "darwin", opener=github, force=True) is None
+    assert len(github.asked) == 2
+
+
+def test_with_no_answer_from_github_what_was_kept_stands(tmp_path):
+    def unreachable(request, timeout=None):
+        raise OSError("no network")
+
+    assert updates.release_check(tmp_path, "v0.3.0-b14", "darwin", opener=unreachable, now=1000.0) is None
+    assert not (tmp_path / "releases.json").exists()
+    found = updates.release_check(tmp_path, "v0.3.0-b14", "darwin", opener=Listed(RELEASES), now=2000.0)
+    for answer in (unreachable, Listed({"message": "API rate limit exceeded"}), Listed("nonsense")):
+        assert updates.release_check(tmp_path, "v0.3.0-b14", "darwin", opener=answer,
+                                     now=2000.0 + 90_000) == found
+    # a kept file that is not what was written is as good as none
+    (tmp_path / "releases.json").write_text("[1, 2")
+    assert updates.release_check(tmp_path, "v0.3.0-b14", "darwin", opener=unreachable, now=3000.0) is None
+    (tmp_path / "releases.json").write_text(json.dumps({"asked": 3000.0, "releases": [{"tag": "v9"}]}))
+    assert updates.release_check(tmp_path, "v0.3.0-b14", "darwin", opener=unreachable, now=3001.0) is None

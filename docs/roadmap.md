@@ -54,7 +54,7 @@ download, sign in to, and share laps through.
 | 7 | Home page, history and replay, traces, and the clean race dashboard | built but for other drivers' laps online (with step 8), penalties, and the rest of the home page; the race page driven for 40 minutes on 2026-12-07; what to do at this stop (in b9) and the live delta against the session's best on the same compound (in b11) built on 2026-12-28 |
 | 8 | Accounts and shared laps | not started |
 | 9 | Phone, tablet and desktop apps | not started |
-| 10 | Before the race: settings kept, a plan, and the fastest strategy | added 2026-12-07; not started |
+| 10 | Before the race: settings kept, a plan, and the fastest strategy | added 2026-12-07; the race settings built 2027-01-01, on `next-steps`, tried in Chrome from a recording and not driven; the plan and the strategy not started |
 | 11 | The user guide and the demonstration | the guide built 2026-12-28, in the app with walkthroughs, in b13; the demonstration is mapped out once building is complete |
 | 12 | Car testing: several cars set against each other | added 2026-12-08; not started |
 | 13 | Session recaps and trace analysis, reworked | added 2026-12-08; made a complete rework, and put later, by Nikhil on 2026-12-28; to be planned with him; not started |
@@ -79,10 +79,11 @@ of 2026-12-07 (six points, from a 40-minute lobby race at Interlagos in the Niss
 R92CP on b6) and his request the next day for a user guide and a demonstration. The
 order is Claude's proposal; it is his to change.
 
-Where things stand on 2027-01-01: `main` and `next-steps` are at `f3c909a`, released as
-`v0.3.0-b14`, with items 1 to 6 below, the seven cars of update 1.73, and SUGO and Autumn
-Ring with a fix (see "New cars and tracks" under step 2). 945 tests pass; storage is schema
-17. The Start Here page is where a new chat begins.
+Where things stand on 2027-01-01: `main` is at `f3c909a`, released as `v0.3.0-b14`, with
+items 1 to 6 below, the seven cars of update 1.73, and SUGO and Autumn Ring with a fix (see
+"New cars and tracks" under step 2). `next-steps` is two commits ahead at `3281260`, with
+item 7, and waits to be merged as b15. 972 tests pass there; storage is schema 18 and the
+car and track database is revision 5. The Start Here page is where a new chat begins.
 
 1. **Built, in b8: a race started again, and the session clock did not start** (his point
    1). See "From the evening of 2026-12-07" under step 5.
@@ -102,11 +103,9 @@ Ring with a fix (see "New cars and tracks" under step 2). 945 tests pass; storag
    on 2026-12-28 from after everything else, because testers are asking for it now; it
    follows 5 because that changes the first screen it has to explain. Later items add
    their own pages to it, and comparing laps is left out of it until item 15 is done.
-7. **Race settings, fuller and kept** (point 3): weather, the time of day and the time
-   multiplier, a race's settings saved to use again, and the race's length set without
-   a keyboard. Step 10. The weather choices, the times of day, which tracks can have rain
-   and the multiplier's choices (x1 to x30) are all in hand, in the sheet described under
-   step 2, so nothing here waits on him.
+7. **Built on 2027-01-01, on `next-steps`: race settings, fuller and kept** (point 3):
+   weather, the time of day and the time multiplier, dry and wet laps kept apart, a race's
+   settings saved under a name, and the race's length set without a keyboard. Step 10.
 8. **A notice of a new release** (added 2026-12-31). The first part of step 16. It needs
    no developer account, and testers on old builds gain from it early.
 9. **New UI, branding and name** (added 2026-12-31). Step 15. Planned with him. Before the
@@ -199,9 +198,10 @@ Built on 2026-12-04:
   can be fetched. That has not been watched happening from an installed app.
 - When the track is not recognised after the first lap, the dashboard offers the whole
   list, grouped by venue.
-- Sector counts are in the database for 93 of the 133 layouts: 45 from calibration laps
-  and 48 from Nikhil's table. The other 40 have none recorded; three is assumed when one
-  of them is calibrated.
+- Sector counts are in the database for 132 of the 133 layouts (revision 5, 2027-01-01):
+  45 from calibration laps, 48 from Nikhil's first table and 39 that he filled in on the
+  sheet. Only Special Stage Route X 400 has none: the game shows no separate layouts
+  there, so he filled in the row for 1000 (six, as the full course has).
 
 New cars and tracks (asked for by Nikhil on 2026-12-28):
 
@@ -223,7 +223,11 @@ New cars and tracks (asked for by Nikhil on 2026-12-28):
 - **The sheet**: "GT7 Endurance Tracker: tracks, cars and race settings",
   https://docs.google.com/spreadsheets/d/1K3eEsJE_nJu-9LW4XDL5w3M9gaZkqDt08z6StIne46s/edit
   "Every track" has one row for each layout: rain, earliest and latest time of day, sectors.
-  What is left on it is the sectors of 40 layouts. Rain was checked on 2026-12-31 against
+  He filled in the sectors on 2027-01-01, all but Special Stage Route X 400. The tab is
+  kept in the repository as `tools/every_track.csv`, each row with the layout's id, and
+  the build puts rain, the two times of day and the sector counts on every layout
+  (revision 5). Where his sheet and a calibration lap both give a sector count, they
+  agree on every layout. Rain was checked on 2026-12-31 against
   the source's own flag (`NoRain` in `course.csv`) and agrees on all 122 of its layouts, so
   step 10 can take rain from there. The source also has clock limits for each layout
   (`MinTime`, `MaxTime`); they do not map onto the game's named times of day, so those come
@@ -1025,8 +1029,45 @@ appears by then.
 
 ### 10. Before the race: settings kept, a plan, and the fastest strategy
 
-Added by Nikhil on 2026-12-07 (points 3, 4 and 6 of his note). Not started. Three
-parts, each of use without the next, built in this order.
+Added by Nikhil on 2026-12-07 (points 3, 4 and 6 of his note). Three parts, each of use
+without the next, built in this order. The first was built on 2027-01-01; the other two
+are not started.
+
+**Built on 2027-01-01** (`tracking/weather.py`, `tracking/settings.py`, `saved_settings`
+in the store, on `next-steps`), as planned below but where it says otherwise:
+
+- **The settings.** Weather selection method, the preset value or the custom blocks, equal
+  conditions, the time of day and the time multiplier (x1 to x30) are race settings,
+  checked against the game's lists. At a track that has been named the form lists only
+  what the layout offers. What is entered against the database (rain at a track listed
+  as having none, a time outside its day) is said on the page and not refused: the
+  database may be the one that is wrong.
+- **Dry and wet.** Rain (R01 to R08) makes the track wet and anything else dry, from the
+  lap in progress when it is entered. With custom weather in a race the track follows the
+  blocks on the race clock, from the first lap begun in a block that changes it; laps with
+  no race on are under the first block. A line above the dashboard shows the weather in
+  force, the block and what comes next, and **dry** and **wet** to say otherwise; what is
+  said stands until the weather entered next goes from dry to rain or back.
+- **Kept apart.** Once dry or wet has been said: the lap to beat is one on the same
+  compound on a track like it; the projection's pace is of laps on a track like it when
+  there are any; practice has a row for each; a race is offered practice stints from a
+  track like its own (stints from before either was said are not taken to be either); a
+  wet lap is marked in the lap list. One dry value against another separates nothing.
+  Not done: the figures on the opening page and in Sessions still take a track and car's
+  laps together.
+- **Saved settings.** Kept by the tracker under a name (storage schema 18), with the laps
+  a set lasts, the race's length and the track and car where known. Picked on the start
+  form they fill it in; a session being followed is given them whole, and the race's
+  length where the game has said none and none was typed; a session that began by itself
+  offers them by name. Given to a warm-up, the length waits for the race that follows.
+- **The length without a keyboard.** The usual lengths a tap each and a minus and a plus
+  on hours, minutes and laps on the start form; the lengths offered, in minutes, where a
+  running race asks how long it is.
+- Tried in Chrome by playing the race of 2026-12-07 into the app; the eight-hour simulated
+  race passes. Not driven, and no wet race has been recorded.
+- **Waiting on his word:** the names of the times of day between Early Morning and Evening
+  (taken as Late Morning and Afternoon) and that Evening comes before Sunset; whether a
+  block of custom weather is five minutes of the race whatever the time multiplier.
 
 Race settings, fuller and kept (point 3):
 
@@ -1039,9 +1080,11 @@ Race settings, fuller and kept (point 3):
   - **Weather selection method**: preset weather (one value from the list below), or
     custom weather (blocks of five minutes each, for timed races).
   - **Equal conditions**: on or off. Offered only with preset weather.
-  - **Time of day**: varies by track. His list is to come.
+  - **Time of day**: varies by track. The earliest and latest for each layout are in his
+    sheet, and since 2027-01-01 in the database.
   - **The weather values**, read from his two recordings of the game's list. Which
-    are offered varies by whether the track can have rain. His list is to come.
+    are offered varies by whether the track can have rain, which is in the sheet and the
+    database too.
     - Sunny: S01 Dry, Cloudless and Pleasant · S02 Dry and Pleasant with a Few Clouds
       · S03 Dry, Cloudy and Pleasant · S04 Dry, Cloudy and Sunny · S05 Misty,
       Cloudless and Sunny · S06 Humid, Cloudless and Pleasant · S07 Humid and Pleasant

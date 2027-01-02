@@ -346,6 +346,20 @@ keeps a lap and stops it counting towards anything. A lap with all four wheels o
 tagged **off track**: it stays in the averages and is not taken as your best, unless you press
 **Allow as best**.
 
+## A newer release
+
+<!-- about: update-bar update-get update-notes update-later -->
+### A newer release is out
+
+Once a day the app asks GitHub whether a newer release has been published, and says so in a
+bar at the top of the page, in its small window and beside the version at the foot of the
+page. It installs nothing itself. **Download** fetches the download for your computer: unzip
+it and open it, and it takes the place of the one that is running, with your sessions, your
+settings and a session under way all kept. **What changed** opens the release's page.
+**Later** puts the bar away until a still newer release; the line at the foot stays. The bar
+keeps out of the way while a race is running. Nothing about you or your sessions is sent:
+it is one request for the public list of releases.
+
 ## Dry and wet
 
 <!-- about: track-row -->

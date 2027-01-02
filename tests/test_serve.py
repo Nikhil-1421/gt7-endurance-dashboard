@@ -343,3 +343,15 @@ def test_serve_runs_a_session_from_commands_and_reports_state(tmp_path):
         assert final.close() == 0
     finally:
         final.process.kill()
+
+
+def test_a_newer_release_is_told_to_open_pages_and_to_later_ones(tmp_path):
+    from test_game_modes import rig
+    server, said, send, time = rig(tmp_path)
+    assert server.hello()["update"] is None
+    newer = {"tag": "v0.3.0-b16", "have": "v0.3.0-b15", "published": "2027-01-09T20:00:00+00:00",
+             "page": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/tag/v0.3.0-b16",
+             "download": None, "file": None}
+    server.newer_release(newer)
+    assert said[-1] == {"type": "update", "update": newer}
+    assert server.hello()["update"] == newer

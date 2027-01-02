@@ -939,6 +939,23 @@ not missing a tenth or more of its cars or tracks.
 This works because the repository is public: the file on `main` can be fetched without
 signing in. A sector map is part of the program and comes with a release.
 
+**How a new release reaches people.** A download asks GitHub, the same once a day, for the
+repository's list of releases (`release_check` in `updates.py`), and when one was published
+after the release it was built as, says so: a bar at the top of the page with the download
+for this computer and the release's page, a line in the small window, and a line beside the
+version at the foot of the page. Nothing is installed by the app. Opening the newer
+download closes the running one and takes its place, as before.
+
+- Newer means published later. Tags do not sort: `beta2` came between `b3` and `b4`.
+- A release counts once the download for this kind of computer is attached, so one still
+  being built, or whose build failed, is not offered.
+- What was learned is kept in the data folder (`releases.json`), so the notice is there on
+  every start until the newer release is the one running, with or without a network.
+- Links are passed to the page only when they lead to this repository on GitHub.
+- The bar keeps away while a race is running. **Later** puts it away until a still newer
+  release.
+- An app run from source, or built by hand from a branch, is no release and is told nothing.
+
 ## The game's sectors
 
 GT7 sends no sector times and no distance round the lap. `src/gt7endurance/sectors/`
@@ -1109,7 +1126,7 @@ src/gt7endurance/web/
 calibration/        the 45 laps the sector map was built from
 packaging/          pyinstaller recipe, a check for built apps, and what records the
                     walkthroughs' moments
-tests/              972 tests and an eight-hour simulated race, fixtures (including a
+tests/              978 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why

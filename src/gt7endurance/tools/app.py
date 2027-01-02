@@ -19,7 +19,7 @@ settings, all optional, as environment variables:
     GT7_DATA_DIR     keep the data somewhere else
     GT7_PORT         the port the dashboard is served on (8378)
     GT7_NO_BROWSER   set to 1 to not open the browser
-    GT7_NO_UPDATE    set to 1 to not ask for a newer car and track list
+    GT7_NO_UPDATE    set to 1 to not ask for a newer car and track list or a newer release
     GT7_NO_WINDOW    set to 1 to run without the small status window
     GT7_BY_HAND      set to 1 to start every session from the page, with nothing found
                      or followed by itself
@@ -149,15 +149,20 @@ class App:
             self._loop.call_soon_threadsafe(self._stop.set)
             self._thread.join(STOP_TIMEOUT_S)
 
-    def update_catalog(self) -> None:
-        """ask, in the background, whether there is a newer car and track database."""
+    def ask_for_updates(self) -> None:
+        """ask, in the background, whether there is a newer car and track database, and
+        whether a newer release of the app is out. the first is taken; the second is only
+        said, on the page and in the small window."""
         def ask() -> None:
             outcome, detail = updates.check(self.folder)
             if outcome == updates.UPDATED and self._loop is not None and self.tracker is not None:
                 self._loop.call_soon_threadsafe(self.tracker.emit, {
                     "type": "notice", "message": f"car and track list updated to {detail}"})
+            newer = updates.release_check(self.folder, __build__)
+            if newer is not None and self._loop is not None and self.tracker is not None:
+                self._loop.call_soon_threadsafe(self.tracker.newer_release, newer)
 
-        threading.Thread(target=ask, name="catalog-update", daemon=True).start()
+        threading.Thread(target=ask, name="updates", daemon=True).start()
 
     def status(self) -> str:
         state = self.tracker.last_state if self.tracker is not None else None
@@ -167,6 +172,11 @@ class App:
         link = {"connected": "receiving telemetry", "waiting": "waiting for the PS5",
                 "stale": "telemetry interrupted", "disconnected": "no telemetry"}
         return f"Session running: {link.get(state['link']['status'], state['link']['status'])}"
+
+    def newer(self) -> str:
+        """a line for the small window when a newer release is out, or nothing."""
+        update = None if self.tracker is None else self.tracker.update
+        return "" if update is None else f"{update['tag']} is out: see the dashboard"
 
     def _run(self) -> None:
         try:
@@ -230,14 +240,18 @@ def show_window(app: App) -> bool:
               padx=10, pady=4, highlightbackground=background).grid(row=0, column=0, padx=6)
     tk.Button(buttons, text="Quit", command=root.destroy, padx=10, pady=4,
               highlightbackground=background).grid(row=0, column=1, padx=6)
-    tk.Label(root, text="A running session is kept when you quit, and carries on next time.",
-             bg=background, fg=dim, font=("Helvetica", 10)).pack(pady=(12, 0))
+    kept = "A running session is kept when you quit, and carries on next time."
+    foot = tk.Label(root, text=kept, bg=background, fg=dim, font=("Helvetica", 10))
+    foot.pack(pady=(12, 0))
 
     def refresh() -> None:
         if app.quit_asked.is_set():
             root.destroy()
             return
         status.config(text=app.status())
+        # a newer release is said here too, for whoever has the page closed
+        newer = app.newer()
+        foot.config(text=newer or kept, fg=text if newer else dim)
         root.after(500, refresh)
 
     refresh()
@@ -279,7 +293,7 @@ def main() -> None:
     say(f"{NAME} {__version__}{' ' + __build__ if __build__ else ''}\ndashboard: {app.url}\ndata: {folder}\n"
         f"cars and tracks: revision {catalog.revision()}")
     if os.environ.get("GT7_NO_UPDATE") != "1":
-        app.update_catalog()
+        app.ask_for_updates()
     if open_browser:
         webbrowser.open(app.url)
     try:

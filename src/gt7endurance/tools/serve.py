@@ -349,8 +349,16 @@ class Server:
         # finds the console and makes sessions with nothing pressed; None when driven by
         # commands alone
         self.follower = Follower(self, self.database.parent / "console.json") if by_itself else None
+        # a newer release of the app than this one, once the app has learned of one
+        self.update: dict | None = None
 
     # lifecycle
+
+    def newer_release(self, newer: dict | None) -> None:
+        """a newer release of the app is out: pages open now are told, and later ones in
+        their hello."""
+        self.update = newer
+        self.emit({"type": "update", "update": newer})
 
     def hello(self) -> dict:
         """what a newly connected dashboard is told first: is a session still running?
@@ -366,6 +374,8 @@ class Server:
             "version": __version__,
             "build": __build__,
             "catalog": catalog.revision(),
+            # a newer release of the app, when the daily question found one (updates.py)
+            "update": self.update,
             "share_port": self.share.port,
             # where the telemetry is being taken from, when a session is being followed
             "listening": self.listening_to(),

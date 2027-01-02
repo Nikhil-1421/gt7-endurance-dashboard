@@ -354,8 +354,10 @@ button.pick:disabled { opacity: 0.3; cursor: default; }
 #rules-required { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0; align-items: center; }
 .estimate::before { content: "~"; color: var(--dim); margin-right: 1px; }
 .stale-data .value, .stale-data #time-left, .stale-data .tyre b { opacity: 0.55; }
-#offer, #last-settings { padding: 8px 18px; border-bottom: 1px solid var(--line); background: var(--panel); display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
-#offer b, #last-settings b { font-weight: 600; }
+#offer, #last-settings, #update-bar { padding: 8px 18px; border-bottom: 1px solid var(--line); background: var(--panel); display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+#offer b, #last-settings b, #update-bar b { font-weight: 600; }
+#update-bar { border-left: 3px solid var(--good, #3ecf8e); }
+.update-line { color: var(--ink); }
 .modes { display: flex; gap: 6px; }
 .modes button { padding: 6px 14px; }
 .modes button[aria-pressed="true"] { background: var(--ink); color: #14161b; border-color: var(--ink); font-weight: 600; }
@@ -646,6 +648,7 @@ body.pointing, body.pointing * { cursor: help !important; }
 <div id="track-pick" class="hidden"><span id="track-pick-text"></span><span class="row" id="track-pick-buttons"></span></div>
 <div id="offer" class="hidden"><span id="offer-text"></span><span class="row" id="offer-actions"></span></div>
 <div id="last-settings" class="offer hidden"><span id="ls-text"></span><span class="row" id="ls-actions"></span></div>
+<div id="update-bar" class="hidden"><span id="update-text"></span><span class="row"><button class="primary small" type="button" id="update-get">Download</button><button class="small" type="button" id="update-notes">What changed</button><button class="small" type="button" id="update-later">Later</button></span></div>
 <div id="banner" class="hidden"><span id="banner-text"></span><span class="row" id="banner-actions"></span></div>
 
 <main>
@@ -2705,6 +2708,27 @@ function renderTrack(state) {
     : weather.now ? "From the weather entered. Tap if the track is not that." : "As you said.";
 }
 
+// a newer release of the app is out. the tracker asks github once a day and only says so: the
+// driver fetches the download, and opening it takes this one's place with everything kept.
+// the bar stays away while a race is running, and once put off, until a still newer release
+function renderUpdate() {
+  const update = app.update;
+  const racing = app.state && !app.sample && app.state.session.status === "running" && app.state.session.mode === "race" && !app.state.session.warm_up;
+  const show = Boolean(update) && !racing && store.get("update-later", "") !== update.tag;
+  $("update-bar").classList.toggle("hidden", !show);
+  const line = update ? `${update.tag} is out. ` : "";
+  for (const id of ["w-build", "build-note"]) if (app.buildLine) $(id).textContent = `${app.buildLine}${line ? `. ${line.trim()}` : ""}`;
+  if (!show) return;
+  $("update-text").replaceChildren(el("b", "", `${update.tag} is out. `), document.createTextNode(
+    `You have ${update.have}. ${update.download ? "Download it and open it: it takes this one's place, and your sessions and settings are kept." : "There is no download for this computer: the release's page has what there is."}`));
+  $("update-get").classList.toggle("hidden", !update.download);
+  $("update-get").textContent = update.file?.includes("macOS") ? "Download for Mac" : update.file?.includes("Windows") ? "Download for Windows" : "Download";
+}
+function openOutside(link) {
+  // only ever this repository's pages on github, which is all the tracker passes on
+  if (typeof link === "string" && link.startsWith("https://github.com/")) window.open(link, "_blank", "noopener");
+}
+
 // a session that began by itself knows nothing of the race's settings. the ones entered last,
 // kept on this device, are offered and never taken unasked
 function renderLastSettings(state) {
@@ -2824,6 +2848,7 @@ function render() {
   renderOffer(state);
   renderLastSettings(state);
   renderTrack(state);
+  renderUpdate();
   $("kind-row").classList.toggle("hidden", !session.warm_up || Boolean(app.sample) || session.status !== "running");
   for (const button of $("kind-picks").children) button.setAttribute("aria-pressed", String(button.dataset.as === (session.named || "")));
   // the race is followed by itself from laps with no race on: there is nothing to hand over
@@ -3198,6 +3223,7 @@ function onMessage(message) {
     // no session is being followed; one that was here has gone
     if (app.state && !app.sample) app.state = null;
     renderWatching(message);
+    renderUpdate();
   } else if (message.type === "live") {
     // between states, ten times a second
     if (app.state?.delta) showBehind(message.behind_ms);
@@ -3205,8 +3231,12 @@ function onMessage(message) {
   } else if (message.type === "saved") {
     app.saved = message.saved;
     drawSaved();
+  } else if (message.type === "update") {
+    app.update = message.update;
+    renderUpdate();
   } else if (message.type === "hello") {
     if (message.saved) { app.saved = message.saved; drawSaved(); }
+    if ("update" in message) { app.update = message.update; renderUpdate(); }
     const handler = app.onNextHello || onHello;
     app.onNextHello = null;
     // a tracker already following a session says where from: a page with no memory of the
@@ -3669,6 +3699,9 @@ $("set-weather-method").onchange = () => {
 };
 $("set-block-add").onclick = () => { if (form.blocks.length < 288) form.blocks.push(form.blocks[form.blocks.length - 1] || "S01"); drawWeatherForm(); $("set-blocks").scrollTop = $("set-blocks").scrollHeight; };
 $("set-block-less").onclick = () => { form.blocks.pop(); drawWeatherForm(); };
+$("update-get").onclick = () => openOutside(app.update?.download);
+$("update-notes").onclick = () => openOutside(app.update?.page);
+$("update-later").onclick = () => { if (app.update) store.set("update-later", app.update.tag); renderUpdate(); };
 $("saved-pick").onchange = pickSaved;
 $("saved-keep").onclick = keepSaved;
 $("saved-drop").onclick = dropSaved;
@@ -5002,7 +5035,9 @@ if (desktop?.local) $("folder-field").classList.add("hidden");
 // which download is serving this page: said on the start screen and at the foot of the dashboard
 if (desktop?.local) fetch("/ping").then((answer) => answer.json()).then((said) => {
   app.build = said.build || `version ${said.version}`;
-  $("w-build").textContent = $("build-note").textContent = `GT7 Endurance Tracker ${said.build ? `${said.build} (version ${said.version})` : `version ${said.version}, run from source`}`;
+  app.buildLine = `GT7 Endurance Tracker ${said.build ? `${said.build} (version ${said.version})` : `version ${said.version}, run from source`}`;
+  $("w-build").textContent = $("build-note").textContent = app.buildLine;
+  renderUpdate();
 }).catch(() => {});
 if (desktop?.fs) {
   desktop.app.dock.setIcon(drawIcon()).catch(() => {});

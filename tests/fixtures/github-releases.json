@@ -1,0 +1,338 @@
+[
+ {
+  "tag_name": "v0.3.0-b15",
+  "name": "v0.3.0-b15",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2027-01-01T22:06:33Z",
+  "published_at": "2027-01-01T22:23:11Z",
+  "html_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/tag/v0.3.0-b15",
+  "body": "**Full Changelog**: https://github.com/Nikhil-1421/gt7-endurance-dashboard/compare/v0.3.0-b14...v0.3.0-b15",
+  "assets": [
+   {
+    "name": "GT7-Endurance-Tracker-macOS.zip",
+    "state": "uploaded",
+    "size": 13751024,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-b15/GT7-Endurance-Tracker-macOS.zip"
+   },
+   {
+    "name": "GT7-Endurance-Tracker-Windows.zip",
+    "state": "uploaded",
+    "size": 15651461,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-b15/GT7-Endurance-Tracker-Windows.zip"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.3.0-b14",
+  "name": "v0.3.0-b14",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-12-31T20:19:43Z",
+  "published_at": "2026-12-31T20:29:38Z",
+  "html_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/tag/v0.3.0-b14",
+  "body": "**Full Changelog**: https://github.com/Nikhil-1421/gt7-endurance-dashboard/compare/v0.3.0-b13...v0.3.0-b14",
+  "assets": [
+   {
+    "name": "GT7-Endurance-Tracker-macOS.zip",
+    "state": "uploaded",
+    "size": 13728202,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-b14/GT7-Endurance-Tracker-macOS.zip"
+   },
+   {
+    "name": "GT7-Endurance-Tracker-Windows.zip",
+    "state": "uploaded",
+    "size": 15627920,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-b14/GT7-Endurance-Tracker-Windows.zip"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.3.0-b13",
+  "name": "v0.3.0-b13",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-12-29T00:04:19Z",
+  "published_at": "2026-12-29T00:39:44Z",
+  "html_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/tag/v0.3.0-b13",
+  "body": "**Full Changelog**: https://github.com/Nikhil-1421/gt7-endurance-dashboard/compare/v0.3.0-b12...v0.3.0-b13",
+  "assets": [
+   {
+    "name": "GT7-Endurance-Tracker-macOS.zip",
+    "state": "uploaded",
+    "size": 13620494,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-b13/GT7-Endurance-Tracker-macOS.zip"
+   },
+   {
+    "name": "GT7-Endurance-Tracker-Windows.zip",
+    "state": "uploaded",
+    "size": 15538193,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-b13/GT7-Endurance-Tracker-Windows.zip"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.3.0-b9",
+  "name": "v0.3.0-b9",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-12-28T21:18:48Z",
+  "published_at": "2026-12-28T21:36:45Z",
+  "html_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/tag/v0.3.0-b9",
+  "body": "**Full Changelog**: https://github.com/Nikhil-1421/gt7-endurance-dashboard/compare/v0.3.0-b8...v0.3.0-b9",
+  "assets": [
+   {
+    "name": "GT7-Endurance-Tracker-macOS.zip",
+    "state": "uploaded",
+    "size": 13574326,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-b9/GT7-Endurance-Tracker-macOS.zip"
+   },
+   {
+    "name": "GT7-Endurance-Tracker-Windows.zip",
+    "state": "uploaded",
+    "size": 15492131,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-b9/GT7-Endurance-Tracker-Windows.zip"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.3.0-b8",
+  "name": "v0.3.0-b8",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-12-28T20:44:07Z",
+  "published_at": "2026-12-28T20:59:38Z",
+  "html_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/tag/v0.3.0-b8",
+  "body": "**Full Changelog**: https://github.com/Nikhil-1421/gt7-endurance-dashboard/compare/v0.3.0-b6...v0.3.0-b8",
+  "assets": [
+   {
+    "name": "GT7-Endurance-Tracker-macOS.zip",
+    "state": "uploaded",
+    "size": 13564391,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-b8/GT7-Endurance-Tracker-macOS.zip"
+   },
+   {
+    "name": "GT7-Endurance-Tracker-Windows.zip",
+    "state": "uploaded",
+    "size": 15482794,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-b8/GT7-Endurance-Tracker-Windows.zip"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.3.0-b12",
+  "name": "v0.3.0-b12",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-12-28T22:22:49Z",
+  "published_at": "2026-12-28T23:49:39Z",
+  "html_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/tag/v0.3.0-b12",
+  "body": "**Full Changelog**: https://github.com/Nikhil-1421/gt7-endurance-dashboard/compare/v0.3.0-b11...v0.3.0-b12",
+  "assets": [
+   {
+    "name": "GT7-Endurance-Tracker-macOS.zip",
+    "state": "uploaded",
+    "size": 13591537,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-b12/GT7-Endurance-Tracker-macOS.zip"
+   },
+   {
+    "name": "GT7-Endurance-Tracker-Windows.zip",
+    "state": "uploaded",
+    "size": 15510182,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-b12/GT7-Endurance-Tracker-Windows.zip"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.3.0-b11",
+  "name": "v0.3.0-b11",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-12-28T21:47:26Z",
+  "published_at": "2026-12-28T22:00:13Z",
+  "html_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/tag/v0.3.0-b11",
+  "body": "**Full Changelog**: https://github.com/Nikhil-1421/gt7-endurance-dashboard/compare/v0.3.0-b9...v0.3.0-b11",
+  "assets": [
+   {
+    "name": "GT7-Endurance-Tracker-macOS.zip",
+    "state": "uploaded",
+    "size": 13571328,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-b11/GT7-Endurance-Tracker-macOS.zip"
+   },
+   {
+    "name": "GT7-Endurance-Tracker-Windows.zip",
+    "state": "uploaded",
+    "size": 15491636,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-b11/GT7-Endurance-Tracker-Windows.zip"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.3.0-b6",
+  "name": "v0.3.0-b6",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-12-06T03:48:13Z",
+  "published_at": "2026-12-06T04:00:08Z",
+  "html_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/tag/v0.3.0-b6",
+  "body": "**Full Changelog**: https://github.com/Nikhil-1421/gt7-endurance-dashboard/compare/v0.3.0-b5...v0.3.0-b6",
+  "assets": [
+   {
+    "name": "GT7-Endurance-Tracker-macOS.zip",
+    "state": "uploaded",
+    "size": 13533297,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-b6/GT7-Endurance-Tracker-macOS.zip"
+   },
+   {
+    "name": "GT7-Endurance-Tracker-Windows.zip",
+    "state": "uploaded",
+    "size": 15450473,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-b6/GT7-Endurance-Tracker-Windows.zip"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.3.0-b5",
+  "name": "v0.3.0-b5",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-12-06T00:18:10Z",
+  "published_at": "2026-12-06T02:28:47Z",
+  "html_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/tag/v0.3.0-b5",
+  "body": "**Full Changelog**: https://github.com/Nikhil-1421/gt7-endurance-dashboard/compare/v0.3.0-b4...v0.3.0-b5",
+  "assets": [
+   {
+    "name": "GT7-Endurance-Tracker-macOS.zip",
+    "state": "uploaded",
+    "size": 13530772,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-b5/GT7-Endurance-Tracker-macOS.zip"
+   },
+   {
+    "name": "GT7-Endurance-Tracker-Windows.zip",
+    "state": "uploaded",
+    "size": 15445229,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-b5/GT7-Endurance-Tracker-Windows.zip"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.3.0-beta2",
+  "name": "v0.3.0-beta2",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-12-05T21:20:27Z",
+  "published_at": "2026-12-05T21:58:31Z",
+  "html_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/tag/v0.3.0-beta2",
+  "body": "**Full Changelog**: https://github.com/Nikhil-1421/gt7-endurance-dashboard/compare/v0.3.0-beta1...v0.3.0-beta2",
+  "assets": [
+   {
+    "name": "GT7-Endurance-Tracker-macOS.zip",
+    "state": "uploaded",
+    "size": 13481370,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-beta2/GT7-Endurance-Tracker-macOS.zip"
+   },
+   {
+    "name": "GT7-Endurance-Tracker-Windows.zip",
+    "state": "uploaded",
+    "size": 15399764,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-beta2/GT7-Endurance-Tracker-Windows.zip"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.3.0-b4",
+  "name": "v0.3.0-b4",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-12-05T22:39:21Z",
+  "published_at": "2026-12-05T22:49:36Z",
+  "html_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/tag/v0.3.0-b4",
+  "body": "**Full Changelog**: https://github.com/Nikhil-1421/gt7-endurance-dashboard/compare/v0.3.0-b3...v0.3.0-b4",
+  "assets": [
+   {
+    "name": "GT7-Endurance-Tracker-macOS.zip",
+    "state": "uploaded",
+    "size": 13494108,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-b4/GT7-Endurance-Tracker-macOS.zip"
+   },
+   {
+    "name": "GT7-Endurance-Tracker-Windows.zip",
+    "state": "uploaded",
+    "size": 15409393,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-b4/GT7-Endurance-Tracker-Windows.zip"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.3.0-b3",
+  "name": "v0.3.0-b3",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-12-05T21:52:03Z",
+  "published_at": "2026-12-05T22:16:28Z",
+  "html_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/tag/v0.3.0-b3",
+  "body": "**Full Changelog**: https://github.com/Nikhil-1421/gt7-endurance-dashboard/compare/v0.3.0-beta2...v0.3.0-b3",
+  "assets": [
+   {
+    "name": "GT7-Endurance-Tracker-macOS.zip",
+    "state": "uploaded",
+    "size": 13489401,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-b3/GT7-Endurance-Tracker-macOS.zip"
+   },
+   {
+    "name": "GT7-Endurance-Tracker-Windows.zip",
+    "state": "uploaded",
+    "size": 15403870,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-b3/GT7-Endurance-Tracker-Windows.zip"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.3.0-beta1",
+  "name": "v0.3.0-beta1",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-12-04T23:10:11Z",
+  "published_at": "2026-12-04T23:21:06Z",
+  "html_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/tag/v0.3.0-beta1",
+  "body": "## What's Changed\n* Sector work and the car and track database by @Nikhil-1421 in https://github.com/Nikhil-1421/gt7-endurance-dashboard/pull/2\n\n\n**Full Changelog**: https://github.com/Nikhil-1421/gt7-endurance-dashboard/compare/v0.2.0...v0.3.0-beta1",
+  "assets": [
+   {
+    "name": "GT7-Endurance-Tracker-macOS.zip",
+    "state": "uploaded",
+    "size": 13428296,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-beta1/GT7-Endurance-Tracker-macOS.zip"
+   },
+   {
+    "name": "GT7-Endurance-Tracker-Windows.zip",
+    "state": "uploaded",
+    "size": 15344342,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.3.0-beta1/GT7-Endurance-Tracker-Windows.zip"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.2.0",
+  "name": "v0.2.0",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-12-04T04:33:29Z",
+  "published_at": "2026-12-04T04:40:59Z",
+  "html_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/tag/v0.2.0",
+  "body": "## What's Changed\n* Long-race reliability and the first downloadable release by @Nikhil-1421 in https://github.com/Nikhil-1421/gt7-endurance-dashboard/pull/1\n\n## New Contributors\n* @Nikhil-1421 made their first contribution in https://github.com/Nikhil-1421/gt7-endurance-dashboard/pull/1\n\n**Full Changelog**: https://github.com/Nikhil-1421/gt7-endurance-dashboard/commits/v0.2.0",
+  "assets": [
+   {
+    "name": "GT7-Endurance-Tracker-macOS.zip",
+    "state": "uploaded",
+    "size": 13003603,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.2.0/GT7-Endurance-Tracker-macOS.zip"
+   },
+   {
+    "name": "GT7-Endurance-Tracker-Windows.zip",
+    "state": "uploaded",
+    "size": 14968241,
+    "browser_download_url": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/download/v0.2.0/GT7-Endurance-Tracker-Windows.zip"
+   }
+  ]
+ }
+]
