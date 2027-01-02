@@ -1,10 +1,13 @@
 # pyinstaller spec for the downloadable app.
 #
-#   pyinstaller packaging/gt7-endurance-tracker.spec
+#   pyinstaller packaging/sekka.spec
 #
-#   macos     dist/GT7 Endurance Tracker.app
-#   windows   dist/GT7EnduranceTracker/GT7EnduranceTracker.exe
-#   linux     dist/GT7EnduranceTracker/GT7EnduranceTracker   (used to check the build)
+#   macos     dist/Sekka.app
+#   windows   dist/Sekka/Sekka.exe
+#   linux     dist/Sekka/Sekka   (used to check the build)
+#
+# the bundle identifier is the one the app had under its first name, so that what a mac
+# was told to allow it is still allowed.
 #
 # pyinstaller cannot build for another system, so each one builds its own
 # (.github/workflows/release.yml).
@@ -32,13 +35,15 @@ analysis = Analysis(
 )
 archive = PYZ(analysis.pure)
 program = EXE(archive, analysis.scripts, [], exclude_binaries=True,
-              name="GT7EnduranceTracker", console=console)
-folder = COLLECT(program, analysis.binaries, analysis.datas, name="GT7EnduranceTracker")
+              name="Sekka", console=console,
+              icon=str(ROOT / "packaging" / "sekka.ico") if windows else None)
+folder = COLLECT(program, analysis.binaries, analysis.datas, name="Sekka")
 
 if mac:
     BUNDLE(
         folder,
-        name="GT7 Endurance Tracker.app",
+        name="Sekka.app",
+        icon=str(ROOT / "packaging" / "sekka.icns"),
         bundle_identifier="app.gt7endurance.tracker",
         version=__version__,
         info_plist={

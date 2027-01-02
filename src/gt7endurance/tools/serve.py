@@ -1142,7 +1142,7 @@ class Server:
             lap.duration_ms, lap.ticks, lap.lap_number, trace, car=session.config.car,
             car_code=session.car_code, track=session.config.track, track_id=session.track_id,
             compound=None if on is None else on.compound, driver=str(c.get("from") or "")[:120],
-            written_by=f"GT7 Endurance Tracker {__version__} {__build__}".strip(),
+            written_by=f"Sekka {__version__} {__build__}".strip(),
             recorded_wall_ms=lap.recorded_wall_ms)
         self.emit({"type": "lap_file", "id": c.get("id"), "lap_id": lap_id, "text": text,
                    "name": lapfile.file_name(session.config.track, session.config.car, lap.duration_ms)})

@@ -14,6 +14,9 @@ the program:
     windows   %APPDATA%\\GT7 Endurance Tracker
     linux     ~/.local/share/gt7-endurance-tracker
 
+the folder keeps the name the app had before it was called sekka, so that nothing kept
+there was lost by the renaming.
+
 settings, all optional, as environment variables:
 
     GT7_DATA_DIR     keep the data somewhere else
@@ -35,13 +38,16 @@ import traceback
 import urllib.error
 import urllib.request
 import webbrowser
+from importlib.resources import files
 from pathlib import Path
 
 from gt7endurance import __build__, __version__, catalog, updates
 from gt7endurance.tools.serve import Server
 from gt7endurance.web.local import DEFAULT_PORT, PORT_ATTEMPTS, LocalServer
 
-NAME = "GT7 Endurance Tracker"
+NAME = "Sekka"
+# what the app was called first, and what its data folder is still called
+KEPT_UNDER = "GT7 Endurance Tracker"
 STOP_TIMEOUT_S = 5.0
 
 
@@ -50,9 +56,9 @@ def data_folder(platform: str = sys.platform, environ=os.environ, home: Path | N
     if environ.get("GT7_DATA_DIR"):
         return Path(environ["GT7_DATA_DIR"]).expanduser()
     if platform == "darwin":
-        return home / "Library" / "Application Support" / NAME
+        return home / "Library" / "Application Support" / KEPT_UNDER
     if platform == "win32":
-        return Path(environ.get("APPDATA") or home / "AppData" / "Roaming") / NAME
+        return Path(environ.get("APPDATA") or home / "AppData" / "Roaming") / KEPT_UNDER
     return Path(environ.get("XDG_DATA_HOME") or home / ".local" / "share") / "gt7-endurance-tracker"
 
 
@@ -223,8 +229,12 @@ def show_window(app: App) -> bool:
         root = tk.Tk()
     except Exception:
         return False
-    background, text, dim = "#14161a", "#e8eaf0", "#8b93a7"
+    background, text, dim = "#000000", "#eefcff", "#7c929d"
     root.title(NAME)
+    try:
+        root.iconphoto(True, tk.PhotoImage(data=files("gt7endurance.web").joinpath("icon.png").read_bytes()))
+    except Exception:
+        pass
     root.geometry("400x190")
     root.resizable(False, False)
     root.configure(bg=background)
@@ -275,7 +285,8 @@ def main() -> None:
         # is how a new download comes to look like the old
         tell(f"Another copy of {NAME} is still running, and it is not this one "
              f"({__version__}{' ' + __build__ if __build__ else ''}).\n\nClose it first: press "
-             "Quit in its small window, or end GT7EnduranceTracker in Task Manager on Windows "
+             "Quit in its small window, or end Sekka (GT7EnduranceTracker, if it is from before "
+             "the app was renamed) in Task Manager on Windows "
              "(Activity Monitor on a Mac). Then open this one again.\n\nA session that is "
              "running is kept, and carries on.")
         return

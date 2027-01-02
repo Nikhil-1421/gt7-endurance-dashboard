@@ -59,8 +59,8 @@ download, sign in to, and share laps through.
 | 12 | Car testing: several cars set against each other | added 2026-12-08; not started |
 | 13 | Session recaps and trace analysis, reworked | added 2026-12-08; made a complete rework, and put later, by Nikhil on 2026-12-28; to be planned with him; not started |
 | 14 | Open it and drive: sessions told apart with nothing filled in | added and built 2026-12-28; in b12, not driven; telling qualifying from practice unasked waits on a recording |
-| 15 | New UI, branding and name | added 2026-12-31; to be planned with him; not started |
-| 16 | Updates: the app checks for a new release, and installs it easily | added 2026-12-31; not started |
+| 15 | New UI, branding and name | added 2026-12-31; begun 2027-01-02: the name is Sekka, a design preview is built and three looks are in it for him to choose between; nothing is in the app yet |
+| 16 | Updates: the app checks for a new release, and installs it easily | added 2026-12-31; the notice built 2027-01-02, on `next-steps`, tried in Chrome against GitHub's real list; installing from inside the app waits on developer accounts |
 | 17 | Voice calls for tyres and strategy | added 2026-12-31; not started |
 | 18 | Setup calculator: changes suggested from the driver's feedback, per car | added 2027-01-01; not started |
 
@@ -79,11 +79,10 @@ of 2026-12-07 (six points, from a 40-minute lobby race at Interlagos in the Niss
 R92CP on b6) and his request the next day for a user guide and a demonstration. The
 order is Claude's proposal; it is his to change.
 
-Where things stand on 2027-01-01: `main` is at `f3c909a`, released as `v0.3.0-b14`, with
-items 1 to 6 below, the seven cars of update 1.73, and SUGO and Autumn Ring with a fix (see
-"New cars and tracks" under step 2). `next-steps` is two commits ahead at `3281260`, with
-item 7, and waits to be merged as b15. 972 tests pass there; storage is schema 18 and the
-car and track database is revision 5. The Start Here page is where a new chat begins.
+Where things stand on 2027-01-02: `main` is at `3281260`, released as `v0.3.0-b15`, with
+items 1 to 7 below. `next-steps` is one commit ahead at `3c610f6`, with item 8, and waits to
+be merged as b16. 978 tests pass there; storage is schema 18 and the car and track database
+is revision 5. The Start Here page is where a new chat begins.
 
 1. **Built, in b8: a race started again, and the session clock did not start** (his point
    1). See "From the evening of 2026-12-07" under step 5.
@@ -103,11 +102,12 @@ car and track database is revision 5. The Start Here page is where a new chat be
    on 2026-12-28 from after everything else, because testers are asking for it now; it
    follows 5 because that changes the first screen it has to explain. Later items add
    their own pages to it, and comparing laps is left out of it until item 15 is done.
-7. **Built on 2027-01-01, on `next-steps`: race settings, fuller and kept** (point 3):
+7. **Built on 2027-01-01, in b15: race settings, fuller and kept** (point 3):
    weather, the time of day and the time multiplier, dry and wet laps kept apart, a race's
    settings saved under a name, and the race's length set without a keyboard. Step 10.
-8. **A notice of a new release** (added 2026-12-31). The first part of step 16. It needs
-   no developer account, and testers on old builds gain from it early.
+8. **Built on 2027-01-02, on `next-steps`: a notice of a new release** (added 2026-12-31).
+   The first part of step 16. Testers on b15 and earlier do not have it, so b16 is the last
+   release they have to be told about by hand.
 9. **New UI, branding and name** (added 2026-12-31). Step 15. Planned with him. Before the
    new pages of items 10 to 15, so that they are built once.
 10. **Car testing** (added 2026-12-08): a new kind of session that sets several cars
@@ -1318,6 +1318,18 @@ updated. Planned with him before anything is built: the name first, then the loo
 
 - The name is settled before developer accounts and store listings (step 9). One that
   does not lean on "GT7" or "Gran Turismo", which are Sony's marks, is safer there.
+- **The name is Sekka** (Nikhil, 2027-01-02): 石火, the spark struck from a flint, from the
+  Japanese idiom "denkō sekka", lightning speed. He asked for short, sharp and brandable,
+  about speed. Nothing in racing was found using it. sekka.app is taken by an unrelated
+  product, and SEKKA is a US trademark for rice; a store listing may need a longer name,
+  such as "Sekka: Race Tracker", and a proper trademark check first.
+- **The design preview** (his idea, built 2027-01-02, `packaging/preview.py`): the app's
+  own page with no tracker, every screen drawn from the recorded moments of his race of
+  2026-12-07, published as a private Claude artifact and again after each change, so that
+  he decides on what he sees.
+- **Three looks to choose between** are in it (`packaging/looks.css`): Flint, Lightning and
+  Daylight. What a colour means stays the same in each; the brand accent is kept apart from
+  those meanings. The chosen one, as he changes it, then goes into the app with the name.
 - Covers every page, the phone page, the icon, the downloads, the guide and its
   walkthroughs, and the README.
 
@@ -1328,6 +1340,24 @@ easily installed, probably after there are developer accounts. Today the app fet
 newer car and track lists (step 2); it does not look for a newer release.
 
 - **First:** the app checks GitHub for a newer release and says so, with the download.
+  **Built on 2027-01-02** (`newer_release` and `release_check` in `updates.py`):
+  - Once a day a download asks GitHub for the repository's public list of releases. When
+    one was published after the release it was built as, the page has a bar at the top
+    (**Download for Mac** or **for Windows**, **What changed**, **Later**), the small
+    window has a line, and the version at the foot of the page has one.
+  - Nothing is installed by the app. Opening the newer download takes the running one's
+    place, with sessions, settings and a session under way kept, as it did already.
+  - Newer means published later: the tags do not sort (`beta2` came between `b3` and `b4`).
+  - A release counts once the download for this kind of computer is attached, so one
+    still being built, or whose build failed, is not offered.
+  - What was learned is kept in the data folder, so the notice is there on every start,
+    with or without a network, until the newer release is the one running.
+  - The bar keeps away while a race is running; **Later** puts it off until the release
+    after. Links are passed to the page only when they lead to this repository.
+  - An app run from source, or built by hand from a branch, is told nothing.
+  - Tried by running the app as b14: it asked GitHub and offered b15. The tests read
+    GitHub's own answer of 2027-01-02. Not seen on a Mac or Windows download, which
+    happens the first time a release after b16 is published.
 - **With developer accounts (step 9):** installed from inside the app, signed.
 
 ### 17. Voice calls for tyres and strategy

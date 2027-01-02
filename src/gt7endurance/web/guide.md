@@ -1,6 +1,6 @@
 # User guide
 
-GT7 Endurance Tracker follows Gran Turismo 7 from the game's own telemetry and shows what
+Sekka follows Gran Turismo 7 from the game's own telemetry and shows what
 a driver needs during a race: laps to go, fuel, tyres and pit stops. This guide is also in
 the app, under **Help**. There, the parts marked *walkthrough* can be tried on the real
 pages, on a recorded race, with no PlayStation on and nothing of yours touched.

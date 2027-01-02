@@ -1,6 +1,6 @@
 # Quick start
 
-GT7 Endurance Tracker follows a Gran Turismo 7 race from the game's own telemetry and
+Sekka follows a Gran Turismo 7 race from the game's own telemetry and
 shows laps to go, fuel, tyres and pit stops on a dashboard in your browser. It runs on
 a Mac or a Windows PC on the same network as your PlayStation.
 
@@ -8,10 +8,12 @@ a Mac or a Windows PC on the same network as your PlayStation.
 
 From the repository's **Releases** page, take the zip for your computer and unzip it.
 
-- **Mac** (Apple silicon): `GT7-Endurance-Tracker-macOS.zip`. Move *GT7 Endurance
-  Tracker* to Applications.
-- **Windows**: `GT7-Endurance-Tracker-Windows.zip`. Keep the folder together and run
-  `GT7EnduranceTracker.exe` inside it.
+- **Mac** (Apple silicon): `Sekka-macOS.zip`. Move *Sekka* to Applications.
+- **Windows**: `Sekka-Windows.zip`. Keep the folder together and run `Sekka.exe` inside
+  it.
+
+Sekka is the new name of GT7 Endurance Tracker. If you have that app, this one takes its
+place: your sessions and settings are where they were, and the old app can be deleted.
 
 ## 2. Open it
 
@@ -97,8 +99,9 @@ its small window or from Task Manager, before the newer is opened again.
   it to sleep.
 - Quitting does not end a session. Open the app again within the hour and it carries on;
   a timed race with time left carries on however long it was.
-- Sessions and recordings are kept on your computer, in *GT7 Endurance Tracker* under
-  `~/Library/Application Support` on a Mac and under `%APPDATA%` on Windows.
+- Sessions and recordings are kept on your computer, in *GT7 Endurance Tracker* (the
+  app's first name, kept so that nothing moved) under `~/Library/Application Support` on
+  a Mac and under `%APPDATA%` on Windows.
 - Once a day the app asks GitHub whether there is a newer list of cars and tracks, and
   whether a newer release of the app is out. It sends nothing about you or your sessions.
   A newer list is taken by itself. A newer release is only said, at the top of the page

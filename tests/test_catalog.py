@@ -332,6 +332,15 @@ def test_a_release_published_after_this_one_is_the_newer_one():
         "page": page + "tag/v0.3.0-b15", "file": "GT7-Endurance-Tracker-macOS.zip",
         "download": page + "download/v0.3.0-b15/GT7-Endurance-Tracker-macOS.zip"}
     assert updates.newer_release(read, "v0.2.0", "win32")["file"] == "GT7-Endurance-Tracker-Windows.zip"
+    # a release from after the app was renamed carries its download under the new name
+    page_of = page + "tag/v0.3.0-b16"
+    renamed = {"tag": "v0.3.0-b16", "published": "2027-01-03T10:00:00+00:00", "page": page_of,
+               "downloads": {name: page + "download/v0.3.0-b16/" + name
+                             for name in ("Sekka-macOS.zip", "Sekka-Windows.zip")}}
+    assert updates.newer_release([renamed] + read, "v0.3.0-b15", "darwin") == {
+        "tag": "v0.3.0-b16", "have": "v0.3.0-b15", "published": "2027-01-03T10:00:00+00:00",
+        "page": page_of, "file": "Sekka-macOS.zip", "download": page + "download/v0.3.0-b16/Sekka-macOS.zip"}
+    assert updates.newer_release([renamed] + read, "v0.3.0-b15", "win32")["file"] == "Sekka-Windows.zip"
     # the newest release is told nothing, nor is an app that is no release
     assert updates.newer_release(read, "v0.3.0-b15", "darwin") is None
     assert updates.newer_release(read, "", "darwin") is None

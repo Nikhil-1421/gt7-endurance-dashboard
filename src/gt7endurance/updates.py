@@ -49,9 +49,10 @@ RELEASES = ("https://api.github.com/repos/Nikhil-1421/gt7-endurance-dashboard/re
 RELEASES_LIMIT = 3_000_000
 # as many releases as one answer lists
 LISTED_AT_MOST = 100
-# the download the release build attaches for each kind of computer (.github/workflows)
-DOWNLOADS = {"darwin": "GT7-Endurance-Tracker-macOS.zip",
-             "win32": "GT7-Endurance-Tracker-Windows.zip"}
+# the download the release build attaches for each kind of computer (.github/workflows),
+# and after it what that was called in the releases from before the app was named sekka
+DOWNLOADS = {"darwin": ("Sekka-macOS.zip", "GT7-Endurance-Tracker-macOS.zip"),
+             "win32": ("Sekka-Windows.zip", "GT7-Endurance-Tracker-Windows.zip")}
 
 
 def due(folder: Path, now: float) -> bool:
@@ -150,8 +151,12 @@ def newer_release(releases: list[dict], build: str, platform: str = sys.platform
     a release too old to be in the list any more is older than everything in it; that can
     only be so when the list was cut off (all_listed false).
     """
-    wanted = DOWNLOADS.get(platform)
-    offered = [r for r in releases if wanted is None or wanted in r["downloads"]]
+    wanted = DOWNLOADS.get(platform, ())
+
+    def download(release):
+        return next((name for name in wanted if name in release["downloads"]), None)
+
+    offered = [r for r in releases if not wanted or download(r)]
     if not build or not offered:
         return None
     newest = max(offered, key=lambda r: _published(r["published"]))
@@ -162,8 +167,8 @@ def newer_release(releases: list[dict], build: str, platform: str = sys.platform
     elif newest["tag"] == build or _published(newest["published"]) <= _published(own["published"]):
         return None
     return {"tag": newest["tag"], "have": build, "published": newest["published"],
-            "page": newest["page"], "download": newest["downloads"].get(wanted),
-            "file": wanted if wanted in newest["downloads"] else None}
+            "page": newest["page"], "download": newest["downloads"].get(download(newest)),
+            "file": download(newest)}
 
 
 def release_check(folder: Path, build: str, platform: str = sys.platform, url: str = RELEASES,

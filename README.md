@@ -1,4 +1,7 @@
-# GT7 Endurance Tracking Dashboard
+# Sekka
+
+Sekka (石火, the spark struck from a flint) was called GT7 Endurance Tracker until
+v0.3.0-b16. Its data folder and the repository keep that first name.
 
 Tracks a Gran Turismo 7 endurance race from the game's live telemetry: laps, pace, pit
 stops, and how many more laps fit in the time remaining.
@@ -151,6 +154,11 @@ settings, a newer release. Each screen has its own address (`#race`, `#pit-stop`
 pressed is kept or sent. The two files it writes are published together as a Claude
 artifact, again after each change to the page, which is how a change to the design is
 looked at before it is released. Sessions and the phone page are not in it.
+
+The look was settled there with Nikhil on 2027-01-02: lines of light on black, in the
+blue of the wordmark, which is his own drawing. `packaging/sekka-wordmark.png` is that
+drawing whole; the pages carry a smaller copy of it, and `packaging/sekka-icon.png`,
+`sekka.icns` and `sekka.ico` are the app's icon, made from its S.
 
 ### Opening it and driving
 

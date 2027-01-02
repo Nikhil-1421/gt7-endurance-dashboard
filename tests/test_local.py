@@ -89,7 +89,7 @@ def serving(test):
 def test_the_page_is_served_marked_as_coming_from_the_tracker():
     async def test(server, tracker):
         status, body = await request(server.port, "GET", "/")
-        assert status == 200 and b"<title>GT7 Endurance Tracker</title>" in body
+        assert status == 200 and b"<title>Sekka</title>" in body
         # the mark the page looks for before it talks to the tracker over http
         assert body.count(b'<meta name="gt7-local" content="1">') == 1
         status, body = await request(server.port, "GET", "/ping")
@@ -199,6 +199,7 @@ def test_a_dashboard_too_far_behind_is_dropped_rather_than_held_up_for():
 
 
 def test_data_is_kept_in_the_users_own_folder():
+    # under the app's first name still: renaming it to sekka moved nobody's sessions
     home = Path("/home/someone")
     assert data_folder("darwin", {}, home) == home / "Library/Application Support/GT7 Endurance Tracker"
     assert data_folder("win32", {"APPDATA": "C:/Users/x/AppData/Roaming"}, home) == \

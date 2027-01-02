@@ -43,7 +43,7 @@ def test_serves_the_phone_page_and_the_current_state():
             status, head, body = await request(port, b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")
             assert status == "HTTP/1.1 200 OK"
             assert "text/html" in head and "no-store" in head
-            assert body == phone_page() and b"GT7 Endurance Tracker" in body
+            assert body == phone_page() and b"<title>Sekka</title>" in body
 
             status, head, body = await request(port, b"GET /state HTTP/1.1\r\nHost: x\r\n\r\n")
             assert status == "HTTP/1.1 200 OK" and "application/json" in head

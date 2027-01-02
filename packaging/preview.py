@@ -22,8 +22,7 @@ from gt7endurance.tracking import weather
 TITLE = "Sekka design preview"
 SEARCH = ("A preview of Sekka, a race tracker for Gran Turismo 7, for deciding on its design. It "
           "shows the real pages of the app, filled from a recorded race, with a strip at the foot "
-          "to move between screens and to switch between the look it has now and the new one, "
-          "blue lines of light on black, under the Sekka wordmark. "
+          "to move between screens and to lay rain, saved settings or a newer release over them. "
           "Nothing pressed is kept or sent.")
 
 # the screens, in the order a driver meets them: its name in the address, what it is called,
@@ -45,15 +44,6 @@ SCREENS = [
     ("practice-life", "Practice, a stint length set", {"moment": "practice_life"}),
 ]
 
-# the look being settled (packaging/looks.css) beside the app as it is, the faces it is set
-# in, and the name: nikhil's own drawing of it (2027-01-02), cut out of its black ground
-LOOKS = [("", "As it is now"), ("lightning", "Lightning")]
-NAME = "Sekka"
-FONTS = ("https://fonts.googleapis.com/css2?family=Michroma&family=Oxanium:wght@400;500;600;700;800"
-         "&family=Exo+2:wght@400;500;600&display=swap")
-WORDMARK = "sekka-wordmark.png"
-WORD = f'<img id="pv-word" src="{WORDMARK}" alt="Sekka" width="2142" height="408">'
-
 # things laid over a screen to see the parts that show only sometimes
 RAIN = {"now": {"code": "R03", "words": weather.WEATHER["R03"], "surface": weather.WET},
         "block": None, "blocks": 0, "next": None, "surface": weather.WET, "rain": True,
@@ -67,7 +57,7 @@ SAVED = [{"name": "Friday sprint", "race_laps": 5, "duration_ms": None, "track":
 UPDATE = {"tag": "v0.3.0-b17", "have": "v0.3.0-b16", "published": "2027-01-09T20:00:00+00:00",
           "page": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases",
           "download": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases",
-          "file": "GT7-Endurance-Tracker-macOS.zip"}
+          "file": "Sekka-macOS.zip"}
 
 STRIP = """
 <style>
@@ -78,6 +68,7 @@ STRIP = """
   #pv b { font-weight: 700; letter-spacing: .04em; text-transform: uppercase; font-size: 11px; }
   #pv select, #pv button { font: inherit; color: inherit; background: #fff; border: 1px solid #1b1c1f;
     border-radius: 6px; padding: 5px 9px; width: auto; min-height: 0; }
+  #pv select, #pv button { text-transform: none; letter-spacing: normal; box-shadow: none; }
   #pv button[aria-pressed="true"] { background: #1b1c1f; color: #f4f1ea; }
   #pv .pv-note { color: #55575e; font-weight: 400; margin-left: auto; }
   dialog { margin-bottom: 64px; }
@@ -88,14 +79,11 @@ STRIP = """
     #pv select { max-width: 46vw; }
   }
 </style>
-__WORD__
 <div id="pv" role="region" aria-label="Design preview">
   <b>Design preview</b>
   <button type="button" id="pv-back" aria-label="The screen before">&larr;</button>
   <select id="pv-screen" aria-label="Screen"></select>
   <button type="button" id="pv-next" aria-label="The next screen">&rarr;</button>
-  <span>Look</span>
-  <select id="pv-look" aria-label="Look"></select>
   <span>With</span>
   <button type="button" id="pv-rain" aria-pressed="false">rain</button>
   <button type="button" id="pv-saved" aria-pressed="false">saved settings</button>
@@ -105,35 +93,6 @@ __WORD__
 <script>
 (() => {
   const SCREENS = __SCREENS__, RAIN = __RAIN__, SAVED = __SAVED__, UPDATE = __UPDATE__;
-  const LOOKS = __LOOKS__, NAME = __NAME__, WAS = "GT7 Endurance Tracker";
-  // a look, and with it the new name wherever the page says the old one. at the head of the
-  // page the drawn name stands in its place
-  const look = document.getElementById("pv-look"), root = document.documentElement;
-  const keep = (key, value) => { try { localStorage.setItem("gt7.preview-" + key, value); } catch {} };
-  const kept = (key) => { try { return localStorage.getItem("gt7.preview-" + key) || ""; } catch { return ""; } };
-  for (const [id, label] of LOOKS) look.append(new Option(label, id));
-  const head = document.getElementById("car");
-  const named = ["w-build", "build-note", "w-title"].map((id) => document.getElementById(id)).filter(Boolean);
-  function rename() {
-    const on = Boolean(root.dataset.look), from = on ? WAS : NAME, to = on ? NAME : WAS;
-    for (const node of named) if (node.textContent.includes(from)) node.textContent = node.textContent.replace(from, to);
-    if (on && head.textContent === WAS) head.textContent = "";
-    if (!on && head.textContent === "") head.textContent = WAS;
-    document.title = (on ? NAME : WAS) + " design preview";
-  }
-  function wear(id) {
-    if (id) root.dataset.look = id; else delete root.dataset.look;
-    look.value = id;
-    keep("look", id);
-    rename();
-  }
-  new MutationObserver(rename).observe(head, { childList: true, characterData: true, subtree: true });
-  for (const node of named) new MutationObserver(rename).observe(node, { childList: true, characterData: true, subtree: true });
-  look.onchange = () => wear(look.value);
-  document.querySelector("header .subject").before(document.getElementById("pv-word"));
-  // the look he chose is what the preview opens in, until he picks otherwise
-  wear(LOOKS.some(([id]) => id === kept("look")) && kept("look-set") ? kept("look") : "lightning");
-  look.addEventListener("change", () => keep("look-set", "1"));
   const pick = document.getElementById("pv-screen");
   const on = { rain: false, saved: false, update: false };
   for (const [id, label] of SCREENS) pick.append(new Option(label, id));
@@ -188,21 +147,18 @@ def build(folder: Path) -> list[Path]:
 
     # the app's own page asks the claude desktop app for the whole computer; a preview asks nothing
     put('<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>\n', "")
-    put("<title>GT7 Endurance Tracker</title>",
+    put("<title>Sekka</title>",
         f'<title>{TITLE}</title>\n<meta name="claude:search" content="{SEARCH}">\n'
         '<script>window.GT7_PREVIEW = "preview-data.json";</script>')
-    strip = STRIP.replace("__WORD__", WORD)
-    for name, value in (("SCREENS", SCREENS), ("RAIN", RAIN), ("SAVED", SAVED), ("UPDATE", UPDATE),
-                        ("LOOKS", LOOKS), ("NAME", NAME)):
+    strip = STRIP
+    for name, value in (("SCREENS", SCREENS), ("RAIN", RAIN), ("SAVED", SAVED), ("UPDATE", UPDATE)):
         strip = strip.replace(f"__{name}__", json.dumps(value))
-    looks = Path(__file__).with_name("looks.css").read_text(encoding="utf-8")
-    put("</body>", f'<link href="{FONTS}" rel="stylesheet">\n<style>\n{looks}</style>' + strip + "</body>")
+    put("</body>", strip + "</body>")
 
     folder.mkdir(parents=True, exist_ok=True)
-    written = [folder / "index.html", folder / "preview-data.json", folder / WORDMARK]
+    written = [folder / "index.html", folder / "preview-data.json"]
     written[0].write_text(page, encoding="utf-8")
     written[1].write_text(json.dumps(data), encoding="utf-8")
-    written[2].write_bytes(Path(__file__).with_name(WORDMARK).read_bytes())
     return written
 
 
