@@ -21,6 +21,8 @@ def test_the_preview_is_the_page_with_its_screens_named(tmp_path):
     # the looks are laid over it and are not in the app
     assert all(f'html[data-look="{look}"]' in page and f'data-look="{look}"' not in app
                for look, _ in preview.LOOKS if look)
+    # and each way of drawing the name has its rule
+    assert all(f'html[data-word="{word}"]' in page for word, _ in preview.WORDS)
     assert '<script>window.GT7_PREVIEW = "preview-data.json";</script>' in page
     assert f"<title>{preview.TITLE}</title>" in page and 'name="claude:search"' in page
     assert len(preview.SEARCH) < 600

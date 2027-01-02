@@ -22,8 +22,9 @@ from gt7endurance.tracking import weather
 TITLE = "Sekka design preview"
 SEARCH = ("A preview of Sekka, a race tracker for Gran Turismo 7, for deciding on its design. It "
           "shows the real pages of the app, filled from a recorded race, with a strip at the foot "
-          "to move between screens and to switch between looks: the look it has now, Flint, "
-          "Lightning and Daylight. Nothing pressed is kept or sent.")
+          "to move between screens and to switch between the look it has now and the new one, "
+          "lines of light on black, with three ways of drawing the name. Nothing pressed is kept "
+          "or sent.")
 
 # the screens, in the order a driver meets them: its name in the address, what it is called,
 # and how the page is asked for it. a moment is one of web/walkthrough_states.json
@@ -44,15 +45,18 @@ SCREENS = [
     ("practice-life", "Practice, a stint length set", {"moment": "practice_life"}),
 ]
 
-# the looks to choose between (packaging/looks.css), and the faces they are set in
-LOOKS = [("", "As it is now"), ("flint", "Flint"), ("lightning", "Lightning"), ("daylight", "Daylight")]
+# the look being settled (packaging/looks.css) beside the app as it is, the faces it is set in,
+# and the ways of drawing the name that are offered
+LOOKS = [("", "As it is now"), ("lightning", "Lightning")]
+WORDS = [("line", "Line"), ("wide", "Wide"), ("tube", "Tube")]
 NAME = "Sekka"
-FONTS = ("https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;1,600;1,700"
-         "&family=Barlow:wght@400;500;600&family=Titillium+Web:wght@400;600;700"
-         "&family=Big+Shoulders+Display:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap")
-MARK = ('<svg id="pv-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true">'
-        '<path d="M3 21 13.5 10.5" stroke-width="3.6"/>'
-        '<path class="spark" d="M16 8 21.5 2.5M17.5 12 22 11M12 6.5 13 2" stroke-width="2.2"/></svg>')
+FONTS = ("https://fonts.googleapis.com/css2?family=Michroma&family=Oxanium:wght@400;500;600;700;800"
+         "&family=Exo+2:wght@400;500;600&display=swap")
+WORD = ('<span id="pv-word" role="img" aria-label="Sekka">'
+        '<svg viewBox="-2 0 146 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">'
+        '<path d="M22 2H0V12H22V22H0"/><path d="M30 2H52M30 12H47M30 22H52"/>'
+        '<path d="M60 2V22M82 2 66 12 82 22"/><path d="M90 2V22M112 2 96 12 112 22"/><path d="M120 22 131 2 142 22"/></svg>'
+        '<span class="wide" aria-hidden="true">SEKKA</span><span class="tube" aria-hidden="true">SEKKA</span></span>')
 
 # things laid over a screen to see the parts that show only sometimes
 RAIN = {"now": {"code": "R03", "words": weather.WEATHER["R03"], "surface": weather.WET},
@@ -81,13 +85,14 @@ STRIP = """
   #pv button[aria-pressed="true"] { background: #1b1c1f; color: #f4f1ea; }
   #pv .pv-note { color: #55575e; font-weight: 400; margin-left: auto; }
   dialog { margin-bottom: 64px; }
+  @media (max-width: 1560px) { #pv .pv-note { display: none; } }
   @media (max-width: 760px) {
     #pv { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; gap: 8px; }
     #pv .pv-note, #pv b, #pv > span { display: none; }
     #pv select { max-width: 46vw; }
   }
 </style>
-__MARK__
+__WORD__
 <div id="pv" role="region" aria-label="Design preview">
   <b>Design preview</b>
   <button type="button" id="pv-back" aria-label="The screen before">&larr;</button>
@@ -95,6 +100,8 @@ __MARK__
   <button type="button" id="pv-next" aria-label="The next screen">&rarr;</button>
   <span>Look</span>
   <select id="pv-look" aria-label="Look"></select>
+  <span>Name drawn as</span>
+  <select id="pv-word-pick" aria-label="How the name is drawn"></select>
   <span>Show with</span>
   <button type="button" id="pv-rain" aria-pressed="false">rain</button>
   <button type="button" id="pv-saved" aria-pressed="false">saved settings</button>
@@ -104,29 +111,40 @@ __MARK__
 <script>
 (() => {
   const SCREENS = __SCREENS__, RAIN = __RAIN__, SAVED = __SAVED__, UPDATE = __UPDATE__;
-  const LOOKS = __LOOKS__, NAME = __NAME__, WAS = "GT7 Endurance Tracker";
-  // a look, and with any look on the new name wherever the page says the old one
-  const look = document.getElementById("pv-look"), root = document.documentElement;
+  const LOOKS = __LOOKS__, WORDS = __WORDS__, NAME = __NAME__, WAS = "GT7 Endurance Tracker";
+  // a look, and with it the new name wherever the page says the old one. at the head of the
+  // page the drawn name stands in its place
+  const look = document.getElementById("pv-look"), word = document.getElementById("pv-word-pick"), root = document.documentElement;
+  const keep = (key, value) => { try { localStorage.setItem("gt7.preview-" + key, value); } catch {} };
+  const kept = (key) => { try { return localStorage.getItem("gt7.preview-" + key) || ""; } catch { return ""; } };
   for (const [id, label] of LOOKS) look.append(new Option(label, id));
-  const named = ["car", "w-build", "build-note", "w-title"].map((id) => document.getElementById(id)).filter(Boolean);
+  for (const [id, label] of WORDS) word.append(new Option(label, id));
+  const head = document.getElementById("car");
+  const named = ["w-build", "build-note", "w-title"].map((id) => document.getElementById(id)).filter(Boolean);
   function rename() {
-    const from = root.dataset.look ? WAS : NAME, to = root.dataset.look ? NAME : WAS;
+    const on = Boolean(root.dataset.look), from = on ? WAS : NAME, to = on ? NAME : WAS;
     for (const node of named) if (node.textContent.includes(from)) node.textContent = node.textContent.replace(from, to);
-    document.title = (root.dataset.look ? NAME : WAS) + " design preview";
+    if (on && head.textContent === WAS) head.textContent = "";
+    if (!on && head.textContent === "") head.textContent = WAS;
+    document.title = (on ? NAME : WAS) + " design preview";
   }
   function wear(id) {
     if (id) root.dataset.look = id; else delete root.dataset.look;
     look.value = id;
-    try { localStorage.setItem("gt7.preview-look", id); } catch {}
+    word.disabled = !id;
+    keep("look", id);
     rename();
   }
-  new MutationObserver(rename).observe(document.querySelector("header"), { childList: true, subtree: true, characterData: true });
+  function draw(id) { root.dataset.word = id; word.value = id; keep("word", id); }
+  new MutationObserver(rename).observe(head, { childList: true, characterData: true, subtree: true });
   for (const node of named) new MutationObserver(rename).observe(node, { childList: true, characterData: true, subtree: true });
   look.onchange = () => wear(look.value);
-  let kept = "";
-  try { kept = localStorage.getItem("gt7.preview-look") || ""; } catch {}
-  wear(LOOKS.some(([id]) => id === kept) ? kept : "");
-  document.querySelector("header .subject").before(document.getElementById("pv-mark"));
+  word.onchange = () => draw(word.value);
+  document.querySelector("header .subject").before(document.getElementById("pv-word"));
+  draw(WORDS.some(([id]) => id === kept("word")) ? kept("word") : WORDS[0][0]);
+  // the look he chose is what the preview opens in, until he picks otherwise
+  wear(LOOKS.some(([id]) => id === kept("look")) && kept("look-set") ? kept("look") : "lightning");
+  look.addEventListener("change", () => keep("look-set", "1"));
   const pick = document.getElementById("pv-screen");
   const on = { rain: false, saved: false, update: false };
   for (const [id, label] of SCREENS) pick.append(new Option(label, id));
@@ -184,9 +202,9 @@ def build(folder: Path) -> list[Path]:
     put("<title>GT7 Endurance Tracker</title>",
         f'<title>{TITLE}</title>\n<meta name="claude:search" content="{SEARCH}">\n'
         '<script>window.GT7_PREVIEW = "preview-data.json";</script>')
-    strip = STRIP.replace("__MARK__", MARK)
+    strip = STRIP.replace("__WORD__", WORD)
     for name, value in (("SCREENS", SCREENS), ("RAIN", RAIN), ("SAVED", SAVED), ("UPDATE", UPDATE),
-                        ("LOOKS", LOOKS), ("NAME", NAME)):
+                        ("LOOKS", LOOKS), ("WORDS", WORDS), ("NAME", NAME)):
         strip = strip.replace(f"__{name}__", json.dumps(value))
     looks = Path(__file__).with_name("looks.css").read_text(encoding="utf-8")
     put("</body>", f'<link href="{FONTS}" rel="stylesheet">\n<style>\n{looks}</style>' + strip + "</body>")
