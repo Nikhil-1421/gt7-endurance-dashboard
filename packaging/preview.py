@@ -23,7 +23,7 @@ TITLE = "Sekka design preview"
 SEARCH = ("A preview of Sekka, a race tracker for Gran Turismo 7, for deciding on its design. It "
           "shows the real pages of the app, filled from a recorded race, with a strip at the foot "
           "to move between screens and to switch between the look it has now and the new one, "
-          "blue lines of light on black, with a choice of cursive hands for the name. "
+          "blue lines of light on black, and the name as a racing name. "
           "Nothing pressed is kept or sent.")
 
 # the screens, in the order a driver meets them: its name in the address, what it is called,
@@ -45,15 +45,14 @@ SCREENS = [
     ("practice-life", "Practice, a stint length set", {"moment": "practice_life"}),
 ]
 
-# the look being settled (packaging/looks.css) beside the app as it is, the faces it is set in,
-# and the hands the name is written in
+# the look being settled (packaging/looks.css) beside the app as it is, the faces it is set
+# in, and the name as it is drawn
 LOOKS = [("", "As it is now"), ("lightning", "Lightning")]
-WORDS = [("fine", "Fine"), ("round", "Round"), ("slant", "Slant"), ("tube", "Tube")]
 NAME = "Sekka"
 FONTS = ("https://fonts.googleapis.com/css2?family=Michroma&family=Oxanium:wght@400;500;600;700;800"
-         "&family=Exo+2:wght@400;500;600&family=Sacramento&family=Meow+Script&family=Allura&family=Neonderthaw"
-         "&display=swap")
-WORD = '<span id="pv-word">Sekka</span>'
+         "&family=Exo+2:wght@400;500;600&family=Reggae+One&display=swap")
+WORD = ('<span id="pv-word" role="img" aria-label="Sekka"><span class="streaks" aria-hidden="true">'
+        '<i></i><i></i><i></i></span>Sekka</span>')
 
 # things laid over a screen to see the parts that show only sometimes
 RAIN = {"now": {"code": "R03", "words": weather.WEATHER["R03"], "surface": weather.WET},
@@ -97,8 +96,6 @@ __WORD__
   <button type="button" id="pv-next" aria-label="The next screen">&rarr;</button>
   <span>Look</span>
   <select id="pv-look" aria-label="Look"></select>
-  <span>Name written</span>
-  <select id="pv-word-pick" aria-label="The hand the name is written in"></select>
   <span>With</span>
   <button type="button" id="pv-rain" aria-pressed="false">rain</button>
   <button type="button" id="pv-saved" aria-pressed="false">saved settings</button>
@@ -108,14 +105,13 @@ __WORD__
 <script>
 (() => {
   const SCREENS = __SCREENS__, RAIN = __RAIN__, SAVED = __SAVED__, UPDATE = __UPDATE__;
-  const LOOKS = __LOOKS__, WORDS = __WORDS__, NAME = __NAME__, WAS = "GT7 Endurance Tracker";
+  const LOOKS = __LOOKS__, NAME = __NAME__, WAS = "GT7 Endurance Tracker";
   // a look, and with it the new name wherever the page says the old one. at the head of the
   // page the drawn name stands in its place
-  const look = document.getElementById("pv-look"), word = document.getElementById("pv-word-pick"), root = document.documentElement;
+  const look = document.getElementById("pv-look"), root = document.documentElement;
   const keep = (key, value) => { try { localStorage.setItem("gt7.preview-" + key, value); } catch {} };
   const kept = (key) => { try { return localStorage.getItem("gt7.preview-" + key) || ""; } catch { return ""; } };
   for (const [id, label] of LOOKS) look.append(new Option(label, id));
-  for (const [id, label] of WORDS) word.append(new Option(label, id));
   const head = document.getElementById("car");
   const named = ["w-build", "build-note", "w-title"].map((id) => document.getElementById(id)).filter(Boolean);
   function rename() {
@@ -128,17 +124,13 @@ __WORD__
   function wear(id) {
     if (id) root.dataset.look = id; else delete root.dataset.look;
     look.value = id;
-    word.disabled = !id;
     keep("look", id);
     rename();
   }
-  function draw(id) { root.dataset.word = id; word.value = id; keep("word", id); }
   new MutationObserver(rename).observe(head, { childList: true, characterData: true, subtree: true });
   for (const node of named) new MutationObserver(rename).observe(node, { childList: true, characterData: true, subtree: true });
   look.onchange = () => wear(look.value);
-  word.onchange = () => draw(word.value);
   document.querySelector("header .subject").before(document.getElementById("pv-word"));
-  draw(WORDS.some(([id]) => id === kept("word")) ? kept("word") : WORDS[0][0]);
   // the look he chose is what the preview opens in, until he picks otherwise
   wear(LOOKS.some(([id]) => id === kept("look")) && kept("look-set") ? kept("look") : "lightning");
   look.addEventListener("change", () => keep("look-set", "1"));
@@ -201,7 +193,7 @@ def build(folder: Path) -> list[Path]:
         '<script>window.GT7_PREVIEW = "preview-data.json";</script>')
     strip = STRIP.replace("__WORD__", WORD)
     for name, value in (("SCREENS", SCREENS), ("RAIN", RAIN), ("SAVED", SAVED), ("UPDATE", UPDATE),
-                        ("LOOKS", LOOKS), ("WORDS", WORDS), ("NAME", NAME)):
+                        ("LOOKS", LOOKS), ("NAME", NAME)):
         strip = strip.replace(f"__{name}__", json.dumps(value))
     looks = Path(__file__).with_name("looks.css").read_text(encoding="utf-8")
     put("</body>", f'<link href="{FONTS}" rel="stylesheet">\n<style>\n{looks}</style>' + strip + "</body>")
