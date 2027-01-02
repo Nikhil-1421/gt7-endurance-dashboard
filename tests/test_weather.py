@@ -333,7 +333,7 @@ def test_a_database_from_before_saved_settings_gains_the_table(tmp_path):
         ("one", {"tyre_wear": 4}, {}, None, None)]
     assert store.drop_settings("ONE") and not store.drop_settings("one")
     store.close()
-    assert sqlite3.connect(path).execute("pragma user_version").fetchone()[0] == SCHEMA_VERSION == 18
+    assert sqlite3.connect(path).execute("pragma user_version").fetchone()[0] == SCHEMA_VERSION == 19
 
 
 def test_the_page_offers_the_lists_the_tracker_checks_against():
