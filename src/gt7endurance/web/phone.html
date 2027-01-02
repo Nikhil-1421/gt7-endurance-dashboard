@@ -173,6 +173,11 @@ button.small { font-family: var(--label); text-transform: uppercase; letter-spac
 .tyre { background: #000000; border: 1px solid var(--line); }
 .bar { height: 3px; overflow: visible; }
 .bar > div { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+#wear-panel { display: flex; flex-direction: column; gap: 10px; }
+#wear-panel label { display: flex; flex-direction: column; gap: 4px; color: var(--dim); font-size: 12px; }
+#wear-panel input, #wear-panel select { font: inherit; color: var(--ink); background: #000000; border: 1px solid rgb(var(--accent-rgb) / 0.3); border-radius: 2px; padding: 9px 10px; width: 100%; min-width: 0; }
+#wear-panel img { max-width: 100%; border: 1px solid rgb(var(--accent-rgb) / 0.3); }
+.wear-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }
 </style>
 </head>
 <body>
@@ -214,6 +219,23 @@ button.small { font-family: var(--label); text-transform: uppercase; letter-spac
     </div>
     <div class="pad-buttons" id="pad-buttons"></div>
     <div class="note" id="pad-hint"></div>
+  </div>
+  <div class="panel hidden" id="wear-panel">
+    <div class="eyebrow">Tyre wear after a stint</div>
+    <div class="note">Photograph the tyre bars the game shows, where red is worn and white is what is left. The figures are read here on the phone, for you to check, and only they and the part of the picture with the bars go to the tracker.</div>
+    <label>Stint<select id="wear-stint"></select></label>
+    <input type="file" id="wear-file" accept="image/*" aria-label="A photograph of the tyre bars">
+    <div class="note" id="wear-read"></div>
+    <img id="wear-img" class="hidden" alt="The tyre bars in the photograph">
+    <div class="wear-grid">
+      <label>Front left, %<input id="wear-fl" type="number" min="0" max="100" step="1" inputmode="numeric"></label>
+      <label>Front right, %<input id="wear-fr" type="number" min="0" max="100" step="1" inputmode="numeric"></label>
+      <label>Rear left, %<input id="wear-rl" type="number" min="0" max="100" step="1" inputmode="numeric"></label>
+      <label>Rear right, %<input id="wear-rr" type="number" min="0" max="100" step="1" inputmode="numeric"></label>
+      <label>Laps on the set<input id="wear-laps" type="number" min="1" max="999" step="1" inputmode="numeric"></label>
+    </div>
+    <button class="small" type="button" id="wear-save">Keep this reading</button>
+    <div class="note" id="wear-note"></div>
   </div>
   <div class="panel">
     <div class="eyebrow">Stint delta <span id="sd-from" style="text-transform: none; letter-spacing: 0;"></span></div>
@@ -311,6 +333,236 @@ function smallButton(label, handler) {
   button.onclick = handler;
   return button;
 }
+// tyre wear after a stint, read off a photograph taken with this phone
+// tyre reader: begin (the same lines are in phone.html, and a test holds them alike)
+const WEAR_CORNERS = { fl: "front left", fr: "front right", rl: "rear left", rr: "rear right" };
+
+function wearCanvas(img, maxSide) {
+  const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  const k = Math.min(1, maxSide / Math.max(w, h));
+  const c = document.createElement("canvas");
+  c.width = Math.round(w * k);
+  c.height = Math.round(h * k);
+  c.getContext("2d", { willReadFrequently: true }).drawImage(img, 0, 0, c.width, c.height);
+  return c;
+}
+
+function wearBlur(src, w, h, r) {
+  const pass = (a, out, n, m, step, jump) => {
+    for (let i = 0; i < m; i++) for (let ch = 0; ch < 3; ch++) {
+      const o = i * jump * 4 + ch, s = step * 4;
+      let sum = 0;
+      for (let j = -r; j <= r; j++) sum += a[o + Math.min(n - 1, Math.max(0, j)) * s];
+      for (let j = 0; j < n; j++) {
+        out[o + j * s] = sum / (2 * r + 1);
+        sum += a[o + Math.min(n - 1, j + r + 1) * s] - a[o + Math.max(0, j - r) * s];
+      }
+    }
+  };
+  const t = new Uint8ClampedArray(src.length), out = new Uint8ClampedArray(src.length);
+  pass(src, t, w, h, 1, w);
+  pass(t, out, h, w, w, 1);
+  return out;
+}
+
+function wearBars(canvas) {
+  const w = canvas.width, h = canvas.height;
+  const px = wearBlur(canvas.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, w, h).data, w, h, 2);
+  const red = new Uint8Array(w * h), white = new Uint8Array(w * h);
+  for (let i = 0, p = 0; i < red.length; i++, p += 4) {
+    const r = px[p], g = px[p + 1], b = px[p + 2];
+    const hi = Math.max(r, g, b), lo = Math.min(r, g, b), sat = hi ? (hi - lo) / hi : 0;
+    if (r === hi && r > 145 && sat > 0.5 && Math.abs(g - b) < (hi - lo) * 0.33) red[i] = 1;
+    else if (hi > 180 && sat < 0.29) white[i] = 1;
+  }
+  const bars = [], stack = [];
+  for (let i = 0; i < red.length; i++) {
+    if (red[i] !== 1) continue;
+    let x0 = w, x1 = 0, y0 = h, y1 = 0, area = 0;
+    stack.push(i);
+    red[i] = 2;
+    while (stack.length) {
+      const q = stack.pop(), x = q % w, y = (q - x) / w;
+      area++;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+      if (x > 0 && red[q - 1] === 1) { red[q - 1] = 2; stack.push(q - 1); }
+      if (x < w - 1 && red[q + 1] === 1) { red[q + 1] = 2; stack.push(q + 1); }
+      if (y > 0 && red[q - w] === 1) { red[q - w] = 2; stack.push(q - w); }
+      if (y < h - 1 && red[q + w] === 1) { red[q + w] = 2; stack.push(q + w); }
+    }
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+    if (bw < 8 || bw > 110 || bh < 3 || bh > bw * 2.8 || area < bw * bh * 0.65) continue;
+    const cx = Math.round((x0 + x1) / 2), half = Math.max(1, Math.floor(bw / 5));
+    const isWhite = (y) => {
+      let n = 0;
+      for (let x = cx - half; x <= cx + half; x++) n += white[y * w + x] || 0;
+      return n > (2 * half + 1) * 0.6;
+    };
+    let a = y1 + 1;
+    while (a < h && a < y1 + bw * 0.35 && !isWhite(a)) a++;
+    let z = a;
+    while (z < h && isWhite(z)) z++;
+    const hasWhite = z > a, end = hasWhite ? z : y1 + 1, tall = end - y0;
+    if (tall < bw * 1.5 || tall > bw * 2.9) continue;
+    const split = hasWhite ? (y1 + 1 + a) / 2 : y1 + 1;
+    bars.push({ x: x0, y: y0, w: bw, h: tall, left: Math.round(100 * (1 - (split - y0) / tall)) });
+  }
+  return bars;
+}
+
+// the four bars that sit as the wheels of a car do
+function wearSet(bars) {
+  const list = bars.slice(0, 40), near = (a, b, t) => Math.abs(a - b) <= t;
+  const size = (a, b) => near(a.w, b.w, a.w * 0.35) && near(a.h, b.h, a.h * 0.2);
+  const column = (a, b) => size(a, b) && near(a.x, b.x, a.w * 0.9) && b.y - a.y > a.h * 1.05 && b.y - a.y < a.h * 2.2;
+  const row = (a, b) => size(a, b) && near(a.y, b.y, a.h * 0.6) && b.x - a.x > a.w * 2.5 && b.x - a.x < a.w * 11;
+  const miss = (s, k) => ({ ...s, [k]: null });
+  let three = null;
+  for (const fl of list) for (const rl of list) {
+    if (!column(fl, rl)) continue;
+    for (const fr of list) {
+      if (!row(fl, fr)) continue;
+      const rr = list.find((b) => column(fr, b) && row(rl, b));
+      if (rr) return { fl, fr, rl, rr };
+      three ||= miss({ fl, fr, rl }, "rr");
+    }
+    const rr = list.find((b) => row(rl, b));
+    if (rr) three ||= miss({ fl, rl, rr }, "fr");
+  }
+  if (three) return three;
+  for (const fr of list) for (const rr of list) {
+    if (!column(fr, rr)) continue;
+    const fl = list.find((b) => row(b, fr)), rl = list.find((b) => row(b, rr));
+    if (fl) return miss({ fl, fr, rr }, "rl");
+    if (rl) return miss({ fr, rl, rr }, "fl");
+  }
+  return null;
+}
+
+function readTyres(img) {
+  const corners = Object.keys(WEAR_CORNERS);
+  let canvas, best = null;
+  for (const side of [2048, 4096]) {
+    const c = wearCanvas(img, side);
+    if (canvas && c.width === canvas.width) break;
+    canvas = c;
+    const set = wearSet(wearBars(c));
+    if (set && (!best || corners.every((k) => set[k]))) best = { canvas: c, set };
+    if (set && corners.every((k) => set[k])) break;
+  }
+  const left = { fl: null, fr: null, rl: null, rr: null }, marks = [];
+  let out = document.createElement("canvas");
+  if (best) {
+    const found = corners.filter((k) => best.set[k]).map((k) => best.set[k]);
+    const pad = found[0].h * 0.9;
+    const x = Math.max(0, Math.min(...found.map((b) => b.x)) - pad), y = Math.max(0, Math.min(...found.map((b) => b.y)) - pad);
+    const w = Math.min(best.canvas.width, Math.max(...found.map((b) => b.x + b.w)) + pad) - x;
+    const h = Math.min(best.canvas.height, Math.max(...found.map((b) => b.y + b.h)) + pad) - y;
+    const k = Math.min(2, 640 / w);
+    out.width = Math.round(w * k);
+    out.height = Math.round(h * k);
+    out.getContext("2d").drawImage(best.canvas, x, y, w, h, 0, 0, out.width, out.height);
+    for (const key of corners) {
+      const b = best.set[key];
+      if (!b) continue;
+      left[key] = b.left;
+      marks.push({ key, x: (b.x - x) / w, y: (b.y - y) / h, w: b.w / w, h: b.h / h });
+    }
+  } else {
+    out = wearCanvas(img, 1280);
+  }
+  return { left, marks, photo: out.toDataURL("image/jpeg", best ? 0.8 : 0.72), found: marks.length };
+}
+// tyre reader: end
+
+const wearView = { key: null, stints: [], photo: null, marks: [] };
+function wearFill(stint) {
+  const kept = stint?.wear;
+  for (const corner of Object.keys(WEAR_CORNERS)) $(`wear-${corner}`).value = kept ? Math.round(kept.left[corner]) : "";
+  $("wear-laps").value = kept?.laps ?? stint?.laps ?? "";
+  $("wear-file").value = "";
+  $("wear-read").textContent = "";
+  $("wear-img").classList.add("hidden");
+  wearView.photo = null;
+  wearView.marks = [];
+  $("wear-note").textContent = kept ? `Kept: the ${WEAR_CORNERS[kept.worst]} wears fastest, ${kept.rate.toFixed(1)}% a lap${kept.life ? `, about ${kept.life} laps a set` : ""}.` : "";
+}
+function renderWear(state) {
+  const stints = state?.practice?.stints ?? [];
+  $("wear-panel").classList.toggle("hidden", !stints.length);
+  if (!stints.length) { wearView.key = null; return; }
+  const pick = $("wear-stint"), keys = stints.map((stint) => `${stint.run}:${stint.from_lap}`);
+  const said = stints.map((stint, index) => `Stint ${index + 1}${stint.compound ? `, ${stint.compound}` : ""}, ${stint.laps} lap${stint.laps === 1 ? "" : "s"}${stint.wear ? `, ${stint.wear.rate.toFixed(1)}% a lap` : ""}`);
+  // the list is drawn again only when it has changed, so that a choice being made is not lost
+  if (JSON.stringify(said) !== JSON.stringify(wearView.said)) {
+    const chosen = keys.includes(pick.value) ? pick.value : keys.at(-1);
+    pick.replaceChildren(...said.map((words, index) => new Option(words, keys[index])));
+    pick.value = chosen;
+    wearView.said = said;
+  }
+  wearView.stints = stints;
+  if (pick.value !== wearView.key) {
+    wearView.key = pick.value;
+    wearFill(stints[keys.indexOf(pick.value)]);
+  }
+}
+$("wear-stint").onchange = () => renderWear({ practice: { stints: wearView.stints } });
+$("wear-file").onchange = async () => {
+  const file = $("wear-file").files[0];
+  if (!file) return;
+  $("wear-read").textContent = "Reading the tyres";
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    await new Promise((done) => setTimeout(done, 30));
+    const read = readTyres(img);
+    for (const corner of Object.keys(WEAR_CORNERS)) $(`wear-${corner}`).value = read.left[corner] ?? "";
+    const missed = Object.keys(WEAR_CORNERS).filter((corner) => read.left[corner] == null).map((corner) => WEAR_CORNERS[corner]);
+    $("wear-read").textContent = read.found === 4 ? "Read all four tyres. Check them against the picture."
+      : read.found ? `Could not read the ${missed.join(" or ")}. Type it in.`
+      : "Could not find the tyre bars. Type them in, or try a closer picture.";
+    // only a picture cut down to the bars is small enough to send
+    wearView.photo = read.found ? read.photo.split(",")[1] : null;
+    wearView.marks = read.found ? read.marks : [];
+    $("wear-img").src = read.photo;
+    $("wear-img").classList.remove("hidden");
+  } catch {
+    $("wear-read").textContent = "That picture could not be opened. Try a JPEG or PNG.";
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+};
+$("wear-save").onclick = async () => {
+  const stint = wearView.stints.find((one) => `${one.run}:${one.from_lap}` === wearView.key);
+  if (!stint) return;
+  const left = {}, corners = Object.keys(WEAR_CORNERS);
+  for (const corner of corners) left[corner] = $(`wear-${corner}`).value === "" ? NaN : Number($(`wear-${corner}`).value);
+  const laps = Number($("wear-laps").value);
+  const wrong = corners.find((corner) => !(left[corner] >= 0 && left[corner] <= 100));
+  if (wrong) { $("wear-note").textContent = `Give what is left of the ${WEAR_CORNERS[wrong]}, from 0 to 100.`; return; }
+  if (!Number.isInteger(laps) || laps < 1 || laps > 999) { $("wear-note").textContent = "Give the laps the set had done, as a whole number."; return; }
+  const command = { cmd: "tyre_wear", run: stint.run, from_lap: stint.from_lap, left, laps };
+  if (wearView.photo) Object.assign(command, { photo: wearView.photo, marks: wearView.marks });
+  else if (stint.wear?.photo) command.keep_photo = true;
+  $("wear-note").textContent = "Sending";
+  try {
+    const response = await fetch("/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) });
+    const result = await response.json();
+    if (!result.ok) { $("wear-note").textContent = `Not kept: ${result.error}`; return; }
+  } catch {
+    $("wear-note").textContent = "Not kept: the tracker on the computer could not be reached.";
+    return;
+  }
+  $("wear-note").textContent = "Kept with the stint.";
+  wearView.photo = null;
+  refresh().catch(() => {});
+};
+
 async function act(command) {
   try {
     const response = await fetch("/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) });
@@ -593,6 +845,7 @@ function render(state) {
   const mode = session.mode || "race";
   for (const tile of document.querySelectorAll("[data-race]")) tile.classList.toggle("hidden", mode !== "race" || Boolean(session.warm_up));
   $("time-left").closest(".panel").classList.toggle("hidden", mode === "practice");
+  renderWear(state);
   const stintNow = state.practice ? state.practice.stints.find((stint) => stint.current) : null;
   const best = state.qualifying ? state.qualifying.best : null;
   $("headline-label").textContent = mode === "practice" ? "Laps in this stint" : mode === "qualifying" ? "Laps you can still begin" : "Laps to go";

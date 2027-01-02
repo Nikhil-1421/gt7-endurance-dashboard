@@ -59,7 +59,8 @@ The next race in the same car at the same track is offered what you found.
 ### Follow the race on your phone
 
 Press **Phone** and scan the code with the phone on the same Wi-Fi as the computer. The
-phone shows the race, and has the tyre buttons for the pits. It cannot change anything else.
+phone shows the race, and has the tyre buttons for the pits. In practice it can also take the
+photograph of the tyres after a stint. It cannot change anything else.
 
 <!-- show: arrange -->
 ### Arrange the dashboard
@@ -187,7 +188,7 @@ by name, and takes none unasked.
 ### Phone
 
 The address and code for following the race on a phone. Anyone on the same Wi-Fi who has the
-address can see the page and tap the tyres.
+address can see the page, tap the tyres, and send a reading of the tyres after a stint.
 
 <!-- about: layout-button layout-reset layout-dialog -->
 ### Layout
@@ -404,6 +405,10 @@ With the laps the set had done, that gives the wear a lap of the most worn tyre 
 laps a set lasts down to a tenth left. **Keep this reading** keeps it with the stint; **Forget
 it** takes it away. The figures can be typed with no picture at all. The picture is read on
 this computer and is not sent anywhere.
+
+The phone page does the same, which saves moving the picture: in practice it has a **Tyre
+wear after a stint** panel. Choose the stint, take the picture, check the figures, keep. The
+picture is read on the phone; the figures and the part of it with the bars go to the tracker.
 
 <!-- about: qualifying -->
 ### Qualifying

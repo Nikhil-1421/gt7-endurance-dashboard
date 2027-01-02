@@ -258,7 +258,7 @@ def findings_dict(found, entered: dict, worn=()) -> dict:
              "conditions": describe(c.conditions), "current": c.current}
             for c in found.compounds],
     }
-PHONE_COMMANDS = ("tyres", "tyres_leave", "tyres_move", "tyres_remove")
+PHONE_COMMANDS = ("tyres", "tyres_leave", "tyres_move", "tyres_remove", "tyre_wear")
 
 
 def emit(message: dict) -> None:

@@ -49,6 +49,15 @@ def test_every_note_in_the_guide_is_followed_by_its_heading():
             assert re.match(r"(#{2,3} |<!-- )", lines[number + 1]), line
 
 
+def test_the_phone_reads_a_photograph_of_the_tyres_exactly_as_the_dashboard_does():
+    def reader(page):
+        text = WEB.joinpath(page).read_text(encoding="utf-8")
+        return text[text.index("// tyre reader: begin"):text.index("// tyre reader: end")]
+
+    assert "function readTyres(img)" in reader("dashboard.html")
+    assert reader("dashboard.html") == reader("phone.html")
+
+
 def test_every_walkthrough_is_offered_in_the_guide_and_every_offer_is_one():
     offered = re.findall(r"<!-- show: (.+?) -->", GUIDE)
     assert sorted(offered) == sorted(walk["id"] for walk in WALKS)

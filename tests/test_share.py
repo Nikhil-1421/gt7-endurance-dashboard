@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 import socket
 
 from gt7endurance.web.share import DEFAULT_PORT, ShareServer, lan_address, phone_page
@@ -121,7 +122,9 @@ def test_a_json_command_from_the_page_reaches_the_tracker():
             assert status == "HTTP/1.1 400 Bad Request"
             status, _, _ = await request(port, post(port, b"[1, 2]"))
             assert status == "HTTP/1.1 400 Bad Request"
-            status, _, _ = await request(port, post(port, {"cmd": "tyres", "pad": "x" * 2000}))
+            # longer than a reading of the tyres with its picture: refused on its stated length
+            long = re.sub(rb"Content-Length: \d+", b"Content-Length: 300001", post(port, {"cmd": "tyres"}))
+            status, _, _ = await request(port, long)
             assert status == "HTTP/1.1 413 Content Too Large"
             status, _, _ = await request(
                 port, b"POST /action HTTP/1.1\r\nContent-Type: application/json\r\n\r\n{}")

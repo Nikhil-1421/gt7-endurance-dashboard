@@ -2,7 +2,8 @@
 
 a very small http server: GET / is the phone page, GET /state is the latest
 state as json, and POST /action passes one json command to the tracker,
-which decides what it accepts from a phone (only tyre changes). there is no
+which decides what it accepts from a phone (only tyre changes, and what
+was left of the tyres after a stint). there is no
 password: anyone on the network who has the address can look, and can do
 whatever the tracker accepts.
 
@@ -20,7 +21,8 @@ from typing import Awaitable, Callable
 DEFAULT_PORT = 8377
 PORT_ATTEMPTS = 10
 REQUEST_LIMIT = 8192
-BODY_LIMIT = 1024
+# room for a reading of the tyres with the part of its photograph that shows the bars
+BODY_LIMIT = 300_000
 REQUEST_TIMEOUT_S = 5.0
 
 

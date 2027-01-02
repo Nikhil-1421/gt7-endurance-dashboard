@@ -2731,6 +2731,7 @@ function renderPractice(state) {
 // what is left. this is the reader nikhil wrote for his tnf season 6 testing site, brought
 // over as it was. it runs here in the page, so the photograph itself goes nowhere: only the
 // four figures and the part of the picture with the bars are kept.
+// tyre reader: begin (the same lines are in phone.html, and a test holds them alike)
 const WEAR_CORNERS = { fl: "front left", fr: "front right", rl: "rear left", rr: "rear right" };
 
 function wearCanvas(img, maxSide) {
@@ -2872,6 +2873,7 @@ function readTyres(img) {
   }
   return { left, marks, photo: out.toDataURL("image/jpeg", best ? 0.8 : 0.72), found: marks.length };
 }
+// tyre reader: end
 
 // the dialog a stint's reading is made in. wearFor is the stint, with the picture to be kept
 let wearFor = null;

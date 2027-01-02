@@ -607,3 +607,23 @@ def test_a_database_from_before_tyre_wear_gains_its_table(tmp_path):
     session_id = write_session(store, SessionConfig(mode=PRACTICE), PRACTISED)
     store.set_tyre_wear(session_id, 1, 1, {"fl": 60, "fr": 61, "rl": 62, "rr": 63}, 9, 1_000)
     assert [(w.run, w.left["fl"], w.laps, w.has_photo) for w in store.tyre_wear(session_id)] == [(1, 60.0, 9, False)]
+
+
+def test_a_phone_can_send_a_reading_of_the_tyres_and_nothing_else_new(tmp_path):
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+        write_session(server.store, SessionConfig(mode=PRACTICE), PRACTISED, ended=False)
+        await server.attach(server.resumed(1), "192.0.2.1")
+        await server.phone_action({"cmd": "tyre_wear", "run": 2, "from_lap": 1,
+                                   "left": {"fl": 70, "fr": 72, "rl": 80, "rr": 81}, "laps": 8})
+        refused = []
+        for cmd in ("tyre_wear_drop", "tyre_photo", "settings"):
+            try:
+                await server.phone_action({"cmd": cmd, "run": 2, "from_lap": 1})
+            except ValueError as error:
+                refused.append(str(error))
+        return server.state()["practice"]["stints"][1]["wear"], refused
+
+    wear, refused = asyncio.run(scenario())
+    assert (wear["worst"], wear["rate"], wear["life"]) == ("fl", 3.75, 24)
+    assert refused == ["only the tyres can be changed from a phone"] * 3
