@@ -11,7 +11,7 @@ import preview  # noqa: E402
 
 
 def test_the_preview_is_the_page_with_its_screens_named(tmp_path):
-    page_at, data_at = preview.build(tmp_path)
+    page_at, data_at, mark_at = preview.build(tmp_path)
     page, data = page_at.read_text("utf-8"), json.loads(data_at.read_text("utf-8"))
     app = files("gt7endurance.web").joinpath("dashboard.html").read_text(encoding="utf-8")
     # the app's page is all there but for the line that asks for the whole computer
@@ -21,8 +21,8 @@ def test_the_preview_is_the_page_with_its_screens_named(tmp_path):
     # the looks are laid over it and are not in the app
     assert all(f'html[data-look="{look}"]' in page and f'data-look="{look}"' not in app
                for look, _ in preview.LOOKS if look)
-    # and each way of drawing the name has its rule
-    assert '<svg id="pv-word"' in page and page.count("<path d=\"M") >= sum(len(tips) for _, tips in preview.SHEAVES)
+    # and the name is the wordmark, which goes out beside the page
+    assert f'<img id="pv-word" src="{preview.WORDMARK}"' in page and mark_at.read_bytes()[:4] == b"\x89PNG"
     assert '<script>window.GT7_PREVIEW = "preview-data.json";</script>' in page
     assert f"<title>{preview.TITLE}</title>" in page and 'name="claude:search"' in page
     assert len(preview.SEARCH) < 600

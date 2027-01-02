@@ -23,7 +23,7 @@ TITLE = "Sekka design preview"
 SEARCH = ("A preview of Sekka, a race tracker for Gran Turismo 7, for deciding on its design. It "
           "shows the real pages of the app, filled from a recorded race, with a strip at the foot "
           "to move between screens and to switch between the look it has now and the new one, "
-          "blue lines of light on black, and the name as a racing name. "
+          "blue lines of light on black, under the Sekka wordmark. "
           "Nothing pressed is kept or sent.")
 
 # the screens, in the order a driver meets them: its name in the address, what it is called,
@@ -46,46 +46,13 @@ SCREENS = [
 ]
 
 # the look being settled (packaging/looks.css) beside the app as it is, the faces it is set
-# in, and the name as it is drawn
+# in, and the name: nikhil's own drawing of it (2027-01-02), cut out of its black ground
 LOOKS = [("", "As it is now"), ("lightning", "Lightning")]
 NAME = "Sekka"
 FONTS = ("https://fonts.googleapis.com/css2?family=Michroma&family=Oxanium:wght@400;500;600;700;800"
-         "&family=Exo+2:wght@400;500;600&family=Reggae+One&display=swap")
-
-
-# the name is one drawing: the word in reggae one, leaned, lowered and widened, with streaks
-# trailing off the s. the streaks come in two sheaves, off the shoulder of the s and off its
-# foot. a sheaf is the points on the s's own outline where its streaks part (height, then
-# how far in the outline is there, in hundredths of the letter height, measured from the
-# glyph) and how far back each streak's tip trails. neighbouring streaks meet exactly on the
-# outline, so the gap between them closes to a point there and the s keeps its shape
-SHEAVES = [([(80, 30.5), (72.25, 15.2), (62.75, 8.7), (53.25, 7.9), (45.5, 13.6)], [-28, -74, -108, -77]),
-           ([(18.5, 5.6), (10.5, 11.6), (4.8, 18.3), (0, 27.5)], [-45, -63, -25])]
-WORD_BOX = (-114, -80, 524, 84)
-
-
-def streak(upper, lower, tip):
-    """one streak as a path: from its tip it swells until it meets its neighbours on the s"""
-    (top, top_in), (foot, foot_in) = upper, lower
-    middle, inside = -(top + foot) / 2, max(top_in, foot_in) + 5
-    top_in, foot_in = top_in + 1, foot_in + 1
-
-    def edge(height, end):
-        reach = end - tip
-        return f"{tip + 0.5 * reach:g} {middle:g} {end - 0.25 * reach:g} {-height:g} {end:g} {-height:g}"
-
-    back = edge(foot, foot_in).split(" ")
-    back = f"{back[2]} {back[3]} {back[0]} {back[1]} {tip:g} {middle:g}"
-    return f"M{tip:g} {middle:g}C{edge(top, top_in)}L{inside:g} {middle:g}L{foot_in:g} {-foot:g}C{back}Z"
-
-
-WORD = ('<svg id="pv-word" viewBox="{} {} {} {}" role="img" aria-label="Sekka">'.format(*WORD_BOX)
-        + '<defs><linearGradient id="pv-fade"><stop offset="0" stop-color="currentColor" stop-opacity="0"/>'
-        '<stop offset="0.55" stop-color="currentColor"/></linearGradient></defs>'
-        '<g transform="skewX(-20) scale(1.2 0.9)"><g fill="url(#pv-fade)">'
-        + "".join(f'<path d="{streak(outline[i], outline[i + 1], tip)}"/>'
-                  for outline, tips in SHEAVES for i, tip in enumerate(tips))
-        + '</g><text font-size="100" letter-spacing="-2" fill="currentColor">Sekka</text></g></svg>')
+         "&family=Exo+2:wght@400;500;600&display=swap")
+WORDMARK = "sekka-wordmark.png"
+WORD = f'<img id="pv-word" src="{WORDMARK}" alt="Sekka" width="2142" height="408">'
 
 # things laid over a screen to see the parts that show only sometimes
 RAIN = {"now": {"code": "R03", "words": weather.WEATHER["R03"], "surface": weather.WET},
@@ -232,9 +199,10 @@ def build(folder: Path) -> list[Path]:
     put("</body>", f'<link href="{FONTS}" rel="stylesheet">\n<style>\n{looks}</style>' + strip + "</body>")
 
     folder.mkdir(parents=True, exist_ok=True)
-    written = [folder / "index.html", folder / "preview-data.json"]
+    written = [folder / "index.html", folder / "preview-data.json", folder / WORDMARK]
     written[0].write_text(page, encoding="utf-8")
     written[1].write_text(json.dumps(data), encoding="utf-8")
+    written[2].write_bytes(Path(__file__).with_name(WORDMARK).read_bytes())
     return written
 
 

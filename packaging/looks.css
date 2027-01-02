@@ -59,13 +59,14 @@ html[data-look="lightning"] h1 { font-family: var(--display); font-weight: 600; 
 html[data-look="lightning"] h2 { font-family: var(--display); font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; }
 html[data-look="lightning"] #offer, html[data-look="lightning"] #last-settings, html[data-look="lightning"] #update-bar, html[data-look="lightning"] #track-pick { background: #000000; }
 
-/* the name. after drawn capitals, a painted s and four cursive hands, nikhil chose reggae one,
-   a japanese display face with blade-like strokes, set as a racing name: leaned well forward,
-   lower and wider, with streaks trailing off the s. it is one drawing (packaging/preview.py),
-   so its edges are smooth at any size; here it is only sized, coloured and lit. with a look
-   on, it stands at the head of the page in place of the old name */
-#pv-word { display: none; flex: none; height: 32px; width: auto; overflow: visible; color: var(--accent); font-family: "Reggae One", "Arial Black", sans-serif; margin: 0 14px 0 0; filter: drop-shadow(0 0 5px var(--glow)); }
+/* the name is nikhil's own drawing of it (packaging/sekka-wordmark.png): after several rounds
+   of lettering he sent the wordmark he wanted, a leaned sekka in lit blue with streaks
+   sweeping back off the head and foot of the s. it carries its own glow, and the picture has
+   room around it for that, which the margins take back. with a look on, it stands at the
+   head of the page in place of the old name */
+#pv-word { display: none; flex: none; height: 46px; width: auto; margin: -7px 10px -7px -6px; }
 html[data-look] #pv-word { display: block; }
+@media (max-width: 520px) { #pv-word { height: 36px; margin: -5px 6px -5px -5px; } }
 
 /* the preview's own strip keeps its look whatever the page wears */
 html[data-look] #pv button, html[data-look] #pv select { border-radius: 6px; text-transform: none; letter-spacing: normal; font: 500 13px/1.3 system-ui, sans-serif; padding: 5px 9px; background: #fff; color: #1b1c1f; border-color: #1b1c1f; box-shadow: none; }
