@@ -114,6 +114,11 @@ its small window or from Task Manager, before the newer is opened again.
   stint length to decide on) and what qualifying needs (your best lap and each run). Press
   **practice** or **qualifying** above them to see one of the two, then or later in
   **Sessions**. The race in the same car at the same track is offered what practice found.
+- **Testing cars.** Drive each car in practice, saying which tyres are on. The game sends
+  no tyre wear, so after a stint photograph its tyre bars and give the picture to the stint:
+  **Add a photo** in the list of stints, or the **Tyre wear after a stint** panel on the
+  phone page. **Car testing** in the header then ranks the cars you have driven on their
+  average lap, tyre life, feel, fuel and fastest lap, and says what to drive next.
 - If a time trial is taken for a race, press **This is not a race**.
 - If you restart a race from the pause menu, the app ends the session it was recording
   and waits for the new start with the same settings.
