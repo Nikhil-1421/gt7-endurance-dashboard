@@ -23,7 +23,7 @@ TITLE = "Sekka design preview"
 SEARCH = ("A preview of Sekka, a race tracker for Gran Turismo 7, for deciding on its design. It "
           "shows the real pages of the app, filled from a recorded race, with a strip at the foot "
           "to move between screens and to switch between the look it has now and the new one, "
-          "lines of light on black, with a choice of accent colour and of how the name is painted. "
+          "blue lines of light on black, with a choice of cursive hands for the name. "
           "Nothing pressed is kept or sent.")
 
 # the screens, in the order a driver meets them: its name in the address, what it is called,
@@ -46,19 +46,14 @@ SCREENS = [
 ]
 
 # the look being settled (packaging/looks.css) beside the app as it is, the faces it is set in,
-# the painted faces offered for the capital of the name, and the accents to choose between
+# and the hands the name is written in
 LOOKS = [("", "As it is now"), ("lightning", "Lightning")]
-WORDS = [("painted", "Painted"), ("marker", "Marker"), ("ink", "Ink")]
-ACCENTS = [("dull", "Dull cyan"), ("cyan", "Cyan, as before"), ("ice", "Ice"), ("blue", "Blue"),
-           ("magenta", "Magenta")]
+WORDS = [("fine", "Fine"), ("round", "Round"), ("slant", "Slant"), ("tube", "Tube")]
 NAME = "Sekka"
 FONTS = ("https://fonts.googleapis.com/css2?family=Michroma&family=Oxanium:wght@400;500;600;700;800"
-         "&family=Exo+2:wght@400;500;600&family=Knewave&family=Permanent+Marker&family=Kaushan+Script"
+         "&family=Exo+2:wght@400;500;600&family=Sacramento&family=Meow+Script&family=Allura&family=Neonderthaw"
          "&display=swap")
-WORD = ('<span id="pv-word" role="img" aria-label="Sekka"><b aria-hidden="true">S</b>'
-        '<svg viewBox="-6 0 100 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true">'
-        '<g transform="skewX(-10)"><path d="M0 10H15M0 15.5H15M0 21H15"/><path d="M24 2V21M40 10 29 15.5 40 21"/>'
-        '<path d="M49 2V21M65 10 54 15.5 65 21"/><path d="M74 10H89V21H74V15.5H89"/></g></svg></span>')
+WORD = '<span id="pv-word">Sekka</span>'
 
 # things laid over a screen to see the parts that show only sometimes
 RAIN = {"now": {"code": "R03", "words": weather.WEATHER["R03"], "surface": weather.WET},
@@ -102,10 +97,8 @@ __WORD__
   <button type="button" id="pv-next" aria-label="The next screen">&rarr;</button>
   <span>Look</span>
   <select id="pv-look" aria-label="Look"></select>
-  <span>S</span>
-  <select id="pv-word-pick" aria-label="How the capital of the name is painted"></select>
-  <span>Accent</span>
-  <select id="pv-accent" aria-label="Accent colour"></select>
+  <span>Name written</span>
+  <select id="pv-word-pick" aria-label="The hand the name is written in"></select>
   <span>With</span>
   <button type="button" id="pv-rain" aria-pressed="false">rain</button>
   <button type="button" id="pv-saved" aria-pressed="false">saved settings</button>
@@ -115,7 +108,7 @@ __WORD__
 <script>
 (() => {
   const SCREENS = __SCREENS__, RAIN = __RAIN__, SAVED = __SAVED__, UPDATE = __UPDATE__;
-  const LOOKS = __LOOKS__, WORDS = __WORDS__, ACCENTS = __ACCENTS__, NAME = __NAME__, WAS = "GT7 Endurance Tracker";
+  const LOOKS = __LOOKS__, WORDS = __WORDS__, NAME = __NAME__, WAS = "GT7 Endurance Tracker";
   // a look, and with it the new name wherever the page says the old one. at the head of the
   // page the drawn name stands in its place
   const look = document.getElementById("pv-look"), word = document.getElementById("pv-word-pick"), root = document.documentElement;
@@ -123,11 +116,6 @@ __WORD__
   const kept = (key) => { try { return localStorage.getItem("gt7.preview-" + key) || ""; } catch { return ""; } };
   for (const [id, label] of LOOKS) look.append(new Option(label, id));
   for (const [id, label] of WORDS) word.append(new Option(label, id));
-  const accent = document.getElementById("pv-accent");
-  for (const [id, label] of ACCENTS) accent.append(new Option(label, id));
-  function tint(id) { root.dataset.accent = id; accent.value = id; keep("accent", id); }
-  accent.onchange = () => tint(accent.value);
-  tint(ACCENTS.some(([id]) => id === kept("accent")) ? kept("accent") : ACCENTS[0][0]);
   const head = document.getElementById("car");
   const named = ["w-build", "build-note", "w-title"].map((id) => document.getElementById(id)).filter(Boolean);
   function rename() {
@@ -140,7 +128,7 @@ __WORD__
   function wear(id) {
     if (id) root.dataset.look = id; else delete root.dataset.look;
     look.value = id;
-    word.disabled = accent.disabled = !id;
+    word.disabled = !id;
     keep("look", id);
     rename();
   }
@@ -213,7 +201,7 @@ def build(folder: Path) -> list[Path]:
         '<script>window.GT7_PREVIEW = "preview-data.json";</script>')
     strip = STRIP.replace("__WORD__", WORD)
     for name, value in (("SCREENS", SCREENS), ("RAIN", RAIN), ("SAVED", SAVED), ("UPDATE", UPDATE),
-                        ("LOOKS", LOOKS), ("WORDS", WORDS), ("ACCENTS", ACCENTS), ("NAME", NAME)):
+                        ("LOOKS", LOOKS), ("WORDS", WORDS), ("NAME", NAME)):
         strip = strip.replace(f"__{name}__", json.dumps(value))
     looks = Path(__file__).with_name("looks.css").read_text(encoding="utf-8")
     put("</body>", f'<link href="{FONTS}" rel="stylesheet">\n<style>\n{looks}</style>' + strip + "</body>")

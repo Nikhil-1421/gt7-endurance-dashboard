@@ -23,8 +23,6 @@ def test_the_preview_is_the_page_with_its_screens_named(tmp_path):
                for look, _ in preview.LOOKS if look)
     # and each way of drawing the name has its rule
     assert all(f'html[data-word="{word}"]' in page for word, _ in preview.WORDS)
-    # the first accent is the look's own; each other one has its rule
-    assert all(f'[data-accent="{accent}"]' in page for accent, _ in preview.ACCENTS[1:])
     assert '<script>window.GT7_PREVIEW = "preview-data.json";</script>' in page
     assert f"<title>{preview.TITLE}</title>" in page and 'name="claude:search"' in page
     assert len(preview.SEARCH) < 600
