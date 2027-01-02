@@ -542,3 +542,68 @@ def test_qualifying_is_runs_of_an_out_lap_and_timed_laps(tmp_path):
         "RM", 79_900, "RS", 79_200)
     assert second["qualifying"]["best"]["ms"] == 79_200 and second["qualifying"]["run"] == 2
     assert [l["out"] for l in two["laps"]] == [True, False, False]
+
+
+# what was left of the tyres after a stint
+
+JPEG = b"\xff\xd8\xff\xe0" + b"tyre bars" * 20
+
+
+def test_tyre_wear_is_kept_for_a_stint_and_comes_back_with_it(tmp_path):
+    import base64
+
+    async def scenario():
+        server, said, send, time = rig(tmp_path)
+        write_session(server.store, SessionConfig(mode=PRACTICE), PRACTISED, ended=False)
+        await server.attach(server.resumed(1), "192.0.2.1")
+        before = [s["wear"] for s in server.state()["practice"]["stints"]]
+        mark = {"key": "fl", "x": 0.1, "y": 0.2, "w": 0.05, "h": 0.3}
+        await server.cmd_tyre_wear({"run": 1, "from_lap": 1, "left": {"fl": 64, "fr": 70, "rl": 82, "rr": 85},
+                                    "laps": 9, "photo": base64.b64encode(JPEG).decode(), "marks": [mark]})
+        # typed, with no photograph, and then typed again
+        await server.cmd_tyre_wear({"run": 3, "from_lap": 1, "left": dict.fromkeys("fl fr rl rr".split(), 90), "laps": 4})
+        await server.cmd_tyre_wear({"run": 3, "from_lap": 1, "left": dict.fromkeys("fl fr rl rr".split(), 80), "laps": 5})
+        # figures put right with the photograph kept: it and its marks stay
+        await server.cmd_tyre_wear({"run": 1, "from_lap": 1, "left": {"fl": 64, "fr": 70, "rl": 82, "rr": 85},
+                                    "laps": 9, "keep_photo": True})
+        refused = []
+        for bad in ({"run": 9, "from_lap": 1, "left": dict.fromkeys("fl fr rl rr".split(), 80), "laps": 5},
+                    {"run": 1, "from_lap": 1, "left": {"fl": 50}, "laps": 5},
+                    {"run": 1, "from_lap": 1, "left": dict.fromkeys("fl fr rl rr".split(), 80), "laps": 0},
+                    {"run": 1, "from_lap": 1, "left": dict.fromkeys("fl fr rl rr".split(), 80), "laps": 5,
+                     "photo": base64.b64encode(b"not a picture").decode()}):
+            try:
+                await server.cmd_tyre_wear(bad)
+            except ValueError as error:
+                refused.append(str(error))
+        stints = server.state()["practice"]["stints"]
+        await server.cmd_tyre_photo({"id": 7, "run": 1, "from_lap": 1})
+        await server.cmd_tyre_photo({"id": 8, "run": 3, "from_lap": 1})
+        photos = [m for m in said if m.get("type") == "tyre_photo"]
+        await server.cmd_tyre_wear_drop({"run": 3, "from_lap": 1})
+        return before, stints, refused, photos, [s["wear"] for s in server.state()["practice"]["stints"]]
+
+    before, stints, refused, photos, after = asyncio.run(scenario())
+    assert before == [None, None, None, None]
+    assert stints[0]["wear"] == {
+        "left": {"fl": 64.0, "fr": 70.0, "rl": 82.0, "rr": 85.0}, "laps": 9, "worst": "fl", "rate": 4.0,
+        "life": 22, "photo": True, "marks": [{"key": "fl", "x": 0.1, "y": 0.2, "w": 0.05, "h": 0.3}]}
+    # the later reading stands in place of the earlier
+    assert (stints[2]["wear"]["rate"], stints[2]["wear"]["life"], stints[2]["wear"]["photo"]) == (4.0, 22, False)
+    assert stints[1]["wear"] is None and len(refused) == 4
+    assert [(p["id"], p["photo"]) for p in photos] == [(7, base64.b64encode(JPEG).decode()), (8, None)]
+    assert [wear is not None for wear in after] == [True, False, False, False]
+
+
+def test_a_database_from_before_tyre_wear_gains_its_table(tmp_path):
+    path = tmp_path / "s.db"
+    Store(path).close()
+    raw = sqlite3.connect(path)
+    raw.execute("drop table tyre_wear")
+    raw.execute("pragma user_version = 18")
+    raw.commit()
+    raw.close()
+    store = Store(path)
+    session_id = write_session(store, SessionConfig(mode=PRACTICE), PRACTISED)
+    store.set_tyre_wear(session_id, 1, 1, {"fl": 60, "fr": 61, "rl": 62, "rr": 63}, 9, 1_000)
+    assert [(w.run, w.left["fl"], w.laps, w.has_photo) for w in store.tyre_wear(session_id)] == [(1, 60.0, 9, False)]

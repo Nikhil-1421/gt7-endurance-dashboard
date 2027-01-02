@@ -14,7 +14,7 @@ from gt7endurance.tracking.clock import ClockState, wall_clock_ms
 from gt7endurance.tracking.laps import LapEvent, TrackerState
 from gt7endurance.tracking.trace import FIRST as TRACE_FIRST, LapTrace
 
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 MAX_DURATION_MS = 24 * 60 * 60 * 1000
 MAX_RACE_LAPS = 2000
 # what a session is for. a race has a flag to reach; practice and qualifying are made of
@@ -181,6 +181,27 @@ _SAVED = """
     );
 """
 
+# what was left of each tyre at the end of a stint, read off a photograph of the game's tyre
+# bars or typed in, with the laps the set had done. the photograph kept is the part of it
+# with the bars, so that the reading can be checked against it
+_WEAR = """
+    create table if not exists tyre_wear (
+        id integer primary key,
+        session_id integer not null references sessions(id),
+        run integer not null,
+        from_lap integer not null,
+        fl real not null,
+        fr real not null,
+        rl real not null,
+        rr real not null,
+        laps integer not null,
+        photo blob,
+        marks text not null default '[]',
+        read_wall_ms integer not null,
+        unique (session_id, run, from_lap)
+    );
+"""
+
 _MIGRATIONS = {
     1: """
         alter table sessions add column car_code integer;
@@ -229,6 +250,7 @@ _MIGRATIONS = {
     15: _OFF_ROAD,
     16: _TANK,
     17: _SAVED,
+    18: _WEAR,
 }
 
 
@@ -366,6 +388,17 @@ class StoredConditions:
 
 
 @dataclass(frozen=True)
+class StoredWear:
+    run: int
+    from_lap: int
+    # percent left at each corner: fl, fr, rl, rr
+    left: dict
+    laps: int
+    has_photo: bool
+    marks: list
+
+
+@dataclass(frozen=True)
 class StoredEvent:
     id: int
     wall_ms: int
@@ -398,7 +431,7 @@ class Store:
         version = self._db.execute("pragma user_version").fetchone()[0]
         if version == 0:
             self._db.executescript(_SCHEMA + _TRACES + _RACE_LAPS + _MODE + _CONDITIONS
-                                   + _POSITION + _ASSUMED + _OFF_ROAD + _TANK + _SAVED)
+                                   + _POSITION + _ASSUMED + _OFF_ROAD + _TANK + _SAVED + _WEAR)
             version = SCHEMA_VERSION
         while version in _MIGRATIONS:
             self._db.executescript(_MIGRATIONS[version])
@@ -623,6 +656,43 @@ class Store:
             (session_id,)).fetchall()
         return [StoredConditions(r["id"], r["run"], r["from_lap"], r["kind"],
                                  json.loads(r["settings"])) for r in rows]
+
+    # tyre wear at the end of a stint
+
+    def set_tyre_wear(self, session_id: int, run: int, from_lap: int, left: dict, laps: int,
+                      wall_ms: int, photo: bytes | None = None, marks: list | None = None) -> None:
+        """keep what was left of the tyres after a stint, in place of any reading kept for
+        it before. the caller has validated it."""
+        with self._db:
+            self._db.execute(
+                "insert into tyre_wear (session_id, run, from_lap, fl, fr, rl, rr, laps, photo,"
+                " marks, read_wall_ms) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " on conflict (session_id, run, from_lap) do update set fl = excluded.fl,"
+                " fr = excluded.fr, rl = excluded.rl, rr = excluded.rr, laps = excluded.laps,"
+                " photo = excluded.photo, marks = excluded.marks,"
+                " read_wall_ms = excluded.read_wall_ms",
+                (session_id, run, from_lap, left["fl"], left["fr"], left["rl"], left["rr"], laps,
+                 photo, json.dumps(marks or []), wall_ms))
+
+    def tyre_wear(self, session_id: int) -> list[StoredWear]:
+        rows = self._db.execute(
+            "select run, from_lap, fl, fr, rl, rr, laps, photo is not null as has_photo, marks"
+            " from tyre_wear where session_id = ? order by run, from_lap", (session_id,)).fetchall()
+        return [StoredWear(r["run"], r["from_lap"], {k: r[k] for k in ("fl", "fr", "rl", "rr")},
+                           r["laps"], bool(r["has_photo"]), json.loads(r["marks"])) for r in rows]
+
+    def tyre_photo(self, session_id: int, run: int, from_lap: int) -> bytes | None:
+        row = self._db.execute(
+            "select photo from tyre_wear where session_id = ? and run = ? and from_lap = ?",
+            (session_id, run, from_lap)).fetchone()
+        return None if row is None else row["photo"]
+
+    def drop_tyre_wear(self, session_id: int, run: int, from_lap: int) -> bool:
+        with self._db:
+            gone = self._db.execute(
+                "delete from tyre_wear where session_id = ? and run = ? and from_lap = ?",
+                (session_id, run, from_lap))
+        return gone.rowcount > 0
 
     def backup(self, path) -> None:
         """a copy of the whole database as it stands, safe to take while it is in use."""

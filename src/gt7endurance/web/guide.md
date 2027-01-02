@@ -393,6 +393,18 @@ For each compound: how long it held before the times fell away, your best and ty
 the fuel a lap. **Use** takes the suggested stint length. The row at the foot is for the car's
 own settings: stints driven with different ones are kept apart.
 
+<!-- about: wear-dialog wear-save wear-drop -->
+### Tyre wear from a photo
+
+The game does not send tyre wear, so it is read off a picture. After a stint, photograph the
+tyre bars the game shows, where red is worn and white is what is left. In the list of stints
+press **Add a photo** on that stint's row and choose the picture. The four figures are read
+off it and shown beside the part of the picture with the bars, for you to check and put right.
+With the laps the set had done, that gives the wear a lap of the most worn tyre and how many
+laps a set lasts down to a tenth left. **Keep this reading** keeps it with the stint; **Forget
+it** takes it away. The figures can be typed with no picture at all. The picture is read on
+this computer and is not sent anywhere.
+
 <!-- about: qualifying -->
 ### Qualifying
 

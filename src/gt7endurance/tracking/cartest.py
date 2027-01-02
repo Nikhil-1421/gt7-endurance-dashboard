@@ -13,6 +13,10 @@ practice finds it, so the laps, the fuel a lap and how long a set lasts are meas
   nothing for is left out, and the rest count for more. the weights are the driver's to
   change; they start as they were on his site.
 - wet-weather tyres are shown on a track's board and are not scored.
+- how long the tyres last is read off a photograph of the game's tyre bars after a run,
+  as on his site: the most worn corner, over the laps the set did, is the wear a lap.
+  where no photograph was taken it is the laps a set lasted before time was lost lap
+  after lap, which practice finds. cars are marked on one or the other, never a mix.
 
 nothing here reads a clock or a file: runs go in, a ranking comes out, and every figure
 in it can be worked out again by hand from the runs.
@@ -30,6 +34,10 @@ FULL_RUN = 4
 # a lap one percent slower than the quickest costs this much of the hundred
 PER_PERCENT = 25
 UNSCORED = frozenset({"IM", "W"})
+CORNERS = ("fl", "fr", "rl", "rr")
+# a set is taken to be finished with this much of its most worn tyre left
+WORN_OUT = 10
+LAPS_AT_MOST = 999
 
 RULED_OUT = "ruled out"
 NO_LAPS = "no lap times yet"
@@ -51,6 +59,8 @@ class Run:
     average_ms: Fraction | int | None = None
     # laps a set lasts before time is lost lap after lap
     life: int | None = None
+    # percent of the most worn tyre used up a lap, where the tyres were photographed
+    wear_rate: Fraction | None = None
     fuel_per_lap: float | None = None
     # 1 to 5 for any of FEEL
     feel: dict = field(default_factory=dict)
@@ -68,6 +78,36 @@ class Run:
     def place(self) -> tuple:
         """where a run can be set against another: same driver, track, compound, conditions."""
         return self.driver, self.track, self.compound, self.conditions
+
+
+@dataclass(frozen=True)
+class Wear:
+    # the corner with the least left
+    worst: str
+    # percent of it used up a lap
+    rate: Fraction
+    # laps a set lasts at that rate, down to WORN_OUT; none where nothing was worn
+    life: int | None
+
+
+def wear_given(left: dict, laps) -> tuple[dict, int]:
+    """what was left of the four tyres and the laps they had done, as they may be kept."""
+    if set(left) != set(CORNERS):
+        raise ValueError("what is left is given for the four tyres: fl, fr, rl, rr")
+    for corner, share in left.items():
+        if isinstance(share, bool) or not isinstance(share, (int, float)) or not 0 <= share <= 100:
+            raise ValueError(f"what is left of the {corner} tyre is from 0 to 100 percent")
+    if isinstance(laps, bool) or not isinstance(laps, int) or not 1 <= laps <= LAPS_AT_MOST:
+        raise ValueError(f"the laps on the tyres are a whole number from 1 to {LAPS_AT_MOST}")
+    return {corner: left[corner] for corner in CORNERS}, laps
+
+
+def wear(left: dict, laps: int) -> Wear:
+    """how fast a set wears, from what was left of it after so many laps."""
+    left, laps = wear_given(left, laps)
+    worst = min(CORNERS, key=lambda corner: (left[corner], CORNERS.index(corner)))
+    rate = (100 - Fraction(left[worst])) / laps
+    return Wear(worst, rate, (100 - WORN_OUT) // rate if rate > 0 else None)
 
 
 @dataclass(frozen=True)
@@ -172,13 +212,17 @@ def rank(runs, weights: dict | None = None) -> Ranking:
             continue
         average = min(Fraction(run.average_ms) for run in there)
         best = min(run.best_ms for run in there)
+        rates = [run.wear_rate for run in there if run.wear_rate]
         lives = [run.life for run in there if run.life]
         fuels = [Fraction(run.fuel_per_lap) for run in there if run.fuel_per_lap]
         for run in there:
             mark(run.car, "pace", 100 - (Fraction(run.average_ms) / average - 1) * 100 * PER_PERCENT)
             mark(run.car, "best", 100 - (Fraction(run.best_ms, best) - 1) * 100 * PER_PERCENT)
             # a part is marked only where two cars have it, so that one car is not set against itself
-            if run.life and len(lives) > 1:
+            if len(rates) > 1:
+                if run.wear_rate:
+                    mark(run.car, "tyres", min(rates) / run.wear_rate * 100)
+            elif run.life and len(lives) > 1:
                 mark(run.car, "tyres", Fraction(run.life, max(lives)) * 100)
             if run.fuel_per_lap and len(fuels) > 1:
                 mark(run.car, "fuel", min(fuels) / Fraction(run.fuel_per_lap) * 100)

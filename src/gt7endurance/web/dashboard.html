@@ -547,6 +547,9 @@ dialog { border-color: rgb(var(--accent-rgb) / 0.55); box-shadow: 0 0 40px rgb(v
 #setup h1 { font-family: var(--display); font-weight: 600; text-transform: uppercase; letter-spacing: 0.12em; font-size: 30px; text-shadow: 0 0 18px var(--glow); }
 h2, #home h2 { font-family: var(--display); font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; }
 #offer, #last-settings, #update-bar, #track-pick { background: #000000; }
+.wear-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 14px; }
+#wear-photo img { display: block; max-width: 100%; max-height: 300px; border: 1px solid rgb(var(--accent-rgb) / 0.3); }
+#wear-dialog input[type="file"] { width: auto; flex: 1 1 260px; }
 </style>
 </head>
 <body>
@@ -648,6 +651,25 @@ h2, #home h2 { font-family: var(--display); font-weight: 600; text-transform: up
     <div class="rv-list" id="guide-list"></div>
     <div class="rv-main"><div id="guide-walks"></div><div class="hint hidden" id="guide-none">Nothing in the guide says that. Try one word, such as fuel or phone.</div><div id="guide-text" class="prose"></div></div>
   </div>
+</dialog>
+<dialog id="wear-dialog">
+  <form method="dialog">
+    <div>
+      <h2>Tyre wear after a stint</h2>
+      <p class="hint" id="wear-which"></p>
+      <p class="hint">Photograph the tyre bars the game shows, where red is worn and white is what is left, and choose the picture here. The four figures are read off it for you to check against the picture. Or type them in.</p>
+    </div>
+    <div class="row"><input type="file" id="wear-file" accept="image/*" aria-label="A photograph of the tyre bars"><span class="hint" id="wear-read"></span></div>
+    <div id="wear-photo" class="hidden"><img id="wear-img" alt="The tyre bars in the photograph"></div>
+    <div class="wear-grid">
+      <label>Front left, % left<input id="wear-fl" type="number" min="0" max="100" step="1" inputmode="numeric"></label>
+      <label>Front right, % left<input id="wear-fr" type="number" min="0" max="100" step="1" inputmode="numeric"></label>
+      <label>Rear left, % left<input id="wear-rl" type="number" min="0" max="100" step="1" inputmode="numeric"></label>
+      <label>Rear right, % left<input id="wear-rr" type="number" min="0" max="100" step="1" inputmode="numeric"></label>
+      <label>Laps on the set, with the lap out<input id="wear-laps" type="number" min="1" max="999" step="1" inputmode="numeric"></label>
+    </div>
+    <div class="row"><button class="primary" type="button" id="wear-save">Keep this reading</button><button type="button" id="wear-drop">Forget it</button><span class="hint" id="wear-note"></span><span class="spacer"></span><button type="submit">Close</button></div>
+  </form>
 </dialog>
 <dialog id="feedback-dialog">
   <form method="dialog">
@@ -822,7 +844,7 @@ h2, #home h2 { font-family: var(--display); font-weight: 600; text-transform: up
         </div>
         <div class="scroll">
           <table>
-            <thead><tr><th>Stint</th><th>Tyres</th><th>Driven under</th><th>Laps</th><th>Best</th><th title="Average of the laps that count: not the lap out of the pits or one at a stop">Average</th><th>Fuel a lap</th><th title="The stint lap from which time was lost lap after lap">Fade</th></tr></thead>
+            <thead><tr><th>Stint</th><th>Tyres</th><th>Driven under</th><th>Laps</th><th>Best</th><th title="Average of the laps that count: not the lap out of the pits or one at a stop">Average</th><th>Fuel a lap</th><th title="The stint lap from which time was lost lap after lap">Fade</th><th title="What was left of the tyres after the stint, read off a photograph of the game's tyre bars or typed in">Tyre wear</th></tr></thead>
             <tbody id="pr-stints"></tbody>
           </table>
         </div>
@@ -2693,9 +2715,230 @@ function renderPractice(state) {
       under.append(document.createTextNode(" "), mixed);
     }
     row.append(el("td", "num", `${index + 1}${stint.from_lap > 1 ? ` (from lap ${stint.from_lap})` : ""}`), name, under, el("td", "num", String(stint.laps)), el("td", "time", lap(stint.best_ms)), el("td", "num", lap(stint.average_ms, 1)), el("td", "num", fuel(stint.fuel_per_lap)), fade);
+    const worn = el("button", "small", stint.wear ? `${stint.wear.rate.toFixed(1)}% a lap${stint.wear.life ? `, ${stint.wear.life} laps` : ""}` : "Add a photo");
+    worn.type = "button";
+    worn.title = stint.wear ? `The ${WEAR_CORNERS[stint.wear.worst]} wears fastest. Press to see or change the reading.` : "Photograph the game's tyre bars after the stint, or type what is left";
+    worn.onclick = () => openWear(stint, index);
+    const cell = el("td", "num");
+    cell.append(worn);
+    row.append(cell);
     return row;
   }));
 }
+
+
+// tyre wear read off a photograph of the game's tyre bars: red on top is worn, white below is
+// what is left. this is the reader nikhil wrote for his tnf season 6 testing site, brought
+// over as it was. it runs here in the page, so the photograph itself goes nowhere: only the
+// four figures and the part of the picture with the bars are kept.
+const WEAR_CORNERS = { fl: "front left", fr: "front right", rl: "rear left", rr: "rear right" };
+
+function wearCanvas(img, maxSide) {
+  const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  const k = Math.min(1, maxSide / Math.max(w, h));
+  const c = document.createElement("canvas");
+  c.width = Math.round(w * k);
+  c.height = Math.round(h * k);
+  c.getContext("2d", { willReadFrequently: true }).drawImage(img, 0, 0, c.width, c.height);
+  return c;
+}
+
+function wearBlur(src, w, h, r) {
+  const pass = (a, out, n, m, step, jump) => {
+    for (let i = 0; i < m; i++) for (let ch = 0; ch < 3; ch++) {
+      const o = i * jump * 4 + ch, s = step * 4;
+      let sum = 0;
+      for (let j = -r; j <= r; j++) sum += a[o + Math.min(n - 1, Math.max(0, j)) * s];
+      for (let j = 0; j < n; j++) {
+        out[o + j * s] = sum / (2 * r + 1);
+        sum += a[o + Math.min(n - 1, j + r + 1) * s] - a[o + Math.max(0, j - r) * s];
+      }
+    }
+  };
+  const t = new Uint8ClampedArray(src.length), out = new Uint8ClampedArray(src.length);
+  pass(src, t, w, h, 1, w);
+  pass(t, out, h, w, w, 1);
+  return out;
+}
+
+function wearBars(canvas) {
+  const w = canvas.width, h = canvas.height;
+  const px = wearBlur(canvas.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, w, h).data, w, h, 2);
+  const red = new Uint8Array(w * h), white = new Uint8Array(w * h);
+  for (let i = 0, p = 0; i < red.length; i++, p += 4) {
+    const r = px[p], g = px[p + 1], b = px[p + 2];
+    const hi = Math.max(r, g, b), lo = Math.min(r, g, b), sat = hi ? (hi - lo) / hi : 0;
+    if (r === hi && r > 145 && sat > 0.5 && Math.abs(g - b) < (hi - lo) * 0.33) red[i] = 1;
+    else if (hi > 180 && sat < 0.29) white[i] = 1;
+  }
+  const bars = [], stack = [];
+  for (let i = 0; i < red.length; i++) {
+    if (red[i] !== 1) continue;
+    let x0 = w, x1 = 0, y0 = h, y1 = 0, area = 0;
+    stack.push(i);
+    red[i] = 2;
+    while (stack.length) {
+      const q = stack.pop(), x = q % w, y = (q - x) / w;
+      area++;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+      if (x > 0 && red[q - 1] === 1) { red[q - 1] = 2; stack.push(q - 1); }
+      if (x < w - 1 && red[q + 1] === 1) { red[q + 1] = 2; stack.push(q + 1); }
+      if (y > 0 && red[q - w] === 1) { red[q - w] = 2; stack.push(q - w); }
+      if (y < h - 1 && red[q + w] === 1) { red[q + w] = 2; stack.push(q + w); }
+    }
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+    if (bw < 8 || bw > 110 || bh < 3 || bh > bw * 2.8 || area < bw * bh * 0.65) continue;
+    const cx = Math.round((x0 + x1) / 2), half = Math.max(1, Math.floor(bw / 5));
+    const isWhite = (y) => {
+      let n = 0;
+      for (let x = cx - half; x <= cx + half; x++) n += white[y * w + x] || 0;
+      return n > (2 * half + 1) * 0.6;
+    };
+    let a = y1 + 1;
+    while (a < h && a < y1 + bw * 0.35 && !isWhite(a)) a++;
+    let z = a;
+    while (z < h && isWhite(z)) z++;
+    const hasWhite = z > a, end = hasWhite ? z : y1 + 1, tall = end - y0;
+    if (tall < bw * 1.5 || tall > bw * 2.9) continue;
+    const split = hasWhite ? (y1 + 1 + a) / 2 : y1 + 1;
+    bars.push({ x: x0, y: y0, w: bw, h: tall, left: Math.round(100 * (1 - (split - y0) / tall)) });
+  }
+  return bars;
+}
+
+// the four bars that sit as the wheels of a car do
+function wearSet(bars) {
+  const list = bars.slice(0, 40), near = (a, b, t) => Math.abs(a - b) <= t;
+  const size = (a, b) => near(a.w, b.w, a.w * 0.35) && near(a.h, b.h, a.h * 0.2);
+  const column = (a, b) => size(a, b) && near(a.x, b.x, a.w * 0.9) && b.y - a.y > a.h * 1.05 && b.y - a.y < a.h * 2.2;
+  const row = (a, b) => size(a, b) && near(a.y, b.y, a.h * 0.6) && b.x - a.x > a.w * 2.5 && b.x - a.x < a.w * 11;
+  const miss = (s, k) => ({ ...s, [k]: null });
+  let three = null;
+  for (const fl of list) for (const rl of list) {
+    if (!column(fl, rl)) continue;
+    for (const fr of list) {
+      if (!row(fl, fr)) continue;
+      const rr = list.find((b) => column(fr, b) && row(rl, b));
+      if (rr) return { fl, fr, rl, rr };
+      three ||= miss({ fl, fr, rl }, "rr");
+    }
+    const rr = list.find((b) => row(rl, b));
+    if (rr) three ||= miss({ fl, rl, rr }, "fr");
+  }
+  if (three) return three;
+  for (const fr of list) for (const rr of list) {
+    if (!column(fr, rr)) continue;
+    const fl = list.find((b) => row(b, fr)), rl = list.find((b) => row(b, rr));
+    if (fl) return miss({ fl, fr, rr }, "rl");
+    if (rl) return miss({ fr, rl, rr }, "fl");
+  }
+  return null;
+}
+
+function readTyres(img) {
+  const corners = Object.keys(WEAR_CORNERS);
+  let canvas, best = null;
+  for (const side of [2048, 4096]) {
+    const c = wearCanvas(img, side);
+    if (canvas && c.width === canvas.width) break;
+    canvas = c;
+    const set = wearSet(wearBars(c));
+    if (set && (!best || corners.every((k) => set[k]))) best = { canvas: c, set };
+    if (set && corners.every((k) => set[k])) break;
+  }
+  const left = { fl: null, fr: null, rl: null, rr: null }, marks = [];
+  let out = document.createElement("canvas");
+  if (best) {
+    const found = corners.filter((k) => best.set[k]).map((k) => best.set[k]);
+    const pad = found[0].h * 0.9;
+    const x = Math.max(0, Math.min(...found.map((b) => b.x)) - pad), y = Math.max(0, Math.min(...found.map((b) => b.y)) - pad);
+    const w = Math.min(best.canvas.width, Math.max(...found.map((b) => b.x + b.w)) + pad) - x;
+    const h = Math.min(best.canvas.height, Math.max(...found.map((b) => b.y + b.h)) + pad) - y;
+    const k = Math.min(2, 640 / w);
+    out.width = Math.round(w * k);
+    out.height = Math.round(h * k);
+    out.getContext("2d").drawImage(best.canvas, x, y, w, h, 0, 0, out.width, out.height);
+    for (const key of corners) {
+      const b = best.set[key];
+      if (!b) continue;
+      left[key] = b.left;
+      marks.push({ key, x: (b.x - x) / w, y: (b.y - y) / h, w: b.w / w, h: b.h / h });
+    }
+  } else {
+    out = wearCanvas(img, 1280);
+  }
+  return { left, marks, photo: out.toDataURL("image/jpeg", best ? 0.8 : 0.72), found: marks.length };
+}
+
+// the dialog a stint's reading is made in. wearFor is the stint, with the picture to be kept
+let wearFor = null;
+function wearPicture(base64) {
+  $("wear-photo").classList.toggle("hidden", !base64);
+  if (base64) $("wear-img").src = `data:image/jpeg;base64,${base64}`;
+}
+function openWear(stint, index) {
+  const kept = stint.wear;
+  wearFor = { run: stint.run, from_lap: stint.from_lap, photo: null, marks: kept?.marks ?? [], keptPhoto: Boolean(kept?.photo) };
+  $("wear-which").textContent = `Stint ${index + 1}${stint.compound ? ` on ${COMPOUNDS.find(([code]) => code === stint.compound)?.[1] ?? stint.compound}` : ""}, ${stint.laps} lap${stint.laps === 1 ? "" : "s"}.`;
+  for (const corner of Object.keys(WEAR_CORNERS)) $(`wear-${corner}`).value = kept ? Math.round(kept.left[corner]) : "";
+  $("wear-laps").value = kept?.laps ?? stint.laps ?? "";
+  $("wear-file").value = "";
+  $("wear-read").textContent = "";
+  $("wear-note").textContent = kept ? `Kept: the ${WEAR_CORNERS[kept.worst]} wears fastest, ${kept.rate.toFixed(1)}% a lap${kept.life ? `, about ${kept.life} laps a set` : ""}.` : "";
+  $("wear-drop").classList.toggle("hidden", !kept);
+  wearPicture(null);
+  if (kept?.photo) send({ cmd: "tyre_photo", id: "wear", run: stint.run, from_lap: stint.from_lap });
+  $("wear-dialog").showModal();
+}
+$("wear-file").onchange = async () => {
+  const file = $("wear-file").files[0], asked = wearFor;
+  if (!file || !asked) return;
+  $("wear-read").textContent = "Reading the tyres";
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    await new Promise((done) => setTimeout(done, 30));
+    const read = readTyres(img);
+    if (wearFor !== asked) return;
+    asked.photo = read.photo.split(",")[1];
+    asked.marks = read.marks;
+    for (const corner of Object.keys(WEAR_CORNERS)) $(`wear-${corner}`).value = read.left[corner] ?? "";
+    const missed = Object.keys(WEAR_CORNERS).filter((corner) => read.left[corner] == null).map((corner) => WEAR_CORNERS[corner]);
+    $("wear-read").textContent = read.found === 4 ? "Read all four tyres. Check them against the picture."
+      : read.found ? `Could not read the ${missed.join(" or ")}. Type it in.`
+      : "Could not find the tyre bars. Type them in, or try a closer picture.";
+    wearPicture(asked.photo);
+  } catch {
+    $("wear-read").textContent = "That picture could not be opened. Try a JPEG or PNG.";
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+};
+$("wear-save").onclick = () => {
+  if (!wearFor) return;
+  const left = {}, corners = Object.keys(WEAR_CORNERS);
+  for (const corner of corners) left[corner] = $(`wear-${corner}`).value === "" ? NaN : Number($(`wear-${corner}`).value);
+  const laps = Number($("wear-laps").value);
+  const wrong = corners.find((corner) => !(left[corner] >= 0 && left[corner] <= 100));
+  if (wrong) { $("wear-note").textContent = `Give what is left of the ${WEAR_CORNERS[wrong]}, from 0 to 100.`; return; }
+  if (!Number.isInteger(laps) || laps < 1 || laps > 999) { $("wear-note").textContent = "Give the laps the set had done, as a whole number."; return; }
+  const command = { cmd: "tyre_wear", run: wearFor.run, from_lap: wearFor.from_lap, left, laps };
+  // a picture chosen now goes with the figures; with none chosen, one kept before is left as it is
+  if (wearFor.photo) Object.assign(command, { photo: wearFor.photo, marks: wearFor.marks });
+  else if (wearFor.keptPhoto) command.keep_photo = true;
+  send(command);
+  $("wear-dialog").close();
+};
+$("wear-drop").onclick = () => {
+  if (!wearFor) return;
+  send({ cmd: "tyre_wear_drop", run: wearFor.run, from_lap: wearFor.from_lap });
+  $("wear-dialog").close();
+};
 
 // qualifying: the best lap, and each run's laps
 function renderQualifying(state) {
@@ -3310,6 +3553,8 @@ function onMessage(message) {
     render();
   } else if (message.type === "guide") {
     onGuide(message);
+  } else if (message.type === "tyre_photo") {
+    if (wearFor && !wearFor.photo && message.run === wearFor.run && message.from_lap === wearFor.from_lap) wearPicture(message.photo);
   } else if (message.type === "history") {
     onHistory(message);
   } else if (message.type === "review") {

@@ -151,6 +151,7 @@ saved_drop forgets them. none of this needs a session but saved_use.
 """
 
 import asyncio
+import base64
 import dataclasses
 import ipaddress
 import json
@@ -177,7 +178,7 @@ from gt7endurance.telemetry.capture import CaptureWriter
 from gt7endurance.tracking.clock import RUNNING, wall_clock_ms
 from gt7endurance.tracking.trace import FIRST as TRACE_FIRST
 from gt7endurance import catalog
-from gt7endurance.tracking import against, corners, findings, lapfile, offroad, practice, refill, review
+from gt7endurance.tracking import against, cartest, corners, findings, lapfile, offroad, practice, refill, review
 from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.session import (
     ANOTHER_CAR, ANOTHER_TRACK, CAR_CHANGED, RACE_OVER, STANDING, WARM_UP_OVER,
@@ -207,8 +208,21 @@ def plural_laps(count: int) -> str:
     return f"{count} lap{'' if count == 1 else 's'}"
 
 
-def findings_dict(found, entered: dict) -> dict:
-    """what practice found, for the dashboard. entered is the tyre life the driver has set."""
+PHOTO_LIMIT = 600_000
+
+
+def wear_dict(kept) -> dict:
+    """a reading of the tyres after a stint, with what it comes to a lap."""
+    found = cartest.wear(kept.left, kept.laps)
+    return {"left": kept.left, "laps": kept.laps, "worst": found.worst,
+            "rate": round(float(found.rate), 2), "life": found.life, "photo": kept.has_photo,
+            "marks": kept.marks}
+
+
+def findings_dict(found, entered: dict, worn=()) -> dict:
+    """what practice found, for the dashboard. entered is the tyre life the driver has set;
+    worn is the readings of the tyres kept for the session's stints."""
+    worn = {(kept.run, kept.from_lap): wear_dict(kept) for kept in worn}
     def percent(share):
         return None if share is None else round(float(share) * 100, 2)
 
@@ -224,7 +238,9 @@ def findings_dict(found, entered: dict) -> dict:
              "fading_by": s.fading_by, "drop_percent": percent(s.drop),
              "fuel_per_lap": litres(s.fuel_per_lap),
              # what it was driven under, in a few words, and the laps on which that changed
-             "conditions": describe(s.conditions), "changed_on": list(s.changed_on)}
+             "conditions": describe(s.conditions), "changed_on": list(s.changed_on),
+             # what was left of the tyres after it, where they were photographed or typed in
+             "wear": worn.get((s.run, s.from_lap))}
             for s in found.stints],
         # what the car and the lobby are set to now, as entered
         "conditions": found.conditions, "conditions_text": describe(found.conditions),
@@ -1395,6 +1411,49 @@ class Server:
         laps = None if c.get("laps") is None else int(c["laps"])
         self.require_session().set_tyre_life(str(c["compound"]), laps)
 
+    def _stint(self, session, c: dict) -> tuple[int, int]:
+        """the stint a command is about, which has to be one practice found."""
+        run, from_lap = int(c["run"]), int(c["from_lap"])
+        if not any((s.run, s.from_lap) == (run, from_lap) for s in practice.findings(session).stints):
+            raise ValueError("there is no such stint in this session")
+        return run, from_lap
+
+    async def cmd_tyre_wear(self, c: dict) -> None:
+        """what was left of the tyres after a stint, and the laps they had done: read off a
+        photograph by the page, or typed. the part of the photograph with the bars comes
+        with it, to be looked at again."""
+        session = self.require_session()
+        run, from_lap = self._stint(session, c)
+        left, laps = cartest.wear_given(c.get("left") or {}, c.get("laps"))
+        photo, marks = None, []
+        if c.get("photo"):
+            photo = base64.b64decode(str(c["photo"]), validate=True)
+            if len(photo) > PHOTO_LIMIT or photo[:3] != b"\xff\xd8\xff":
+                raise ValueError("the photograph is kept as a jpeg of the tyre bars, cut down")
+            for one in (c.get("marks") or [])[:4]:
+                if one.get("key") not in cartest.CORNERS or not all(
+                        isinstance(one.get(k), (int, float)) and 0 <= one[k] <= 1 for k in "xywh"):
+                    raise ValueError("a mark is where one tyre's bar is in the photograph")
+                marks.append({"key": one["key"], **{k: round(float(one[k]), 4) for k in "xywh"}})
+        elif c.get("keep_photo"):
+            # the figures were put right and no new photograph chosen: the one kept stays
+            photo = self.store.tyre_photo(session.session_id, run, from_lap)
+            marks = next((kept.marks for kept in self.store.tyre_wear(session.session_id)
+                          if (kept.run, kept.from_lap) == (run, from_lap)), [])
+        self.store.set_tyre_wear(session.session_id, run, from_lap, left, laps, self.wall_ms(), photo, marks)
+
+    async def cmd_tyre_wear_drop(self, c: dict) -> None:
+        session = self.require_session()
+        self.store.drop_tyre_wear(session.session_id, int(c["run"]), int(c["from_lap"]))
+
+    async def cmd_tyre_photo(self, c: dict) -> None:
+        """the photograph kept with a reading of the tyres, for the page to show again."""
+        session = self.require_session()
+        photo = self.store.tyre_photo(session.session_id, int(c["run"]), int(c["from_lap"]))
+        self.emit({"type": "tyre_photo", "id": c.get("id"), "run": int(c["run"]),
+                   "from_lap": int(c["from_lap"]),
+                   "photo": None if photo is None else base64.b64encode(photo).decode()})
+
     async def cmd_catalog(self, c: dict) -> None:
         """the tracks there are to choose from, for when the car's path names none."""
         tracks = sorted(catalog.tracks().values(), key=lambda t: (t.venue or t.name, t.name))
@@ -1760,7 +1819,8 @@ class Server:
             # each lap through the game's own sectors, where the layout is calibrated
             "sector_times": recent(sector_times),
             # practice: each stint and each compound, with a stint length the pace points to
-            "practice": None if found is None else findings_dict(found, stored.tyre_life),
+            "practice": None if found is None else findings_dict(
+                found, stored.tyre_life, self.store.tyre_wear(session.session_id)),
             # qualifying: the laps run by run, and the best of them
             "qualifying": None if runs is None else {
                 "run": run,

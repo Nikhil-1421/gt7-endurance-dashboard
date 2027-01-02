@@ -154,3 +154,35 @@ def test_the_same_runs_in_any_order_give_the_same_ranking():
     # two cars level on everything are in order of name, so that the order does not move about
     level = [run("b", 90_000, 89_000), run("a", 90_000, 89_000), run("c", 90_000, 89_000)]
     assert [one.car for one in cartest.rank(level).scored] == ["a", "b", "c"]
+
+
+# tyre wear, read off a photograph of the game's tyre bars
+
+def test_wear_is_the_most_worn_tyre_over_the_laps_the_set_did():
+    found = cartest.wear({"fl": 64, "fr": 70, "rl": 82, "rr": 85}, 6)
+    # 36 percent of the front left in 6 laps is 6 a lap; from 100 down to 10 is 15 laps
+    assert found == cartest.Wear("fl", Fraction(6), 15)
+    assert cartest.wear({"fl": 91.5, "fr": 88.25, "rl": 95, "rr": 95}, 5) == cartest.Wear("fr", Fraction(47, 20), 38)
+    # nothing worn is no rate to go by; two corners level take the first
+    assert cartest.wear(dict.fromkeys(cartest.CORNERS, 100), 3) == cartest.Wear("fl", Fraction(0), None)
+    for left, laps in (({"fl": 50, "fr": 50, "rl": 50}, 5), ({"fl": 50, "fr": 50, "rl": 50, "rr": 101}, 5),
+                       ({"fl": 50, "fr": 50, "rl": 50, "rr": -1}, 5), ({"fl": 50, "fr": 50, "rl": 50, "rr": "50"}, 5),
+                       (dict.fromkeys(cartest.CORNERS, 50), 0), (dict.fromkeys(cartest.CORNERS, 50), 2.5),
+                       (dict.fromkeys(cartest.CORNERS, 50), 1000), ({**dict.fromkeys(cartest.CORNERS, 50), "spare": 50}, 5)):
+        with pytest.raises(ValueError):
+            cartest.wear_given(left, laps)
+
+
+def test_tyres_are_marked_on_wear_where_two_cars_were_photographed():
+    # b wears its worst tyre half as fast again as a
+    a = run("a", 90_000, 89_000, wear_rate=Fraction(4), life=6)
+    b = run("b", 90_000, 89_000, wear_rate=Fraction(6), life=9)
+    by_car = {one.car: one for one in cartest.rank([a, b]).scored}
+    assert (by_car["a"].parts["tyres"], by_car["b"].parts["tyres"]) == (100, Fraction(200, 3))
+    # a car not photographed is not marked against two that were, even with a life from its laps
+    c = run("c", 90_000, 89_000, life=12)
+    by_car = {one.car: one for one in cartest.rank([a, b, c]).scored}
+    assert "tyres" not in by_car["c"].parts and by_car["a"].parts["tyres"] == 100
+    # with only one photographed, all are marked on the laps a set lasted
+    by_car = {one.car: one for one in cartest.rank([a, c]).scored}
+    assert (by_car["a"].parts["tyres"], by_car["c"].parts["tyres"]) == (50, 100)
