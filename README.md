@@ -139,6 +139,19 @@ that served it otherwise.
 is pushed. Run by hand from the Actions tab it only produces the zips. The apps are not
 signed.
 
+### Looking at the design with no tracker
+
+`python packaging/preview.py [folder]` writes the design preview: the dashboard page
+itself, unchanged but for a line that makes it start with no tracker and a strip along the
+foot to choose the screen. Every screen is drawn from the moments of the race of 2026-12-07
+that the walkthroughs use, so it is the real page showing what the tracker really said: the
+opening page, the form, laps, the grid, the race, a pit stop, practice, and the dialogs
+opened from them. **Show with** lays over it the parts that show only sometimes: rain, saved
+settings, a newer release. Each screen has its own address (`#race`, `#pit-stop`). Nothing
+pressed is kept or sent. The two files it writes are published together as a Claude
+artifact, again after each change to the page, which is how a change to the design is
+looked at before it is released. Sessions and the phone page are not in it.
+
 ### Opening it and driving
 
 The app needs nothing pressed (`tools/follow.py`). On opening it listens to the console it
@@ -1126,7 +1139,7 @@ src/gt7endurance/web/
 calibration/        the 45 laps the sector map was built from
 packaging/          pyinstaller recipe, a check for built apps, and what records the
                     walkthroughs' moments
-tests/              978 tests and an eight-hour simulated race, fixtures (including a
+tests/              980 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why

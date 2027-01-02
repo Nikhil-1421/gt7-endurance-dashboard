@@ -1,0 +1,166 @@
+"""build the design preview: the dashboard page itself, with no tracker behind it.
+
+    python packaging/preview.py [folder]
+
+writes index.html and preview-data.json to the folder (preview/ beside the repository by
+default). the page is src/gt7endurance/web/dashboard.html unchanged but for two things put
+in: a line that names the data file, which makes the page start as a preview, and a strip
+along the foot to choose the screen. every screen is drawn from the moments of the race of
+2026-12-07 that the walkthroughs use (web/walkthrough_states.json), so what is looked at is
+the real page showing what the tracker really said. it is for looking at the design and
+deciding on it: nothing pressed is kept or sent. the two files are published together as a
+claude artifact, again after each change to the page.
+"""
+
+import json
+import sys
+from importlib.resources import files
+from pathlib import Path
+
+from gt7endurance.tracking import weather
+
+TITLE = "GT7 Endurance Tracker: design preview"
+SEARCH = ("A preview of the GT7 Endurance Tracker dashboard for deciding on its design. It shows the "
+          "real pages of the app, filled from a recorded Gran Turismo 7 race, with a strip at the "
+          "foot to move between screens: the opening page, laps, the grid, the race, a pit stop, "
+          "practice and the settings. Nothing pressed is kept or sent.")
+
+# the screens, in the order a driver meets them: its name in the address, what it is called,
+# and how the page is asked for it. a moment is one of web/walkthrough_states.json
+SCREENS = [
+    ("opening", "Opening page: ready", {"watching": "ready"}),
+    ("opening-looking", "Opening page: no PlayStation found", {"watching": "none"}),
+    ("opening-silent", "Opening page: PS5 found, game not running", {"watching": "silent"}),
+    ("by-hand", "Set up by hand", {"by_hand": True}),
+    ("laps", "Laps, no race on", {"moment": "laps"}),
+    ("laps-tyres", "Laps, tyres chosen", {"moment": "laps_tyres"}),
+    ("grid", "On the grid", {"moment": "grid"}),
+    ("race", "Race, lap 10", {"moment": "race"}),
+    ("before-stop", "Race, the lap before the stop", {"moment": "before_stop"}),
+    ("pit-stop", "Pit stop: entering the pits", {"moment": "pits"}),
+    ("pit-stop-fuel", "Pit stop: refuelling", {"moment": "fuel_3"}),
+    ("after-stop", "Race, after the stop", {"moment": "softs"}),
+    ("practice", "Practice", {"moment": "practice"}),
+    ("practice-life", "Practice, a stint length set", {"moment": "practice_life"}),
+]
+
+# things laid over a screen to see the parts that show only sometimes
+RAIN = {"now": {"code": "R03", "words": weather.WEATHER["R03"], "surface": weather.WET},
+        "block": None, "blocks": 0, "next": None, "surface": weather.WET, "rain": True,
+        "offered": list(weather.WEATHER), "times": list(weather.TIMES), "against": []}
+SAVED = [{"name": "Friday sprint", "race_laps": 5, "duration_ms": None, "track": None,
+          "tyre_life": {}, "settings": {"usable_tyres": ["RM", "RS"], "tyre_wear": 5}},
+         {"name": "League forty", "race_laps": None, "duration_ms": 2_400_000,
+          "track": "Autodromo de Interlagos", "tyre_life": {"RM": 18},
+          "settings": {"usable_tyres": ["RM", "RS"], "required_tyres": ["RM", "RS"],
+                       "min_pit_stops": 1, "weather": "S01", "time_multiplier": 6}}]
+UPDATE = {"tag": "v0.3.0-b17", "have": "v0.3.0-b16", "published": "2027-01-09T20:00:00+00:00",
+          "page": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases",
+          "download": "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases",
+          "file": "GT7-Endurance-Tracker-macOS.zip"}
+
+STRIP = """
+<style>
+  body { padding-bottom: 64px; }
+  #pv { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2147483000; display: flex; flex-wrap: wrap;
+    gap: 8px 14px; align-items: center; padding: 8px 14px; background: #f4f1ea; color: #1b1c1f;
+    border-top: 2px solid #1b1c1f; font: 500 13px/1.3 system-ui, sans-serif; }
+  #pv b { font-weight: 700; letter-spacing: .04em; text-transform: uppercase; font-size: 11px; }
+  #pv select, #pv button { font: inherit; color: inherit; background: #fff; border: 1px solid #1b1c1f;
+    border-radius: 6px; padding: 5px 9px; width: auto; min-height: 0; }
+  #pv button[aria-pressed="true"] { background: #1b1c1f; color: #f4f1ea; }
+  #pv .pv-note { color: #55575e; font-weight: 400; margin-left: auto; }
+  dialog { margin-bottom: 64px; }
+  @media (max-width: 760px) {
+    #pv { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; gap: 8px; }
+    #pv .pv-note, #pv b { display: none; }
+    #pv select { max-width: 46vw; }
+  }
+</style>
+<div id="pv" role="region" aria-label="Design preview">
+  <b>Design preview</b>
+  <button type="button" id="pv-back" aria-label="The screen before">&larr;</button>
+  <select id="pv-screen" aria-label="Screen"></select>
+  <button type="button" id="pv-next" aria-label="The next screen">&rarr;</button>
+  <span>Show with</span>
+  <button type="button" id="pv-rain" aria-pressed="false">rain</button>
+  <button type="button" id="pv-saved" aria-pressed="false">saved settings</button>
+  <button type="button" id="pv-update" aria-pressed="false">a newer release</button>
+  <span class="pv-note">Your race of 7 December, recorded. Nothing pressed is kept.</span>
+</div>
+<script>
+(() => {
+  const SCREENS = __SCREENS__, RAIN = __RAIN__, SAVED = __SAVED__, UPDATE = __UPDATE__;
+  const pick = document.getElementById("pv-screen");
+  const on = { rain: false, saved: false, update: false };
+  for (const [id, label] of SCREENS) pick.append(new Option(label, id));
+  let shown = null;
+  function show() {
+    const [id, , how] = SCREENS.find(([name]) => name === location.hash.slice(1)) || SCREENS[0];
+    const page = window.gt7preview;
+    // a new screen is looked at from its top; the same one with something added stays put
+    if (id !== shown) scrollTo(0, 0);
+    shown = id;
+    pick.value = id;
+    page.having({ saved: on.saved ? SAVED : [], update: on.update ? UPDATE : null });
+    if (how.moment) page.moment(how.moment, on.rain ? { weather: RAIN } : {});
+    else if (how.by_hand) page.byHand();
+    else page.watching(how.watching);
+    page.having({ saved: on.saved ? SAVED : [], update: on.update ? UPDATE : null });
+  }
+  function step(by) {
+    const at = SCREENS.findIndex(([name]) => name === pick.value);
+    location.hash = SCREENS[(at + by + SCREENS.length) % SCREENS.length][0];
+  }
+  pick.onchange = () => { location.hash = pick.value; };
+  document.getElementById("pv-back").onclick = () => step(-1);
+  document.getElementById("pv-next").onclick = () => step(1);
+  for (const name of Object.keys(on)) {
+    const button = document.getElementById("pv-" + name);
+    button.onclick = () => { on[name] = !on[name]; button.setAttribute("aria-pressed", String(on[name])); show(); };
+  }
+  addEventListener("hashchange", show);
+  if (window.gt7preview) show(); else addEventListener("gt7preview", show);
+})();
+</script>
+"""
+
+
+def build(folder: Path) -> list[Path]:
+    web = files("gt7endurance.web")
+    page = web.joinpath("dashboard.html").read_text(encoding="utf-8")
+    moments = json.loads(web.joinpath("walkthrough_states.json").read_text(encoding="utf-8"))
+    missing = [how["moment"] for _, _, how in SCREENS if "moment" in how and how["moment"] not in moments]
+    if missing:
+        raise SystemExit(f"no such moment: {', '.join(missing)}")
+    data = {"guide": {"type": "guide", "text": web.joinpath("guide.md").read_text(encoding="utf-8"),
+                      "walkthroughs": json.loads(web.joinpath("walkthroughs.json").read_text(encoding="utf-8")),
+                      "moments": moments}}
+
+    def put(old: str, new: str) -> None:
+        nonlocal page
+        if page.count(old) != 1:
+            raise SystemExit(f"the page no longer has exactly one of: {old[:60]}")
+        page = page.replace(old, new)
+
+    # the app's own page asks the claude desktop app for the whole computer; a preview asks nothing
+    put('<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>\n', "")
+    put("<title>GT7 Endurance Tracker</title>",
+        f'<title>{TITLE}</title>\n<meta name="claude:search" content="{SEARCH}">\n'
+        '<script>window.GT7_PREVIEW = "preview-data.json";</script>')
+    strip = STRIP
+    for name, value in (("SCREENS", SCREENS), ("RAIN", RAIN), ("SAVED", SAVED), ("UPDATE", UPDATE)):
+        strip = strip.replace(f"__{name}__", json.dumps(value))
+    put("</body>", strip + "</body>")
+
+    folder.mkdir(parents=True, exist_ok=True)
+    written = [folder / "index.html", folder / "preview-data.json"]
+    written[0].write_text(page, encoding="utf-8")
+    written[1].write_text(json.dumps(data), encoding="utf-8")
+    return written
+
+
+if __name__ == "__main__":
+    out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[2] / "preview"
+    for path in build(out):
+        print(f"{path}  {path.stat().st_size:,} bytes")

@@ -3761,6 +3761,7 @@ $("su-save").onclick = () => {
 // needs a session, so on the tracker's own page they go to it directly
 function sendAlways(command) {
   if (walk.on) { walkSent(command); return Promise.resolve(); }
+  if (app.preview) return Promise.resolve();
   if (app.child) { send(command); return Promise.resolve(); }
   return fetch("/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) })
     .then((response) => response.json()).then((answer) => { if (!answer.ok) throw new Error(answer.error || "the tracker did not take it"); });
@@ -5029,7 +5030,45 @@ document.addEventListener("keydown", (event) => {
   }
 }, true);
 
-const desktop = await (window.claude?.use ? window.claude.use("desktop").catch(() => null) : null) || localTracker();
+// the page as a design preview (packaging/preview.py): no tracker, and every screen drawn from
+// the recorded moments the walkthroughs use. the preview's page names a file holding what the
+// tracker would have said, and chooses the screen through window.gt7preview. nothing pressed
+// goes anywhere
+async function startPreview(from) {
+  const said = await fetch(from).then((answer) => answer.json());
+  app.preview = true;
+  app.desktop = { local: true, fs: {} };
+  app.byItself = true;
+  app.buildLine = "GT7 Endurance Tracker, design preview";
+  $("w-build").textContent = $("build-note").textContent = app.buildLine;
+  $("folder-field").classList.add("hidden");
+  onGuide(said.guide);
+  const screen = {
+    // a moment of the recorded race, with anything given laid over it
+    moment(name, over = {}) {
+      app.byHand = false;
+      app.state = { ...momentOf(name), ...over };
+      app.layoutFor = null;
+      render();
+    },
+    // the opening page, as the tracker words each thing it can be waiting for
+    watching(status, more = {}) {
+      app.state = null;
+      app.byHand = false;
+      renderWatching({ type: "watching", status, power: null, console: { ip: "192.168.1.42", id: null, name: "PS5" }, consoles: [], notes: [], port: 33740, refused: 0, ...more });
+      render();
+    },
+    byHand() { screen.watching("ready"); app.byHand = true; render(); },
+    // what the tracker has besides a session: saved settings, a newer release
+    having({ saved = [], update = null }) { app.saved = saved; drawSaved(); app.update = update; renderUpdate(); },
+    moments: Object.keys(guide.moments),
+  };
+  window.gt7preview = screen;
+  screen.watching("ready");
+  window.dispatchEvent(new Event("gt7preview"));
+}
+
+const desktop = window.GT7_PREVIEW ? null : await (window.claude?.use ? window.claude.use("desktop").catch(() => null) : null) || localTracker();
 app.desktop = desktop;
 if (desktop?.local) $("folder-field").classList.add("hidden");
 // which download is serving this page: said on the start screen and at the foot of the dashboard
@@ -5039,7 +5078,9 @@ if (desktop?.local) fetch("/ping").then((answer) => answer.json()).then((said) =
   $("w-build").textContent = $("build-note").textContent = app.buildLine;
   renderUpdate();
 }).catch(() => {});
-if (desktop?.fs) {
+if (window.GT7_PREVIEW) {
+  await startPreview(window.GT7_PREVIEW);
+} else if (desktop?.fs) {
   desktop.app.dock.setIcon(drawIcon()).catch(() => {});
   desktop.window.setOptions({ width: 1240, height: 820, minWidth: 880, minHeight: 600, backgroundColor: "#14161a" }).catch(() => {});
   render();
