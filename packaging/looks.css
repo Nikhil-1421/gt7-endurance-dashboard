@@ -3,7 +3,8 @@
    lightning of the first three (2027-01-02) and asked for lettering and colours of light on
    black: thin lines that glow, wide geometric capitals, a faint grid. on seeing that he asked
    for a ground of true black and a cyan a little duller, or another colour, and of those shown
-   he chose the blue.
+   he chose the blue; it was then moved to the blue of his own wordmark, so that the page and
+   the name are one colour.
    what a colour means stays put: amber is a projection, purple the fastest, green and red gain
    and loss, and the tyres keep their own. the accent is the brand's and marks what can be
    pressed; it is never one of those. the glow is kept off small text, which has to be read. */
@@ -15,7 +16,7 @@ html[data-look] .bar > div { background: var(--accent); }
 html[data-look="lightning"] {
   --ground: #000000; --panel: #000000; --line: #1b2a33; --ink: #eefcff; --dim: #7c929d;
   --projection: #ffab1a; --good: #3dffa2; --warn: #ffe066; --bad: #ff4d5e; --fastest: #c58cff;
-  --accent-rgb: 77 150 255; --accent: rgb(var(--accent-rgb)); --on-accent: #000000; --glow: rgb(var(--accent-rgb) / 0.45);
+  --accent-rgb: 30 146 255; --accent: rgb(var(--accent-rgb)); --on-accent: #000000; --glow: rgb(var(--accent-rgb) / 0.45);
   --display: "Oxanium", "Arial Narrow", sans-serif; --body: "Exo 2", "Helvetica Neue", Arial, sans-serif;
   --label: "Michroma", "Arial", sans-serif;
 }
