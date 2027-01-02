@@ -179,6 +179,7 @@ from gt7endurance.tracking.clock import RUNNING, wall_clock_ms
 from gt7endurance.tracking.trace import FIRST as TRACE_FIRST
 from gt7endurance import catalog
 from gt7endurance.tracking import against, cartest, corners, findings, lapfile, offroad, practice, refill, review
+from gt7endurance.tracking import testing
 from gt7endurance.tracking import tyres as tyre_rules
 from gt7endurance.tracking.session import (
     ANOTHER_CAR, ANOTHER_TRACK, CAR_CHANGED, RACE_OVER, STANDING, WARM_UP_OVER,
@@ -1200,6 +1201,25 @@ class Server:
         since = None if days is None else self.wall_ms() - round(float(days) * 86_400_000)
         self.emit({"type": "across", "id": c.get("id"), "days": days,
                    **review.across(self.store, since)})
+
+    async def cmd_car_test(self, c: dict) -> None:
+        """the cars tested in practice, ranked: over every session or the last so many days,
+        for one group of cars or all, by the weights given or the usual ones."""
+        days = c.get("days")
+        if days is not None and not 0 < float(days) <= 36_600:
+            raise ValueError("days are a number above nothing")
+        since = None if days is None else self.wall_ms() - round(float(days) * 86_400_000)
+        self.emit({"type": "car_test", "id": c.get("id"), "days": days,
+                   **testing.report(self.store, since, c.get("group") or None, c.get("weights"))})
+
+    async def cmd_car_marks(self, c: dict) -> None:
+        """how a car felt at a track, what was decided about it, and notes: the driver's
+        marks on a practice session, which need not be the one being followed."""
+        stored = self.store.session(int(c["session_id"]))
+        if stored.config.mode != PRACTICE:
+            raise ValueError("a car is marked on a practice session")
+        feel, verdict, notes = testing.marks_given(c.get("feel"), c.get("verdict"), c.get("notes"))
+        self.store.set_car_marks(stored.id, feel, verdict, notes, self.wall_ms())
 
     async def cmd_race_estimate(self, c: dict) -> None:
         """the laps and fuel a race of a given length would come to, from one session's

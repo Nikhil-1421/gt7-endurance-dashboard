@@ -201,6 +201,25 @@ changes to the kind of page you are on.
 
 Opens everything recorded on this computer. See *Looking back* below.
 
+<!-- about: test-button test-dialog test-close test-weights-reset -->
+### Car testing
+
+Sets the cars you have driven in practice against each other. Each practice stint with the
+tyres said is a run; cars are compared only on the same track and tyres, under the same
+settings, once two of them have a full run of four clean laps there.
+
+A car's score runs from 0 to 100 and is made of five parts: its average lap, how long its
+tyres last, how it felt, the fuel it uses and its fastest lap. Each part is shown beside the
+score, so the order can be checked against what it rests on. **How scores work** says what
+counts for how much, and the weights there are yours to change; **Back to the usual weights**
+puts them back. Tyre life is the wear a lap where the tyres were photographed after the
+stint (see *Tyre wear from a photo*), and otherwise the laps before the times fade.
+
+Below the scores: the cars that cannot be scored yet and why, what to drive next to tell more
+of them apart, each car's best average lap at each track, and a board for one track. At the
+foot, for each car at each track, mark how it felt from 1 to 5 and choose a verdict: keep,
+test again or rule out. Choose the cars at the top: all of them, or one group such as Gr.3.
+
 <!-- about: feedback-button fb-save fb-export feedback-dialog -->
 ### Feedback
 

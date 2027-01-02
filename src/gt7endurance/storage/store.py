@@ -14,7 +14,7 @@ from gt7endurance.tracking.clock import ClockState, wall_clock_ms
 from gt7endurance.tracking.laps import LapEvent, TrackerState
 from gt7endurance.tracking.trace import FIRST as TRACE_FIRST, LapTrace
 
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 MAX_DURATION_MS = 24 * 60 * 60 * 1000
 MAX_RACE_LAPS = 2000
 # what a session is for. a race has a flag to reach; practice and qualifying are made of
@@ -202,6 +202,18 @@ _WEAR = """
     );
 """
 
+# the driver's marks on a car at a track, which is a practice session: how it felt, what was
+# decided about it, and notes
+_MARKS = """
+    create table if not exists car_marks (
+        session_id integer primary key references sessions(id),
+        feel text not null default '{}',
+        verdict text,
+        notes text not null default '',
+        marked_wall_ms integer not null
+    );
+"""
+
 _MIGRATIONS = {
     1: """
         alter table sessions add column car_code integer;
@@ -251,6 +263,7 @@ _MIGRATIONS = {
     16: _TANK,
     17: _SAVED,
     18: _WEAR,
+    19: _MARKS,
 }
 
 
@@ -399,6 +412,13 @@ class StoredWear:
 
 
 @dataclass(frozen=True)
+class StoredMarks:
+    feel: dict
+    verdict: str | None
+    notes: str
+
+
+@dataclass(frozen=True)
 class StoredEvent:
     id: int
     wall_ms: int
@@ -431,7 +451,7 @@ class Store:
         version = self._db.execute("pragma user_version").fetchone()[0]
         if version == 0:
             self._db.executescript(_SCHEMA + _TRACES + _RACE_LAPS + _MODE + _CONDITIONS
-                                   + _POSITION + _ASSUMED + _OFF_ROAD + _TANK + _SAVED + _WEAR)
+                                   + _POSITION + _ASSUMED + _OFF_ROAD + _TANK + _SAVED + _WEAR + _MARKS)
             version = SCHEMA_VERSION
         while version in _MIGRATIONS:
             self._db.executescript(_MIGRATIONS[version])
@@ -693,6 +713,25 @@ class Store:
                 "delete from tyre_wear where session_id = ? and run = ? and from_lap = ?",
                 (session_id, run, from_lap))
         return gone.rowcount > 0
+
+    # the driver's marks on a car at a track
+
+    def set_car_marks(self, session_id: int, feel: dict, verdict: str | None, notes: str,
+                      wall_ms: int) -> None:
+        """keep the marks on a session's car, in place of any before. the caller has
+        validated them."""
+        with self._db:
+            self._db.execute(
+                "insert into car_marks (session_id, feel, verdict, notes, marked_wall_ms)"
+                " values (?, ?, ?, ?, ?) on conflict (session_id) do update set"
+                " feel = excluded.feel, verdict = excluded.verdict, notes = excluded.notes,"
+                " marked_wall_ms = excluded.marked_wall_ms",
+                (session_id, json.dumps(feel), verdict, notes, wall_ms))
+
+    def car_marks(self) -> dict[int, StoredMarks]:
+        rows = self._db.execute("select * from car_marks").fetchall()
+        return {r["session_id"]: StoredMarks(json.loads(r["feel"]), r["verdict"], r["notes"])
+                for r in rows}
 
     def backup(self, path) -> None:
         """a copy of the whole database as it stands, safe to take while it is in use."""

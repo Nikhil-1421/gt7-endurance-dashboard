@@ -1108,6 +1108,8 @@ src/gt7endurance/tracking/
     pits.py         pit stops, from what happens while the car stands still, and the pit lane
     settings.py     the game's race settings, as entered
     weather.py      the game's weather values and times of day, and what a layout offers
+    cartest.py      car testing: runs in, the cars ranked out; tyre wear from what was left
+    testing.py      car testing over what is stored: practice stints as runs, marks, the report
 src/gt7endurance/calc/
     pace.py         averages, fastest, which laps count
     prediction.py   remaining laps, required pace
@@ -1147,7 +1149,7 @@ src/gt7endurance/web/
 calibration/        the 45 laps the sector map was built from
 packaging/          pyinstaller recipe, a check for built apps, and what records the
                     walkthroughs' moments
-tests/              980 tests and an eight-hour simulated race, fixtures (including a
+tests/              1006 tests and an eight-hour simulated race, fixtures (including a
                     PS5 capture), and a fake console
 docs/
     roadmap.md              what is being built, in what order, and why

@@ -548,6 +548,33 @@ dialog { border-color: rgb(var(--accent-rgb) / 0.55); box-shadow: 0 0 40px rgb(v
 h2, #home h2 { font-family: var(--display); font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; }
 #offer, #last-settings, #update-bar, #track-pick { background: #000000; }
 .wear-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 14px; }
+.test-body { flex: 1; min-height: 0; overflow: auto; padding: 16px 18px 28px; display: flex; flex-direction: column; gap: 22px; }
+.test-body h3 { font-family: var(--label); font-size: 10px; font-weight: 400; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); margin: 0 0 8px; }
+.test-body section + h3, .test-rows + h3 { margin-top: 18px; }
+.test-cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 26px; }
+@media (max-width: 900px) { .test-cols { grid-template-columns: 1fr; } }
+#test-lead .dim { color: var(--dim); font-size: 12px; margin: 0; }
+#test-lead .name { font-family: var(--display); font-size: 30px; font-weight: 600; letter-spacing: 0.04em; text-shadow: 0 0 18px var(--glow); }
+.test-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.test-rows li { border: 1px solid rgb(var(--accent-rgb) / 0.25); padding: 8px 12px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 12px; align-items: baseline; }
+.test-rows .pos { color: var(--dim); font-family: var(--display); }
+.test-rows .name { font-weight: 600; }
+.test-rows .score { font-family: var(--display); font-size: 22px; font-weight: 600; }
+.test-rows .parts { grid-column: 1 / -1; color: var(--dim); font-size: 12px; display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.test-rows .parts b { color: var(--ink); font-weight: 500; }
+.test-rows .why { color: var(--dim); font-size: 12px; grid-column: 3; }
+.test-rows li.out .name { color: var(--dim); }
+.test-plain { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+#test-how { margin-top: 16px; } #test-how summary { cursor: pointer; color: var(--dim); font-size: 13px; }
+.test-weights { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px 10px; margin: 10px 0; }
+#test-grid td, #test-grid th, #test-board td { padding: 5px 10px 5px 0; white-space: nowrap; }
+#test-grid th[scope="row"] { position: static; color: var(--ink); font-size: 13px; }
+.test-session { border: 1px solid rgb(var(--accent-rgb) / 0.25); padding: 12px 14px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 10px; }
+.test-session .head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.test-session .head b { font-size: 15px; }
+.test-session > button { align-self: flex-start; }
+.test-marks { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px 10px; align-items: end; }
+.test-marks .notes { grid-column: 1 / -1; }
 #wear-photo img { display: block; max-width: 100%; max-height: 300px; border: 1px solid rgb(var(--accent-rgb) / 0.3); }
 #wear-dialog input[type="file"] { width: auto; flex: 1 1 260px; }
 </style>
@@ -567,6 +594,7 @@ h2, #home h2 { font-family: var(--display); font-weight: 600; text-transform: up
   <button id="settings-button" class="hidden" type="button">Race settings</button>
   <button id="phone-button" class="hidden" type="button" aria-expanded="false">Phone</button>
   <button id="review-button" class="hidden" type="button" title="Look back at what was recorded: each session's laps and sectors, and two laps laid over each other">Sessions</button>
+  <button id="test-button" class="hidden" type="button" title="The cars you have driven in practice, ranked against each other">Car testing</button>
   <button id="feedback-button" class="hidden" type="button" title="Say what you saw, and copy the recordings for looking at">Feedback</button>
   <button id="help-button" class="hidden" type="button" title="The user guide, and walkthroughs on a recorded race">Help</button>
   <button id="end-button" class="danger hidden" type="button">End session</button>
@@ -650,6 +678,29 @@ h2, #home h2 { font-family: var(--display); font-weight: 600; text-transform: up
   <div class="rv-body">
     <div class="rv-list" id="guide-list"></div>
     <div class="rv-main"><div id="guide-walks"></div><div class="hint hidden" id="guide-none">Nothing in the guide says that. Try one word, such as fuel or phone.</div><div id="guide-text" class="prose"></div></div>
+  </div>
+</dialog>
+<dialog id="test-dialog" class="review" aria-label="Car testing">
+  <div class="rv-head"><h2>Car testing</h2><span class="hint">The cars you have driven in practice, set against each other.</span><span class="spacer"></span>
+    <select id="test-group" aria-label="Cars" style="width: auto;"></select>
+    <select id="test-days" aria-label="Driven in" style="width: auto;"><option value="">Everything</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="365">Last year</option></select>
+    <button type="button" id="test-close">Close</button></div>
+  <div class="test-body">
+    <section id="test-lead"></section>
+    <div class="test-cols">
+      <section><h3>Car scores</h3><ol class="test-rows" id="test-scored"></ol><h3 id="test-waiting-head">Not scored yet</h3><ul class="test-rows" id="test-waiting"></ul></section>
+      <section><h3>What to test next</h3><ul class="test-plain" id="test-next"></ul>
+        <details id="test-how"><summary>How scores work, and what counts for how much</summary>
+          <p class="hint" id="test-how-text"></p>
+          <div class="test-weights" id="test-weights"></div>
+          <div class="row"><button type="button" class="small" id="test-weights-reset">Back to the usual weights</button><span class="hint" id="test-weights-note"></span></div>
+        </details></section>
+    </div>
+    <section id="test-grid-part"><h3>Best average lap by track</h3><div class="scroll"><table id="test-grid"></table></div></section>
+    <section id="test-board-part"><h3>A track's board</h3>
+      <div class="row"><select id="test-track" aria-label="Track" style="width: auto;"></select><select id="test-compound" aria-label="Tyres" style="width: auto;"></select><select id="test-by" aria-label="In order of" style="width: auto;"><option value="average">By average lap</option><option value="best">By fastest lap</option></select></div>
+      <div class="scroll"><table><thead><tr><th>#</th><th>Car</th><th>Tyres</th><th>Average</th><th>Fastest</th><th>Gap</th><th title="Of the most worn tyre, where the tyres were photographed">Wear a lap</th><th title="Laps a set lasts: down to a tenth left where photographed, otherwise before the times fade">Set lasts</th><th>Fuel a lap</th><th>Driven under</th></tr></thead><tbody id="test-board"></tbody></table></div></section>
+    <section><h3>Each car at each track</h3><p class="hint">How it felt, from 1 to 5, and what you decided. A car ruled out keeps its score and goes to the foot of the list.</p><div id="test-sessions"></div></section>
   </div>
 </dialog>
 <dialog id="wear-dialog">
@@ -3117,6 +3168,7 @@ function render() {
   $("layout-button").classList.toggle("hidden", !state);
   $("feedback-button").classList.toggle("hidden", app.sample || !(app.desktop?.local || app.child));
   $("review-button").classList.toggle("hidden", app.sample || !(app.desktop?.local || app.child));
+  $("test-button").classList.toggle("hidden", app.sample || !(app.desktop?.local || app.child));
   $("help-button").classList.toggle("hidden", app.sample || !(app.desktop?.local || app.child));
   $("pit-pill").classList.toggle("hidden", !state?.live?.in_pit);
   // shown only when the tracker says it could not: an older tracker says nothing either way
@@ -3555,6 +3607,8 @@ function onMessage(message) {
     render();
   } else if (message.type === "guide") {
     onGuide(message);
+  } else if (message.type === "car_test") {
+    onCarTest(message);
   } else if (message.type === "tyre_photo") {
     if (wearFor && !wearFor.photo && message.run === wearFor.run && message.from_lap === wearFor.from_lap) wearPicture(message.photo);
   } else if (message.type === "history") {
@@ -4104,9 +4158,9 @@ function channelsShown() {
 const svgEl = (tag, attrs = {}) => { const node = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value); return node; };
 // with no session being followed the page is not listening to the tracker, and the answers
 // would go unheard: it listens for these alone, for as long as the sessions are open
-const REVIEW_ANSWERS = ["history", "review", "trace", "comparison", "lap_file", "lap_imported", "race_estimate", "across", "marked", "guide"];
+const REVIEW_ANSWERS = ["history", "review", "trace", "comparison", "lap_file", "lap_imported", "race_estimate", "across", "marked", "guide", "car_test"];
 // commands sent from the Sessions screen, whose refusals are said on it
-const REVIEW_COMMANDS = ["mark", "name", "lap_import", "lap_file", "compare", "trace", "review", "race_estimate"];
+const REVIEW_COMMANDS = ["mark", "name", "lap_import", "lap_file", "compare", "trace", "review", "race_estimate", "car_test", "car_marks"];
 function listenForReview() {
   if (app.child || !app.desktop?.local) { stopListeningForReview(); return Promise.resolve(); }
   if (review.events) return review.listening;
@@ -4155,6 +4209,176 @@ function onLapImported(message) {
 }
 
 $("review-button").onclick = () => { $("review-dialog").showModal(); ask({ cmd: "history" }); };
+
+// car testing: the cars driven in practice, ranked by the tracker. the page asks, says what it
+// is told in words, and sends back the driver's marks; it works nothing out itself.
+const TEST_PARTS = { pace: "Average lap", tyres: "Tyre life", feel: "Feel", fuel: "Fuel use", best: "Fastest lap" };
+const TEST_FEEL = { cornering: "Cornering", braking: "Braking", traction: "Traction", stability: "Stability", kerbs: "Kerb handling" };
+const TEST_VERDICTS = { keep: "Keep", retest: "Test again", out: "Rule out" };
+const test = { said: null };
+const testFuel = (litres) => litres == null ? "–" : `${litres.toFixed(2)} l`;
+function testWeights() {
+  try { const kept = JSON.parse(store.get("test.weights", "null")); if (kept && typeof kept === "object") return kept; } catch {}
+  return null;
+}
+function askTest() {
+  const days = store.get("test.days", ""), group = store.get("test.group", "");
+  const command = { cmd: "car_test", id: "test" };
+  if (["7", "30", "365"].includes(days)) command.days = Number(days);
+  if (group) command.group = group;
+  const weights = testWeights();
+  if (weights) command.weights = weights;
+  return ask(command);
+}
+function testWhy(one, said) {
+  return one.why === "ruled out" ? "Ruled out" : one.why === "no lap times yet" ? "No lap times yet"
+    : one.why === "too short" ? `Only ${one.clean} clean lap${one.clean === 1 ? "" : "s"}, needs ${said.full_run}`
+    : "Needs a second car on the same track and tyres, under the same settings";
+}
+function testNext(one, said) {
+  const car = said.cars[one.car]?.name ?? one.car, track = said.tracks[one.track] ?? one.track, tyres = NAMES[one.compound] || one.compound;
+  return one.what === "finish" ? `Finish a full run of ${said.full_run} clean laps in the ${car} at ${track} on ${tyres}.`
+    : one.what === "second" ? `Try the ${car} on another compound at ${track}. It has only been driven on ${tyres} there.`
+    : `Run another car at ${track} on ${tyres} to set against the ${car}.`;
+}
+function drawTestBoard() {
+  const said = test.said;
+  if (!said) return;
+  const track = $("test-track").value, board = said.boards[track] ?? {};
+  const compounds = Object.keys(board).filter((code) => code !== "all");
+  const pick = $("test-compound"), chosen = [...compounds, "all"].includes(pick.value) ? pick.value : "all";
+  pick.replaceChildren(new Option("All tyres", "all"), ...compounds.map((code) => new Option(NAMES[code] || code, code)));
+  pick.value = chosen;
+  const rows = board[chosen]?.[$("test-by").value] ?? [];
+  $("test-board").replaceChildren(...rows.map((row, index) => {
+    const line = el("tr"), tyres = el("td");
+    tyres.append(ring(row.compound, "small"));
+    const name = el("td", "", said.cars[row.car]?.name ?? row.car);
+    if (row.short) name.append(document.createTextNode(" "), el("span", "tag", `${row.clean} clean lap${row.clean === 1 ? "" : "s"}`));
+    line.append(el("td", "num", String(index + 1)), name, tyres, el("td", "num", lap(row.average_ms, 1)), el("td", "time", lap(row.best_ms)),
+      el("td", "num", row.gap_ms == null ? "first" : `+${(row.gap_ms / 1000).toFixed(3)}`),
+      el("td", "num", row.wear_rate == null ? "–" : `${row.wear_rate.toFixed(1)}%`),
+      el("td", "num", row.wear?.life ? `${row.wear.life} laps` : row.life ? `${row.life} laps` : "–"),
+      el("td", "num", testFuel(row.fuel_per_lap)), el("td", "num", row.conditions || "–"));
+    return line;
+  }));
+  if (!rows.length) { const none = el("tr"); const cell = el("td", "hint", "No lap times here yet."); cell.colSpan = 10; none.append(cell); $("test-board").append(none); }
+}
+function drawTestSession(one, said) {
+  const card = el("div", "test-session"), head = el("div", "head");
+  const when = one.began_wall_ms ? new Date(one.began_wall_ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
+  head.append(el("b", "", said.cars[one.car]?.name ?? one.car), el("span", "hint", `at ${said.tracks[one.track] ?? one.track}${when ? `, ${when}` : ""}`));
+  const table = el("table"), body = el("tbody");
+  table.append(body);
+  for (const run of one.runs) {
+    const row = el("tr"), tyres = el("td");
+    tyres.append(ring(run.compound, "small"));
+    row.append(tyres, el("td", "num", `${run.laps} lap${run.laps === 1 ? "" : "s"}, ${run.clean} clean`), el("td", "num", `average ${lap(run.average_ms, 1)}`), el("td", "time", lap(run.best_ms)),
+      el("td", "num", run.wear_rate != null ? `${run.wear_rate.toFixed(1)}% a lap` : run.life ? `lasts ${run.life} laps` : "tyres not read"), el("td", "num", testFuel(run.fuel_per_lap)));
+    body.append(row);
+  }
+  const marks = el("div", "test-marks"), picks = {};
+  for (const [key, name] of Object.entries(TEST_FEEL)) {
+    const label = el("label", "", name), pick = el("select");
+    pick.append(new Option("not marked", ""), ...[1, 2, 3, 4, 5].map((mark) => new Option(String(mark), String(mark))));
+    pick.value = one.feel[key] ? String(one.feel[key]) : "";
+    picks[key] = pick;
+    label.append(pick);
+    marks.append(label);
+  }
+  const verdictLabel = el("label", "", "Verdict"), verdict = el("select");
+  verdict.append(new Option("not decided", ""), ...Object.entries(TEST_VERDICTS).map(([key, name]) => new Option(name, key)));
+  verdict.value = one.verdict ?? "";
+  verdictLabel.append(verdict);
+  const notesLabel = el("label", "notes", "Notes"), notes = el("input");
+  notes.value = one.notes ?? "";
+  notes.maxLength = 2000;
+  notesLabel.append(notes);
+  const keep = el("button", "small", "Keep these marks");
+  keep.type = "button";
+  keep.onclick = () => {
+    const feel = {};
+    for (const [key, pick] of Object.entries(picks)) if (pick.value) feel[key] = Number(pick.value);
+    ask({ cmd: "car_marks", session_id: one.session_id, feel, verdict: verdict.value || null, notes: notes.value }).then(askTest);
+  };
+  marks.append(verdictLabel, notesLabel);
+  card.append(head, table, marks, keep);
+  return card;
+}
+function onCarTest(message) {
+  test.said = message;
+  const said = message, name = (car) => said.cars[car]?.name ?? car;
+  const groups = $("test-group"), wanted = store.get("test.group", "");
+  groups.replaceChildren(new Option("All cars", ""), ...said.groups.map((group) => new Option(group, group)));
+  groups.value = said.groups.includes(wanted) ? wanted : "";
+  $("test-days").value = ["7", "30", "365"].includes(store.get("test.days", "")) ? store.get("test.days", "") : "";
+  const lead = said.scored.find((one) => !one.ruled_out);
+  $("test-lead").replaceChildren(...(lead
+    ? [el("p", "dim", "Best all-round so far"), el("div", "name", name(lead.car))]
+    : [el("div", "name", "No ranking yet"), el("p", "hint", `A car gets a score once two cars each have a full run of ${said.full_run} clean laps on the same track and tyres, under the same settings. Drive them in practice, and say which tyres are on.`)]));
+  $("test-scored").replaceChildren(...said.scored.map((one, index) => {
+    const item = el("li", one.ruled_out ? "out" : ""), parts = el("span", "parts");
+    for (const part of said.parts) { const piece = el("span", "", `${TEST_PARTS[part]} `); piece.append(el("b", "", one.parts[part] == null ? "not rated" : String(Math.round(one.parts[part])))); parts.append(piece); }
+    parts.append(el("span", "", `${one.tracks} track${one.tracks === 1 ? "" : "s"}`));
+    const title = el("span", "name", name(one.car));
+    if (one.ruled_out) title.append(document.createTextNode(" "), el("span", "tag", "Ruled out"));
+    item.append(el("span", "pos", String(index + 1)), title, el("span", "score", String(Math.round(one.score))), parts);
+    return item;
+  }));
+  $("test-waiting-head").classList.toggle("hidden", !said.waiting.length);
+  $("test-waiting").replaceChildren(...said.waiting.map((one) => {
+    const item = el("li");
+    item.append(el("span", "pos", ""), el("span", "name", name(one.car)), el("span", "why", testWhy(one, said)));
+    return item;
+  }));
+  $("test-next").replaceChildren(...(said.next.length ? said.next.map((one) => el("li", "", testNext(one, said))) : [el("li", "hint", said.sessions.length ? "Nothing more to suggest." : "Drive a car in practice to begin.")]));
+  $("test-how-text").textContent = `Scores run from 0 to 100. Cars are only set against each other on the same track and tyres, under the same settings, and a full run needs ${said.full_run} clean laps. A part a car has nothing for is left out and the rest count for more. A lap one percent slower than the quickest costs 25 of the 100. Tyre life is the wear a lap where two cars were photographed, and otherwise the laps before the times fade. Intermediates and wets are on a track's board and not in the score.`;
+  $("test-weights").replaceChildren(...said.parts.map((part) => {
+    const label = el("label", "", `${TEST_PARTS[part]}, %`), box = el("input");
+    Object.assign(box, { type: "number", min: 0, max: 100, step: 1, value: said.weights[part] });
+    box.onchange = () => {
+      const weights = { ...said.weights, [part]: Number(box.value) };
+      if (!(weights[part] >= 0 && weights[part] <= 100)) { $("test-weights-note").textContent = "A weight is from 0 to 100."; return; }
+      if (!Object.values(weights).some(Boolean)) { $("test-weights-note").textContent = "At least one part has to count."; return; }
+      $("test-weights-note").textContent = "";
+      store.set("test.weights", JSON.stringify(weights));
+      askTest();
+    };
+    label.append(box);
+    return label;
+  }));
+  const tracks = Object.entries(said.tracks), cars = Object.keys(said.by_track);
+  $("test-grid-part").classList.toggle("hidden", !cars.length);
+  const headRow = el("tr");
+  headRow.append(el("th", "", "Car"), ...tracks.map(([, track]) => el("th", "", track)));
+  const headPart = el("thead"), bodyPart = el("tbody");
+  headPart.append(headRow);
+  for (const car of cars) {
+    const row = el("tr"), first = el("th", "", name(car));
+    first.scope = "row";
+    row.append(first, ...tracks.map(([id]) => {
+      const at = said.by_track[car][id], cell = el("td", "num");
+      if (at) cell.append(ring(at.compound, "small"), document.createTextNode(` ${lap(at.average_ms, 1)}`));
+      return cell;
+    }));
+    bodyPart.append(row);
+  }
+  $("test-grid").replaceChildren(headPart, bodyPart);
+  $("test-board-part").classList.toggle("hidden", !tracks.length);
+  const pick = $("test-track"), chosen = tracks.some(([id]) => id === pick.value) ? pick.value : tracks[0]?.[0];
+  pick.replaceChildren(...tracks.map(([id, track]) => new Option(track, id)));
+  if (chosen) pick.value = chosen;
+  drawTestBoard();
+  $("test-sessions").replaceChildren(...(said.sessions.length ? said.sessions.map((one) => drawTestSession(one, said)) : [el("p", "hint", "No practice in these cars yet.")]));
+  if (!$("review-dialog").open && !$("test-dialog").open) stopListeningForReview();
+}
+$("test-button").onclick = () => { $("test-dialog").showModal(); askTest(); };
+$("test-close").onclick = () => $("test-dialog").close();
+$("test-dialog").addEventListener("close", () => { if (!$("review-dialog").open) stopListeningForReview(); });
+$("test-group").onchange = () => { store.set("test.group", $("test-group").value); askTest(); };
+$("test-days").onchange = () => { store.set("test.days", $("test-days").value); askTest(); };
+$("test-weights-reset").onclick = () => { store.set("test.weights", "null"); $("test-weights-note").textContent = ""; askTest(); };
+for (const id of ["test-track", "test-compound", "test-by"]) $(id).onchange = drawTestBoard;
 
 // the page the app opens on: beside the start form, what has been driven so far
 const home = { asked: false };
