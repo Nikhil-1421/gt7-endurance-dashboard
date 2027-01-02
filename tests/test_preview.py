@@ -18,6 +18,9 @@ def test_the_preview_is_the_page_with_its_screens_named(tmp_path):
     assert "claude-artifacts-manifest" in app and "claude-artifacts-manifest" not in page
     body = app.split("<body>")[1].split("</body>")[0]
     assert body in page
+    # the looks are laid over it and are not in the app
+    assert all(f'html[data-look="{look}"]' in page and f'data-look="{look}"' not in app
+               for look, _ in preview.LOOKS if look)
     assert '<script>window.GT7_PREVIEW = "preview-data.json";</script>' in page
     assert f"<title>{preview.TITLE}</title>" in page and 'name="claude:search"' in page
     assert len(preview.SEARCH) < 600

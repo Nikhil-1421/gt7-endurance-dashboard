@@ -19,11 +19,11 @@ from pathlib import Path
 
 from gt7endurance.tracking import weather
 
-TITLE = "GT7 Endurance Tracker: design preview"
-SEARCH = ("A preview of the GT7 Endurance Tracker dashboard for deciding on its design. It shows the "
-          "real pages of the app, filled from a recorded Gran Turismo 7 race, with a strip at the "
-          "foot to move between screens: the opening page, laps, the grid, the race, a pit stop, "
-          "practice and the settings. Nothing pressed is kept or sent.")
+TITLE = "Sekka design preview"
+SEARCH = ("A preview of Sekka, a race tracker for Gran Turismo 7, for deciding on its design. It "
+          "shows the real pages of the app, filled from a recorded race, with a strip at the foot "
+          "to move between screens and to switch between looks: the look it has now, Flint, "
+          "Lightning and Daylight. Nothing pressed is kept or sent.")
 
 # the screens, in the order a driver meets them: its name in the address, what it is called,
 # and how the page is asked for it. a moment is one of web/walkthrough_states.json
@@ -43,6 +43,16 @@ SCREENS = [
     ("practice", "Practice", {"moment": "practice"}),
     ("practice-life", "Practice, a stint length set", {"moment": "practice_life"}),
 ]
+
+# the looks to choose between (packaging/looks.css), and the faces they are set in
+LOOKS = [("", "As it is now"), ("flint", "Flint"), ("lightning", "Lightning"), ("daylight", "Daylight")]
+NAME = "Sekka"
+FONTS = ("https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;1,600;1,700"
+         "&family=Barlow:wght@400;500;600&family=Titillium+Web:wght@400;600;700"
+         "&family=Big+Shoulders+Display:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap")
+MARK = ('<svg id="pv-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true">'
+        '<path d="M3 21 13.5 10.5" stroke-width="3.6"/>'
+        '<path class="spark" d="M16 8 21.5 2.5M17.5 12 22 11M12 6.5 13 2" stroke-width="2.2"/></svg>')
 
 # things laid over a screen to see the parts that show only sometimes
 RAIN = {"now": {"code": "R03", "words": weather.WEATHER["R03"], "surface": weather.WET},
@@ -73,24 +83,50 @@ STRIP = """
   dialog { margin-bottom: 64px; }
   @media (max-width: 760px) {
     #pv { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; gap: 8px; }
-    #pv .pv-note, #pv b { display: none; }
+    #pv .pv-note, #pv b, #pv > span { display: none; }
     #pv select { max-width: 46vw; }
   }
 </style>
+__MARK__
 <div id="pv" role="region" aria-label="Design preview">
   <b>Design preview</b>
   <button type="button" id="pv-back" aria-label="The screen before">&larr;</button>
   <select id="pv-screen" aria-label="Screen"></select>
   <button type="button" id="pv-next" aria-label="The next screen">&rarr;</button>
+  <span>Look</span>
+  <select id="pv-look" aria-label="Look"></select>
   <span>Show with</span>
   <button type="button" id="pv-rain" aria-pressed="false">rain</button>
   <button type="button" id="pv-saved" aria-pressed="false">saved settings</button>
   <button type="button" id="pv-update" aria-pressed="false">a newer release</button>
-  <span class="pv-note">Your race of 7 December, recorded. Nothing pressed is kept.</span>
+  <span class="pv-note">A recorded race. Nothing pressed is kept.</span>
 </div>
 <script>
 (() => {
   const SCREENS = __SCREENS__, RAIN = __RAIN__, SAVED = __SAVED__, UPDATE = __UPDATE__;
+  const LOOKS = __LOOKS__, NAME = __NAME__, WAS = "GT7 Endurance Tracker";
+  // a look, and with any look on the new name wherever the page says the old one
+  const look = document.getElementById("pv-look"), root = document.documentElement;
+  for (const [id, label] of LOOKS) look.append(new Option(label, id));
+  const named = ["car", "w-build", "build-note", "w-title"].map((id) => document.getElementById(id)).filter(Boolean);
+  function rename() {
+    const from = root.dataset.look ? WAS : NAME, to = root.dataset.look ? NAME : WAS;
+    for (const node of named) if (node.textContent.includes(from)) node.textContent = node.textContent.replace(from, to);
+    document.title = (root.dataset.look ? NAME : WAS) + " design preview";
+  }
+  function wear(id) {
+    if (id) root.dataset.look = id; else delete root.dataset.look;
+    look.value = id;
+    try { localStorage.setItem("gt7.preview-look", id); } catch {}
+    rename();
+  }
+  new MutationObserver(rename).observe(document.querySelector("header"), { childList: true, subtree: true, characterData: true });
+  for (const node of named) new MutationObserver(rename).observe(node, { childList: true, characterData: true, subtree: true });
+  look.onchange = () => wear(look.value);
+  let kept = "";
+  try { kept = localStorage.getItem("gt7.preview-look") || ""; } catch {}
+  wear(LOOKS.some(([id]) => id === kept) ? kept : "");
+  document.querySelector("header .subject").before(document.getElementById("pv-mark"));
   const pick = document.getElementById("pv-screen");
   const on = { rain: false, saved: false, update: false };
   for (const [id, label] of SCREENS) pick.append(new Option(label, id));
@@ -148,10 +184,12 @@ def build(folder: Path) -> list[Path]:
     put("<title>GT7 Endurance Tracker</title>",
         f'<title>{TITLE}</title>\n<meta name="claude:search" content="{SEARCH}">\n'
         '<script>window.GT7_PREVIEW = "preview-data.json";</script>')
-    strip = STRIP
-    for name, value in (("SCREENS", SCREENS), ("RAIN", RAIN), ("SAVED", SAVED), ("UPDATE", UPDATE)):
+    strip = STRIP.replace("__MARK__", MARK)
+    for name, value in (("SCREENS", SCREENS), ("RAIN", RAIN), ("SAVED", SAVED), ("UPDATE", UPDATE),
+                        ("LOOKS", LOOKS), ("NAME", NAME)):
         strip = strip.replace(f"__{name}__", json.dumps(value))
-    put("</body>", strip + "</body>")
+    looks = Path(__file__).with_name("looks.css").read_text(encoding="utf-8")
+    put("</body>", f'<link href="{FONTS}" rel="stylesheet">\n<style>\n{looks}</style>' + strip + "</body>")
 
     folder.mkdir(parents=True, exist_ok=True)
     written = [folder / "index.html", folder / "preview-data.json"]

@@ -1,0 +1,79 @@
+/* looks for sekka, to be chosen between in the design preview. each is the app's own page with
+   its tokens and a few rules laid over; none is in the app until one is chosen. what a colour
+   means stays put in all of them: amber is a projection, purple the fastest, green and red
+   gain and loss, and the tyres keep their own. the accent is for the brand and for what can
+   be pressed, and is never one of those. */
+
+/* the mark: a flint struck, and what flies off it. shown with any look on */
+#pv-mark { display: none; width: 22px; height: 22px; flex: none; color: var(--ink); }
+#pv-mark .spark { stroke: var(--accent); }
+html[data-look] #pv-mark { display: block; }
+html[data-look] button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+html[data-look] button:focus-visible, html[data-look] input:focus-visible, html[data-look] select:focus-visible { outline-color: var(--accent); }
+html[data-look] .bar > div { background: var(--accent); }
+
+/* flint: slate, flat and quiet. no brand colour at all: white does that work, and the figures
+   lean forward */
+html[data-look="flint"] {
+  --ground: #0f1215; --panel: #181c21; --line: #262c34; --ink: #f2f4f3; --dim: #8a939e;
+  --projection: #ffb224; --good: #3fd08c; --warn: #f3cf55; --bad: #ff5f55; --fastest: #b99cff;
+  --accent: #f2f4f3; --on-accent: #0f1215;
+  --display: "Barlow Condensed", "Arial Narrow", sans-serif; --body: "Barlow", "Helvetica Neue", Arial, sans-serif;
+}
+html[data-look="flint"] .widget { border-color: transparent; border-radius: 4px; padding: 14px 16px; }
+html[data-look="flint"] .big, html[data-look="flint"] .value, html[data-look="flint"] .tyre b { font-style: italic; font-weight: 700; letter-spacing: 0; }
+html[data-look="flint"] .eyebrow { text-transform: uppercase; letter-spacing: 0.09em; font-size: 11px; font-weight: 600; }
+html[data-look="flint"] button, html[data-look="flint"] input, html[data-look="flint"] select, html[data-look="flint"] .chip { border-radius: 3px; }
+html[data-look="flint"] .pill { border-radius: 3px; text-transform: uppercase; letter-spacing: 0.06em; font-size: 11px; }
+html[data-look="flint"] .subject { font-style: italic; font-weight: 700; font-size: 22px; text-transform: uppercase; letter-spacing: 0.04em; }
+html[data-look="flint"] .subject .at { font-style: normal; text-transform: none; letter-spacing: 0; }
+html[data-look="flint"] header { border-bottom-color: transparent; background: var(--panel); }
+html[data-look="flint"] h1 { font-family: var(--display); font-style: italic; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em; font-size: 40px; line-height: 1; }
+
+/* lightning: black, squared and loud, like a timing tower. one cold colour for the brand */
+html[data-look="lightning"] {
+  --ground: #000000; --panel: #07090c; --line: #20262e; --ink: #ffffff; --dim: #8791a0;
+  --projection: #ffb000; --good: #2fe08a; --warn: #ffd84a; --bad: #ff4d4d; --fastest: #c4a2ff;
+  --accent: #6fe9ff; --on-accent: #001318;
+  --display: "Titillium Web", "Arial Narrow", sans-serif; --body: "Titillium Web", "Helvetica Neue", Arial, sans-serif;
+}
+html[data-look="lightning"] .widget { border-radius: 0; border-width: 1px 0 0; border-color: var(--line); background: transparent; padding: 12px 4px 16px; }
+html[data-look="lightning"] .grid { gap: 8px 28px; }
+html[data-look="lightning"] .big, html[data-look="lightning"] .value, html[data-look="lightning"] .tyre b { font-weight: 700; letter-spacing: -0.02em; }
+html[data-look="lightning"] .eyebrow { text-transform: uppercase; letter-spacing: 0.16em; font-size: 10.5px; font-weight: 700; color: var(--accent); }
+html[data-look="lightning"] button, html[data-look="lightning"] input, html[data-look="lightning"] select, html[data-look="lightning"] .chip, html[data-look="lightning"] .pill, html[data-look="lightning"] .tyre, html[data-look="lightning"] dialog, html[data-look="lightning"] .bar { border-radius: 0; }
+html[data-look="lightning"] button { background: transparent; text-transform: uppercase; letter-spacing: 0.08em; font-size: 12px; font-weight: 600; }
+html[data-look="lightning"] .pill { text-transform: uppercase; letter-spacing: 0.1em; font-size: 10.5px; }
+html[data-look="lightning"] header { border-bottom: 2px solid var(--accent); }
+html[data-look="lightning"] .subject { font-weight: 700; font-size: 21px; text-transform: uppercase; letter-spacing: 0.08em; }
+html[data-look="lightning"] .tyre { background: var(--panel); }
+html[data-look="lightning"] h1 { font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; font-size: 32px; }
+html[data-look="lightning"] .bar { height: 4px; }
+
+/* daylight: the same board for a bright room. cool paper, black figures, indigo for the brand */
+html[data-look="daylight"] {
+  color-scheme: light;
+  --ground: #e9ecef; --panel: #ffffff; --line: #cfd5dc; --ink: #0c1016; --dim: #566070;
+  --projection: #b25e00; --good: #0b8a4c; --warn: #8f6b00; --bad: #cf2a23; --fastest: #6a35e0;
+  --accent: #2438a6; --on-accent: #ffffff;
+  --display: "Big Shoulders Display", "Arial Narrow", sans-serif; --body: "Zen Kaku Gothic New", "Helvetica Neue", Arial, sans-serif;
+}
+html[data-look="daylight"] .widget { border-color: transparent; border-radius: 8px; box-shadow: 0 1px 0 #c3cad2; }
+html[data-look="daylight"] .big, html[data-look="daylight"] .value, html[data-look="daylight"] .tyre b { font-weight: 800; letter-spacing: 0; }
+html[data-look="daylight"] .eyebrow { font-weight: 700; color: var(--ink); }
+html[data-look="daylight"] header { background: var(--ink); color: #f3f5f7; border-bottom: 0; }
+html[data-look="daylight"] header button, html[data-look="daylight"] header .pill { background: transparent; border-color: #3a4350; color: #f3f5f7; }
+html[data-look="daylight"] header .subject .at { color: #a9b2be; }
+html[data-look="daylight"] header #pv-mark { color: #f3f5f7; }
+html[data-look="daylight"] header #pv-mark .spark { stroke: #ffb224; }
+html[data-look="daylight"] .subject { font-weight: 800; font-size: 24px; letter-spacing: 0.03em; }
+html[data-look="daylight"] .tyre { background: var(--ground); }
+html[data-look="daylight"] .chip.amber { border-color: #d9b27a; }
+html[data-look="daylight"] dialog::backdrop { background: rgb(12 16 22 / 0.45); }
+html[data-look="daylight"] h1 { font-family: var(--display); font-weight: 800; font-size: 44px; line-height: 1; letter-spacing: 0.01em; }
+html[data-look="daylight"] .stop-now, html[data-look="daylight"] #tyre-ask { background: #fff8ea; }
+html[data-look="daylight"] .pad-buttons button .rule.due { color: #ffffff; }
+
+/* the preview's own strip keeps its look whatever the page wears */
+html[data-look] #pv button, html[data-look] #pv select { border-radius: 6px; text-transform: none; letter-spacing: normal; font-size: 13px; font-weight: 500; background: #fff; color: #1b1c1f; border-color: #1b1c1f; }
+html[data-look] #pv button[aria-pressed="true"] { background: #1b1c1f; color: #f4f1ea; }
