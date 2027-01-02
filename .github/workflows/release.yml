@@ -27,8 +27,12 @@ jobs:
         include:
           - os: macos-latest
             download: Sekka-macOS.zip
+            # what the download was called up to b16, whose notice of a newer release looks
+            # for it by that name: a copy goes out under it so that b16 is still told
+            was: GT7-Endurance-Tracker-macOS.zip
           - os: windows-latest
             download: Sekka-Windows.zip
+            was: GT7-Endurance-Tracker-Windows.zip
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -70,4 +74,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes || true
-          gh release upload "$GITHUB_REF_NAME" "dist/${{ matrix.download }}" --clobber
+          cp "dist/${{ matrix.download }}" "dist/${{ matrix.was }}"
+          gh release upload "$GITHUB_REF_NAME" "dist/${{ matrix.download }}" "dist/${{ matrix.was }}" --clobber

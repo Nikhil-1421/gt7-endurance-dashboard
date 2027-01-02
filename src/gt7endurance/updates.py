@@ -50,7 +50,8 @@ RELEASES_LIMIT = 3_000_000
 # as many releases as one answer lists
 LISTED_AT_MOST = 100
 # the download the release build attaches for each kind of computer (.github/workflows),
-# and after it what that was called in the releases from before the app was named sekka
+# and after it what that was called before the app was named sekka. b16, the first release
+# with this notice, knows only the old name, so the release build attaches a copy under it
 DOWNLOADS = {"darwin": ("Sekka-macOS.zip", "GT7-Endurance-Tracker-macOS.zip"),
              "win32": ("Sekka-Windows.zip", "GT7-Endurance-Tracker-Windows.zip")}
 

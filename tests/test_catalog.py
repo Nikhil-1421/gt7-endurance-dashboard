@@ -324,6 +324,14 @@ def test_githubs_list_of_releases_is_read_as_published():
     assert updates.releases_read({"message": "rate limit exceeded"}) == []
 
 
+def test_the_release_build_attaches_each_download_under_every_name_an_app_looks_for():
+    # b16 is told of a newer release only if it carries the download under the old name
+    build = (Path(__file__).parent.parent / ".github" / "workflows" / "release.yml").read_text()
+    for names in updates.DOWNLOADS.values():
+        assert all(f": {name}\n" in build for name in names)
+    assert 'gh release upload "$GITHUB_REF_NAME" "dist/${{ matrix.download }}" "dist/${{ matrix.was }}"' in build
+
+
 def test_a_release_published_after_this_one_is_the_newer_one():
     read = updates.releases_read(RELEASES)
     page = "https://github.com/Nikhil-1421/gt7-endurance-dashboard/releases/"
